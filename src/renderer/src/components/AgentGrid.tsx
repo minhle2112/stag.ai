@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react'
-import { agentKind, type Agent, type AgentStatus, type CanvasCell, type Workspace } from '@shared/types'
+import { agentKind, type Agent, type AgentStatus, type CellRef, type Workspace } from '@shared/types'
 import { agentFolder, placeOf } from '@shared/projects'
 import { findCell, widgetKey } from '../layout'
 import { useAgents, type WorkspaceAgents } from '../store/agents'
@@ -19,7 +19,7 @@ import { PluginFrame } from './PluginFrame'
 import { RenameAgentDialog } from './RenameAgentDialog'
 import { SkillAvatar } from './settings/SkillsSection'
 import { AdapterTile } from './ui/AdapterTile'
-import { CanvasBoard } from './canvas/CanvasBoard'
+import { GridBoard } from './canvas/GridBoard'
 import { Popover, useFrame } from './canvas/frame'
 import { ProjectTabs } from './projects/ProjectTabs'
 import { useT } from '../i18n'
@@ -37,12 +37,12 @@ export function AgentGrid({ workspace }: { workspace: Workspace }): React.JSX.El
   const loadBoard = useBoard((s) => s.load)
 
   useEffect(() => {
-    // Thanh bên có thể đã nạp agent của workspace này; nạp lại sẽ đè lên canvas vừa đổi.
+    // Thanh bên có thể đã nạp agent của workspace này; nạp lại sẽ đè lên lưới vừa đổi.
     if (!useAgents.getState().byWs[wsId]) load(wsId)
     loadBoard(wsId)
   }, [wsId, load, loadBoard])
 
-  const renderCell = (c: CanvasCell): React.ReactNode => {
+  const renderCell = (c: CellRef): React.ReactNode => {
     if (!state) return null
     if (c.type === 'widget') return <WidgetCell ws={workspace} widget={c.widget} />
     const agent = state.agents.find((a) => a.id === c.agentId)
@@ -50,7 +50,14 @@ export function AgentGrid({ workspace }: { workspace: Workspace }): React.JSX.El
     return agent ? <AgentCell key={agent.id} ws={workspace} agent={agent} /> : null
   }
 
-  // Workspace có project: mỗi tab (Chung / project) một canvas riêng, chỉ ô của agent thuộc tab đó.
+  const pluginItems = usePlugins((s) => s.items)
+  const labelOf = (c: CellRef): string => {
+    if (c.type === 'leaf') return state?.agents.find((a) => a.id === c.agentId)?.name ?? ''
+    const { pluginId } = parseWidgetId(c.widget)
+    return pluginItems.find((p) => p.manifest.id === pluginId)?.manifest.displayName ?? pluginId
+  }
+
+  // Workspace có project: mỗi tab (Chung / project) một lưới riêng, chỉ ô của agent thuộc tab đó.
   const projects = workspace.projects ?? []
   const project = state ? projects.find((p) => p.id === state.place) : undefined
   const here = state ? state.agents.filter((a) => placeOf(workspace, a) === state.place).length : 0
@@ -60,12 +67,13 @@ export function AgentGrid({ workspace }: { workspace: Workspace }): React.JSX.El
       <ProjectTabs ws={workspace} />
       <div className="relative min-h-0 flex-1">
         {state && (
-          <CanvasBoard
+          <GridBoard
             key={state.place}
             ws={workspace}
             layout={state.layout}
             hasAgents={here > 0}
             renderCell={renderCell}
+            labelOf={labelOf}
             emptyTitle={
               project
                 ? t('agents.grid.emptyTitle', { name: project.name })
@@ -143,7 +151,7 @@ function HeadBtn({
   )
 }
 
-/** Nút phóng to ô ra toàn khung canvas / thu về bản đồ (luôn hiện trên tiêu đề ô). */
+/** Nút phóng to ô ra cả vùng lưới / thu về (luôn hiện trên tiêu đề ô). */
 function MaxBtn(): React.JSX.Element {
   const t = useT()
   const frame = useFrame()
@@ -158,17 +166,20 @@ function MaxBtn(): React.JSX.Element {
   )
 }
 
-/** Thanh tiêu đề ô: kéo để di chuyển ô trên canvas (trừ khi ô đang phóng to). */
+/** Thanh tiêu đề ô: kéo sang ô khác để đổi chỗ (khi lưới có từ 2 ô, không ô nào phóng to), nhấp đúp để phóng to / thu về. */
 function CellHeader({ className, tip, children }: { className: string; tip?: string; children: React.ReactNode }): React.JSX.Element {
   const t = useT()
   const frame = useFrame()
   return (
     <div
-      onMouseDown={frame.startMove}
+      onMouseDown={frame.startDrag}
+      onDoubleClick={(e) => {
+        if (!(e.target as HTMLElement).closest('button')) frame.toggleMax()
+      }}
       data-tip={tip}
-      className={`flex h-[30px] shrink-0 items-center gap-2 border-b border-line pr-1 pl-1.5 text-[12px] ${frame.maximized ? '' : 'cursor-grab active:cursor-grabbing'} ${className}`}
+      className={`flex h-[30px] shrink-0 items-center gap-2 border-b border-line pr-1 pl-1.5 text-[12px] ${frame.canDrag ? 'cursor-grab active:cursor-grabbing' : ''} ${className}`}
     >
-      {!frame.maximized && (
+      {frame.canDrag && (
         <span className="-mr-1 flex text-dim opacity-0 group-hover/cell:opacity-100" data-tip={t('agents.grid.dragTip')}>
           <Icon name="grip" size="s" />
         </span>
@@ -182,11 +193,7 @@ function CellHeader({ className, tip, children }: { className: string; tip?: str
 function CellBorder({ focused }: { focused: boolean }): React.JSX.Element {
   const frame = useFrame()
   return (
-    <div
-      className={`pointer-events-none absolute inset-0 z-[3] border ${frame.maximized ? '' : 'rounded-[10px]'} ${
-        focused ? 'border-accent/70' : 'border-line-2'
-      }`}
-    />
+    <div className={`pointer-events-none absolute inset-0 z-[3] rounded-lg border ${focused && !frame.maximized ? 'border-accent/60' : 'border-line-2'}`} />
   )
 }
 
@@ -253,7 +260,10 @@ const AgentCell = memo(function AgentCell({ ws, agent }: { ws: Workspace; agent:
         <b
           className="min-w-0 truncate text-[13px] font-semibold whitespace-nowrap"
           data-tip={`${agent.name}${agent.role ? ` · ${agent.role}` : ''}\n${t('agents.grid.renameTip')}`}
-          onDoubleClick={() => setRenaming(true)}
+          onDoubleClick={(e) => {
+            e.stopPropagation()
+            setRenaming(true)
+          }}
         >
           {agent.name}
         </b>
@@ -353,7 +363,7 @@ function CloseBtn({ wsId, agentId, running }: { wsId: string; agentId: string; r
 }
 
 /**
- * Ô widget của plugin (slot dashboardWidget) trên canvas: thanh trên như ô agent (kéo để di chuyển, × chỉ bỏ ô), thân
+ * Ô widget của plugin (slot dashboardWidget) trong lưới: thanh trên như ô agent (kéo để đổi chỗ, × chỉ bỏ ô), thân
  * là trang của plugin trong khung cách ly theo workspace này. Plugin đã gỡ / tắt / không chạy → ô vẫn giữ chỗ, hiện
  * lời nhắc.
  */

@@ -251,38 +251,26 @@ export interface Agent {
 /** Giao diện của ô agent. */
 export type AgentCell = 'cli' | 'chat'
 
-/** Hình chữ nhật trên canvas (toạ độ thế giới, px ở mức zoom 100%). */
-export interface CanvasRect {
-  x: number
-  y: number
-  w: number
-  h: number
-}
-
 /**
  * Nội dung một ô: ô agent (`leaf`) hoặc ô widget của plugin (`widget` = "<id plugin>/<id slot dashboardWidget>", mỗi
  * widget tối đa một ô trong một workspace).
  */
-export type CanvasRef = { type: 'leaf'; agentId: string } | { type: 'widget'; widget: string }
+export type CellRef = { type: 'leaf'; agentId: string } | { type: 'widget'; widget: string }
 
-/** Ô trên canvas: nội dung + vị trí / kích thước + thứ tự chồng (`z` lớn nằm trên). */
-export type CanvasCell = CanvasRef & CanvasRect & { z: number }
-
-/** Camera của canvas: điểm thế giới (0,0) nằm ở (x, y) px của khung, phóng `zoom` lần. */
-export interface CanvasView {
-  x: number
-  y: number
-  zoom: number
-}
+/** Kiểu xếp lưới: 'main' = một ô chính ở trên, các ô khác một hàng dưới; 'even' = chia đều hai hàng (xem shared/grid.ts). */
+export type GridMode = 'main' | 'even'
 
 /**
- * Bố cục tab Agents: canvas tự do (thay cho lưới chia đôi cũ, xem shared/canvas.ts). `closed` = chỗ cuối cùng của
- * các ô đã đóng (mã ô → hình), để mở lại đúng chỗ cũ. `view` = camera lần cuối (null = vừa khung khi mở).
+ * Bố cục tab Agents: lưới ô lấp kín vùng làm việc (thay cho canvas tự do, xem shared/grid.ts). Mỗi kiểu xếp nhớ cỡ
+ * riêng: `split` = tỉ lệ chiều cao hàng trên, `fr` = tỉ lệ rộng từng ô theo "<kiểu>:<hàng>" (0 trên, 1 dưới); số ô của
+ * hàng đổi thì hàng đó chia đều lại.
  */
-export interface CanvasLayout {
-  cells: CanvasCell[]
-  closed: Record<string, CanvasRect>
-  view: CanvasView | null
+export interface GridLayout {
+  /** Ô đang mở theo thứ tự xếp (trên xuống, trái sang phải). */
+  cells: CellRef[]
+  mode: GridMode
+  split: Record<GridMode, number>
+  fr: Record<string, number[]>
 }
 
 export interface AgentRun {
@@ -299,11 +287,11 @@ export interface AgentRun {
 
 export interface AgentsSnapshot {
   agents: Agent[]
-  /** Canvas của tab Chung (workspace chưa có project: canvas duy nhất). */
-  layout: CanvasLayout
+  /** Lưới ô của tab Chung (workspace chưa có project: lưới duy nhất). */
+  layout: GridLayout
   running: AgentRun[]
-  /** Canvas của từng project đã lưu (theo id project). */
-  projectLayouts?: Record<string, CanvasLayout>
+  /** Lưới ô của từng project đã lưu (theo id project). */
+  projectLayouts?: Record<string, GridLayout>
 }
 
 export interface CreateAgentRequest {

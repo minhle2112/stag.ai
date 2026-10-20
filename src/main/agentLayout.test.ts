@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { GAP, MIN_H, MIN_W } from '@shared/canvas'
-import type { CanvasLayout } from '@shared/types'
-import { normalizeLayout, normalizeLegacyTree, treeToCells, type LegacyLayoutNode } from './agentLayout'
+import { DEFAULT_SPLIT, cellKey, emptyGrid } from '@shared/grid'
+import type { GridLayout } from '@shared/types'
+import { normalizeLayout, normalizeLegacyTree, treeToRects, type LegacyLayoutNode } from './agentLayout'
 
 const leaf = (agentId: string): LegacyLayoutNode => ({ type: 'leaf', agentId })
 const wid = (widget: string): LegacyLayoutNode => ({ type: 'widget', widget })
 const split = (dir: 'row' | 'col', a: LegacyLayoutNode, b: LegacyLayoutNode, ratio = 0.5): LegacyLayoutNode => ({ type: 'split', dir, ratio, a, b })
+const keys = (l: GridLayout): string[] => l.cells.map(cellKey)
 
 describe('normalizeLegacyTree (lưới chia đôi cũ)', () => {
   it('giữ nguyên lưới hợp lệ có ô agent và ô widget', () => {
@@ -28,59 +29,60 @@ describe('normalizeLegacyTree (lưới chia đôi cũ)', () => {
   })
 })
 
-describe('treeToCells', () => {
-  it('ô chiếm đúng chỗ cũ trong vùng tham chiếu, cách nhau GAP', () => {
-    const area = { x: 0, y: 0, w: 1620, h: 900 }
-    const cells = treeToCells(split('row', leaf('a'), split('col', leaf('b'), wid('p.x/w'))), area)
-    expect(cells).toEqual([
-      { type: 'leaf', agentId: 'a', x: 0, y: 0, w: 800, h: 900, z: 1 },
-      { type: 'leaf', agentId: 'b', x: 800 + GAP, y: 0, w: 800, h: 440, z: 2 },
-      { type: 'widget', widget: 'p.x/w', x: 800 + GAP, y: 440 + GAP, w: 800, h: 440, z: 3 }
+describe('treeToRects', () => {
+  it('ô chiếm đúng chỗ cũ trong vùng tham chiếu', () => {
+    const rects = treeToRects(split('row', leaf('a'), split('col', leaf('b'), wid('p.x/w'))), { x: 0, y: 0, w: 1600, h: 900 })
+    expect(rects).toEqual([
+      { type: 'leaf', agentId: 'a', x: 0, y: 0, w: 800, h: 900 },
+      { type: 'leaf', agentId: 'b', x: 800, y: 0, w: 800, h: 450 },
+      { type: 'widget', widget: 'p.x/w', x: 800, y: 450, w: 800, h: 450 }
     ])
-  })
-
-  it('ô quá nhỏ được nới tới cỡ tối thiểu', () => {
-    const cells = treeToCells(split('row', leaf('a'), leaf('b'), 0.05), { x: 0, y: 0, w: 1000, h: 100 })
-    expect(cells.every((c) => c.w >= MIN_W && c.h >= MIN_H)).toBe(true)
   })
 })
 
 describe('normalizeLayout', () => {
-  it('rỗng / hỏng → canvas trống', () => {
-    const empty: CanvasLayout = { cells: [], closed: {}, view: null }
-    expect(normalizeLayout(null)).toEqual(empty)
-    expect(normalizeLayout(undefined)).toEqual(empty)
-    expect(normalizeLayout(42)).toEqual(empty)
-    expect(normalizeLayout({ cells: 'x', closed: 3 })).toEqual(empty)
+  it('rỗng / hỏng → lưới trống, kiểu "ô chính ở trên"', () => {
+    for (const raw of [null, undefined, 42, { cells: 'x', closed: 3 }]) expect(normalizeLayout(raw)).toEqual(emptyGrid())
+    expect(emptyGrid().mode).toBe('main')
   })
 
-  it('bố cục cũ (cây chia đôi) được đổi sang canvas', () => {
-    const l = normalizeLayout(split('row', leaf('a'), leaf('b')))
-    expect(l.cells.map((c) => (c.type === 'leaf' ? c.agentId : c.widget))).toEqual(['a', 'b'])
-    expect(l.cells[1].x).toBeGreaterThan(l.cells[0].x + l.cells[0].w)
-    expect(l.view).toBeNull()
+  it('cây chia đôi cũ → thứ tự đọc', () => {
+    // a | (b trên c): a và b chung hàng trên, c xuống dưới.
+    expect(keys(normalizeLayout(split('row', leaf('a'), split('col', leaf('b'), leaf('c')))))).toEqual(['a', 'b', 'c'])
+    // (a | b) trên c
+    expect(keys(normalizeLayout(split('col', split('row', leaf('a'), leaf('b')), leaf('c'))))).toEqual(['a', 'b', 'c'])
   })
 
-  it('giữ canvas hợp lệ; bỏ ô hỏng / trùng; nới cỡ nhỏ; kẹp zoom', () => {
+  it('canvas tự do cũ → trên xuống, trái sang phải; không mất ô nào (kể cả toạ độ hỏng)', () => {
     const raw = {
       cells: [
-        { type: 'leaf', agentId: 'a', x: 10, y: -20, w: 500, h: 300, z: 4 },
-        { type: 'leaf', agentId: 'a', x: 0, y: 0, w: 500, h: 300, z: 1 },
-        { type: 'widget', widget: 'bad', x: 0, y: 0, w: 500, h: 300, z: 1 },
-        { type: 'leaf', agentId: 'b', x: 'x', y: 0, w: 500, h: 300 },
-        { type: 'leaf', agentId: 'c', x: 0, y: 0, w: 10, h: 10, extra: true },
-        { type: 'leaf', agentId: 'd', x: 1e12, y: 0, w: 500, h: 300 }
-      ],
-      closed: { e: { x: 1, y: 2, w: 400, h: 300 }, a: { x: 0, y: 0, w: 400, h: 300 }, 'widget:bad': { x: 0, y: 0, w: 400, h: 300 }, f: { x: 'no' } },
-      view: { x: 5, y: 6, zoom: 99 }
-    }
-    expect(normalizeLayout(raw)).toEqual({
-      cells: [
-        { type: 'leaf', agentId: 'a', x: 10, y: -20, w: 500, h: 300, z: 4 },
-        { type: 'leaf', agentId: 'c', x: 0, y: 0, w: MIN_W, h: MIN_H, z: 2 }
+        { type: 'leaf', agentId: 'c', x: 0, y: 500, w: 600, h: 400, z: 9 },
+        { type: 'leaf', agentId: 'b', x: 700, y: 30, w: 600, h: 400, z: 1 },
+        { type: 'leaf', agentId: 'a', x: 0, y: 0, w: 600, h: 400, z: 2 },
+        { type: 'widget', widget: 'p.x/w', x: 700, y: 520, w: 380, h: 420, z: 3 },
+        { type: 'leaf', agentId: 'd', x: 'bad', y: 0, w: 500, h: 300 },
+        { type: 'leaf', agentId: 'a', x: 2000, y: 0, w: 500, h: 300 },
+        { type: 'widget', widget: 'bad', x: 0, y: 0, w: 500, h: 300 }
       ],
       closed: { e: { x: 1, y: 2, w: 400, h: 300 } },
-      view: { x: 5, y: 6, zoom: 1.5 }
+      view: { x: 5, y: 6, zoom: 1 }
+    }
+    expect(normalizeLayout(raw)).toEqual({ ...emptyGrid(), cells: [leaf('a'), leaf('b'), leaf('c'), wid('p.x/w'), leaf('d')] })
+  })
+
+  it('giữ lưới hợp lệ; sửa tỉ lệ hỏng; bỏ khoá fr lạ, chuẩn hoá tổng = 1', () => {
+    const raw = {
+      cells: [leaf('a'), { ...leaf('b'), x: 3 }, leaf('a'), { type: 'leaf', agentId: '' }, wid('p.x/w')],
+      mode: 'even',
+      split: { main: 0.7, even: 2 },
+      fr: { 'even:1': [1, 3], 'even:0': [0, 1], 'main:2': [1], 'x': [1] }
+    }
+    expect(normalizeLayout(raw)).toEqual({
+      cells: [leaf('a'), leaf('b'), wid('p.x/w')],
+      mode: 'even',
+      split: { main: 0.7, even: DEFAULT_SPLIT.even },
+      fr: { 'even:1': [0.25, 0.75] }
     })
+    expect(normalizeLayout({ cells: [], mode: 'weird' }).mode).toBe('main')
   })
 })

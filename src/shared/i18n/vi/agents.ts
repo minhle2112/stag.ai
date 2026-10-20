@@ -189,11 +189,11 @@ export default {
 
   // AgentGrid
   'grid.emptyTitle': '{name} chưa có agent.',
-  'grid.emptyHintProject': 'Agent tạo ở đây mở phiên trong {folder}. Chuột phải vào đây → Agent mới, hoặc bấm "+ Agent" ở thanh trên.',
-  'grid.emptyHintRoot': 'Agent ở Chung làm ở thư mục gốc, thấy mọi project. Chuột phải vào đây → Agent mới.',
-  'grid.restoreTip': 'Thu về bản đồ · Esc / Ctrl+Shift+F',
-  'grid.maximizeTip': 'Phóng to toàn khung · Ctrl+Shift+F',
-  'grid.dragTip': 'Kéo để di chuyển ô',
+  'grid.emptyHintProject': 'Agent tạo ở đây mở phiên trong {folder}. Bấm "+ Agent" (Ctrl+Shift+N) để tạo.',
+  'grid.emptyHintRoot': 'Agent ở Chung làm ở thư mục gốc, thấy mọi project. Bấm "+ Agent" (Ctrl+Shift+N) để tạo.',
+  'grid.restoreTip': 'Thu lại · Esc / Ctrl+Shift+F',
+  'grid.maximizeTip': 'Phóng to cả vùng lưới · nhấp đúp đầu ô / Ctrl+Shift+F',
+  'grid.dragTip': 'Kéo sang ô khác để đổi chỗ',
   'grid.adapterRemoved': '{id} (đã gỡ)',
   'grid.renameTip': 'Bấm đúp để đổi tên',
   'grid.externalAdapter': 'Adapter ngoài',
@@ -209,8 +209,8 @@ export default {
   'grid.closeTipRunning': 'Đóng ô · phiên vẫn chạy, mở lại ở thanh bên',
   'grid.closeTip': 'Đóng ô · mở lại ở thanh bên',
   'grid.widgetTip': 'Widget của plugin {plugin}: {slot}',
-  'grid.widgetDragTip': 'Kéo thanh này để di chuyển ô',
-  'grid.widgetCloseTip': 'Đóng widget · mở lại bằng chuột phải lên canvas → Widget',
+  'grid.widgetDragTip': 'Kéo thanh này sang ô khác để đổi chỗ',
+  'grid.widgetCloseTip': 'Đóng widget · mở lại bằng nút ▾ cạnh "+ Agent" → Widget',
   'grid.widgetDead': 'Widget này không còn chạy — xem Cài đặt → Plugin.',
   'grid.widgetOpenSettings': 'Mở Cài đặt → Plugin',
 

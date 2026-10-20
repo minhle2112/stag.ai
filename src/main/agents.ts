@@ -42,7 +42,7 @@ import {
   type BroadcastRequest,
   type BroadcastResult,
   type CreateAgentRequest,
-  type CanvasLayout,
+  type GridLayout,
   type PermissionMode,
   type Project,
   type IndexCleanResult,
@@ -96,7 +96,7 @@ import { readTemplate } from './templates'
 import { TranscriptWatcher, transcriptPath } from './transcript'
 import { ensureIgnored, type WorkspaceStore } from './workspace'
 import { normalizeLayout } from './agentLayout'
-import { emptyCanvas } from '@shared/canvas'
+import { emptyGrid } from '@shared/grid'
 import { agentNameProblem, sameAgentName } from '@shared/agentName'
 import { agentFolder, CHUNG, crossProjectAsk, joinRoot, placeOf, projectOf, projectPair, projectSection, teamPreset, uniqueAgentName } from '@shared/projects'
 import { effectiveConnectors, OAUTH_SECRET_PREFIX, toolPolicy } from '@shared/connectors'
@@ -124,10 +124,10 @@ interface FirstTask {
 interface StoreFile {
   agents: Agent[]
   /**
-   * Bố cục canvas theo workspace (bản cũ có thể là cây chia đôi: normalizeLayout đổi sang canvas). Khoá = id workspace
-   * (tab Chung) hoặc `<id workspace>#<id project>` (tab của project, xem layoutKey).
+   * Lưới ô theo workspace (bản cũ có thể là cây chia đôi / canvas tự do: normalizeLayout đổi sang lưới). Khoá = id
+   * workspace (tab Chung) hoặc `<id workspace>#<id project>` (tab của project, xem layoutKey).
    */
-  layouts: Record<string, CanvasLayout>
+  layouts: Record<string, GridLayout>
   /** Theo agentId. Lưu file để app tắt giữa chừng thì phiên sau vẫn nhận được bản bàn giao. */
   handoffs?: Record<string, Handoff>
   /** Theo agentId. Lưu file để thoát app trước khi mở ô của agent đó thì việc / bản bàn giao vẫn còn. */
@@ -443,7 +443,7 @@ export class AgentService {
     // trống thay vì không mở được app.
     const read = await this.file.read((x): x is StoreFile => !!x && typeof x === 'object' && Array.isArray((x as StoreFile).agents))
     if (read.data) this.data = { ...read.data, layouts: read.data.layouts ?? {} }
-    // Canvas ô (agent + widget plugin): bỏ ô hỏng do sửa tay, đổi lưới chia đôi cũ sang canvas.
+    // Lưới ô (agent + widget plugin): bỏ ô hỏng do sửa tay, đổi bố cục cũ (cây chia đôi, canvas tự do) sang lưới.
     const layouts: StoreFile['layouts'] = {}
     for (const [wsId, l] of Object.entries(this.data.layouts ?? {})) layouts[wsId] = normalizeLayout(l)
     this.data.layouts = layouts
@@ -503,12 +503,12 @@ export class AgentService {
     const running = [...this.running.values()]
       .filter((r) => agents.some((a) => a.id === r.agentId))
       .map(publicRun)
-    const projectLayouts: Record<string, CanvasLayout> = {}
+    const projectLayouts: Record<string, GridLayout> = {}
     for (const p of this.workspaces.get(workspaceId)?.projects ?? []) {
       const l = this.data.layouts[layoutKey(workspaceId, p.id)]
       if (l) projectLayouts[p.id] = l
     }
-    return { agents, layout: this.data.layouts[workspaceId] ?? emptyCanvas(), running, projectLayouts }
+    return { agents, layout: this.data.layouts[workspaceId] ?? emptyGrid(), running, projectLayouts }
   }
 
   /** Thư mục agent mở phiên: thư mục project của nó, hoặc gốc workspace (Chung). */
@@ -2208,7 +2208,7 @@ export class AgentService {
       this.chats.delete(a.id)
     }
     this.data.agents = this.data.agents.filter((a) => a.workspaceId !== workspaceId)
-    // Canvas của Chung (`<ws>`) và của từng project (`<ws>#<project>`).
+    // Lưới ô của Chung (`<ws>`) và của từng project (`<ws>#<project>`).
     for (const key of Object.keys(this.data.layouts)) if (key === workspaceId || key.startsWith(`${workspaceId}#`)) delete this.data.layouts[key]
     this.board.forgetWorkspace(workspaceId)
     this.activity.forgetWorkspace(workspaceId)
@@ -2219,15 +2219,15 @@ export class AgentService {
     await this.save()
   }
 
-  /** Lưu bố cục canvas của tab Chung (`projectId` vắng) hoặc tab của một project. */
-  async saveLayout(workspaceId: string, layout: CanvasLayout, projectId?: string | null): Promise<void> {
-    // Project đã xoá (renderer còn lưu muộn canvas của tab vừa đóng): bỏ qua, không để lại khoá mồ côi.
+  /** Lưu lưới ô của tab Chung (`projectId` vắng) hoặc tab của một project. */
+  async saveLayout(workspaceId: string, layout: GridLayout, projectId?: string | null): Promise<void> {
+    // Project đã xoá (renderer còn lưu muộn lưới của tab vừa đóng): bỏ qua, không để lại khoá mồ côi.
     if (projectId && projectId !== CHUNG && !this.workspaces.get(workspaceId)?.projects?.some((p) => p.id === projectId)) return
     this.data.layouts[layoutKey(workspaceId, projectId)] = normalizeLayout(layout)
     await this.save()
   }
 
-  /** Project bị xoá: bỏ canvas của nó (agent đã xoá trước đó). */
+  /** Project bị xoá: bỏ lưới ô của nó (agent đã xoá trước đó). */
   async forgetProject(workspaceId: string, projectId: string): Promise<void> {
     delete this.data.layouts[layoutKey(workspaceId, projectId)]
     await this.save()
@@ -2406,7 +2406,7 @@ export function targetProject(ws: Workspace, caller: Pick<Agent, 'projectId'>, r
   return projectByName(ws, name)
 }
 
-/** Khoá bố cục canvas: tab Chung = id workspace, tab project = `<id workspace>#<id project>`. */
+/** Khoá lưới ô: tab Chung = id workspace, tab project = `<id workspace>#<id project>`. */
 function layoutKey(workspaceId: string, projectId?: string | null): string {
   return projectId && projectId !== CHUNG ? `${workspaceId}#${projectId}` : workspaceId
 }

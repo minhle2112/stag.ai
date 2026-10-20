@@ -1,23 +1,25 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-/** Thời gian bay của camera / ô khi phóng to, thu về, xếp gọn. */
-export const FLY_MS = 260
-export const FLY_EASE = 'cubic-bezier(.2,.75,.25,1)'
+/** Thời gian ô trượt tới chỗ mới khi đổi kiểu xếp, đổi chỗ, phóng to / thu về. */
+export const FLY_MS = 200
+export const FLY_EASE = 'cubic-bezier(.2,.7,.2,1)'
 
-/** Những gì một ô cần từ canvas: kéo tiêu đề để di chuyển, nút phóng to / thu về. */
+/** Những gì một ô cần từ lưới: kéo tiêu đề sang ô khác để đổi chỗ, nút phóng to / thu về. */
 export interface FrameApi {
   /** Gắn vào onMouseDown của thanh tiêu đề ô. */
-  startMove: (e: React.MouseEvent) => void
+  startDrag: (e: React.MouseEvent) => void
   maximized: boolean
   toggleMax: () => void
+  /** Kéo đổi chỗ được không (lưới có từ 2 ô, không ô nào đang phóng to). */
+  canDrag: boolean
 }
 
 const noop = (): void => {}
-export const FrameCtx = createContext<FrameApi>({ startMove: noop, maximized: false, toggleMax: noop })
+export const FrameCtx = createContext<FrameApi>({ startDrag: noop, maximized: false, toggleMax: noop, canDrag: false })
 export const useFrame = (): FrameApi => useContext(FrameCtx)
 
-/** Kênh phát giá trị nhỏ (mức zoom, vạch gióng) tới đúng một component, không vẽ lại cả canvas mỗi khung hình. */
+/** Kênh phát giá trị nhỏ (vị trí bóng ô đang kéo…) tới đúng một component, không vẽ lại cả lưới mỗi khung hình. */
 export interface Emitter<T> {
   get: () => T
   set: (v: T) => void
@@ -43,7 +45,7 @@ export function emitter<T>(initial: T): Emitter<T> {
 export function useEmitter<T>(em: Emitter<T>): T {
   const [v, setV] = useState(em.get())
   useEffect(() => {
-    // Giá trị có thể đã đổi giữa lần vẽ đầu và lúc đăng ký (vd. camera bay về ngay khi thanh công cụ hiện lại).
+    // Giá trị có thể đã đổi giữa lần vẽ đầu và lúc đăng ký.
     setV(em.get())
     return em.sub(setV)
   }, [em])
@@ -51,31 +53,41 @@ export function useEmitter<T>(em: Emitter<T>): T {
 }
 
 /**
- * Kéo bằng chuột: gọi `move(dx, dy)` (px màn hình so với lúc bấm) mỗi lần chuột di chuyển, `end()` khi thả. Phủ một lớp
- * trong suốt lên cả cửa sổ trong lúc kéo: chuột đi qua khung widget (iframe) hay terminal thì sự kiện vẫn tới đây.
+ * Kéo bằng chuột: gọi `move(dx, dy, ev)` (px màn hình so với lúc bấm) mỗi lần chuột di chuyển, `end()` khi thả. Phủ một
+ * lớp trong suốt lên cả cửa sổ trong lúc kéo: chuột đi qua khung widget (iframe) hay terminal thì sự kiện vẫn tới đây.
+ * Trả về hàm huỷ kéo (gỡ lớp phủ, không gọi `end`).
  */
-export function dragWith(e: { clientX: number; clientY: number }, cursor: string, move: (dx: number, dy: number) => void, end: () => void): void {
+export function dragWith(
+  e: { clientX: number; clientY: number },
+  cursor: string,
+  move: (dx: number, dy: number, ev: MouseEvent) => void,
+  end: () => void
+): () => void {
   const sx = e.clientX
   const sy = e.clientY
   const shield = document.createElement('div')
   shield.style.cssText = `position:fixed;inset:0;z-index:90;cursor:${cursor}`
   document.body.append(shield)
   document.body.style.cursor = cursor
-  const onMove = (ev: MouseEvent): void => move(ev.clientX - sx, ev.clientY - sy)
-  const onUp = (): void => {
+  const onMove = (ev: MouseEvent): void => move(ev.clientX - sx, ev.clientY - sy, ev)
+  const stop = (): void => {
     window.removeEventListener('mousemove', onMove)
     window.removeEventListener('mouseup', onUp)
     shield.remove()
     document.body.style.cursor = ''
+  }
+  const onUp = (): void => {
+    stop()
     end()
   }
   window.addEventListener('mousemove', onMove)
   window.addEventListener('mouseup', onUp)
+  return stop
 }
 
 /**
- * Menu nổi gắn vào body, đặt dưới `anchor` (căn phải) hoặc tại điểm (x, y). Ô nằm dưới phần tử có transform (canvas)
- * nên "fixed" trong ô bám theo ô và bị thu nhỏ theo zoom — menu phải ra ngoài. Không đủ chỗ phía dưới thì lật lên.
+ * Menu nổi gắn vào body, đặt dưới `anchor` (căn phải) hoặc tại điểm (x, y): không bị khung ô (overflow hidden) cắt.
+ * Không đủ chỗ phía dưới thì lật lên.
  */
 export function Popover({
   anchor,
@@ -86,7 +98,7 @@ export function Popover({
 }: {
   anchor?: HTMLElement | null
   at?: { x: number; y: number }
-  /** Giữ menu trong khung này (vd. khung canvas, để không rơi lên pane trình duyệt). Mặc định: cửa sổ. */
+  /** Giữ menu trong khung này (vd. vùng lưới ô, để không rơi lên pane trình duyệt). Mặc định: cửa sổ. */
   bounds?: DOMRect | null
   onClose: () => void
   children: ReactNode

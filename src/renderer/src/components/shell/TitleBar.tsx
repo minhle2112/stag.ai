@@ -13,6 +13,7 @@ import { useWaitingAgents } from './useWaiting'
 import { useTheme } from '../../store/theme'
 import { useT } from '../../i18n'
 import { useComputer } from '../../store/computer'
+import { GridControls } from '../canvas/GridControls'
 
 /**
  * Thanh tiêu đề tự vẽ (cao 36px): logo, đường dẫn workspace, ô "Tìm hoặc chạy lệnh", chuông, bật / tắt thanh bên và
@@ -77,6 +78,7 @@ export function TitleBar(): React.JSX.Element {
           on={bell}
           className="mr-2"
         />
+        {active && <GridControls ws={active} />}
         <IconButton
           icon={theme === 'dark' ? 'sun' : 'moon'}
           tip={theme === 'dark' ? t('shell.title.toLight') : t('shell.title.toDark')}

@@ -1,6 +1,6 @@
-import { COORD_MAX, GAP, MIN_H, MIN_W, ZOOM_MAX, ZOOM_MIN, cellKey, emptyCanvas } from '@shared/canvas'
+import { DEFAULT_SPLIT, SPLIT_MAX, SPLIT_MIN, cellKey, emptyGrid, frKey, readingOrder, type Rect } from '@shared/grid'
 import { PLUGIN_ID_RE, PLUGIN_SLOT_RE } from '@shared/plugins'
-import type { CanvasCell, CanvasLayout, CanvasRect, CanvasRef, CanvasView } from '@shared/types'
+import type { CellRef, GridLayout, GridMode } from '@shared/types'
 
 /** "<id plugin>/<id slot>" (id plugin và id slot không có "/"). */
 function validWidget(w: string): boolean {
@@ -8,19 +8,19 @@ function validWidget(w: string): boolean {
   return !rest.length && PLUGIN_ID_RE.test(pluginId) && PLUGIN_SLOT_RE.test(slotId ?? '')
 }
 
-/** Lưới chia đôi cũ (trước canvas, 2026-10-11): chỉ còn để đổi agents.json cũ sang canvas. */
+/** Lưới chia đôi cũ (trước canvas, 2026-10-11): chỉ còn để đổi agents.json cũ sang lưới ô. */
 export type LegacyLayoutNode =
   | { type: 'leaf'; agentId: string }
   | { type: 'widget'; widget: string }
   | { type: 'split'; dir: 'row' | 'col'; ratio: number; a: LegacyLayoutNode; b: LegacyLayoutNode }
 
-/** Vùng tham chiếu khi đổi lưới cũ sang canvas (≈ một màn hình). */
-export const LEGACY_AREA: CanvasRect = { x: 0, y: 0, w: 1600, h: 900 }
+/** Vùng tham chiếu khi đổi lưới chia đôi cũ sang thứ tự ô (≈ một màn hình). */
+export const LEGACY_AREA: Rect = { x: 0, y: 0, w: 1600, h: 900 }
 
 /** Nội dung ô hợp lệ (ô agent / ô widget), hoặc null. */
-function parseRef(n: Record<string, unknown>): CanvasRef | null {
+function parseRef(n: Record<string, unknown>): CellRef | null {
   if (n.type === 'leaf') {
-    if (typeof n.agentId !== 'string' || !n.agentId || n.agentId.startsWith('widget:')) return null
+    if (typeof n.agentId !== 'string' || !n.agentId || n.agentId.length > 200 || n.agentId.startsWith('widget:')) return null
     return { type: 'leaf', agentId: n.agentId }
   }
   if (n.type === 'widget') {
@@ -56,79 +56,90 @@ export function normalizeLegacyTree(raw: unknown): LegacyLayoutNode | null {
   return walk(raw, 0)
 }
 
-/** Lưới chia đôi cũ → các ô canvas chiếm cùng chỗ trong `area` (cách nhau GAP, toạ độ nguyên). */
-export function treeToCells(tree: LegacyLayoutNode | null, area: CanvasRect = LEGACY_AREA): CanvasCell[] {
-  const out: CanvasCell[] = []
-  const walk = (n: LegacyLayoutNode, r: CanvasRect): void => {
+/** Lưới chia đôi cũ → các ô kèm chỗ của chúng trong `area` (để sắp theo thứ tự đọc). */
+export function treeToRects(tree: LegacyLayoutNode | null, area: Rect = LEGACY_AREA): Array<CellRef & Rect> {
+  const out: Array<CellRef & Rect> = []
+  const walk = (n: LegacyLayoutNode, r: Rect): void => {
     if (n.type !== 'split') {
-      out.push({ ...n, x: Math.round(r.x), y: Math.round(r.y), w: Math.max(MIN_W, Math.round(r.w)), h: Math.max(MIN_H, Math.round(r.h)), z: out.length + 1 })
+      out.push({ ...n, ...r })
       return
     }
     if (n.dir === 'row') {
-      const wa = (r.w - GAP) * n.ratio
+      const wa = r.w * n.ratio
       walk(n.a, { ...r, w: wa })
-      walk(n.b, { ...r, x: r.x + wa + GAP, w: r.w - wa - GAP })
+      walk(n.b, { ...r, x: r.x + wa, w: r.w - wa })
     } else {
-      const ha = (r.h - GAP) * n.ratio
+      const ha = r.h * n.ratio
       walk(n.a, { ...r, h: ha })
-      walk(n.b, { ...r, y: r.y + ha + GAP, h: r.h - ha - GAP })
+      walk(n.b, { ...r, y: r.y + ha, h: r.h - ha })
     }
   }
   if (tree) walk(tree, area)
   return out
 }
 
+/** Số lớn nhất cho toạ độ canvas cũ (agents.json bị sửa tay). */
+const COORD_MAX = 1_000_000
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= COORD_MAX
 
-function parseRect(v: unknown): CanvasRect | null {
-  if (!v || typeof v !== 'object') return null
-  const r = v as Record<string, unknown>
-  if (!num(r.x) || !num(r.y) || !num(r.w) || !num(r.h)) return null
-  return { x: r.x, y: r.y, w: Math.max(MIN_W, r.w), h: Math.max(MIN_H, r.h) }
+/** Số ô tối đa một lưới giữ lại (agents.json bị sửa tay). */
+const CELLS_MAX = 200
+
+/** Chỉ giữ nội dung ô (bỏ toạ độ / z của canvas cũ). */
+const refOnly = (c: CellRef): CellRef => (c.type === 'leaf' ? { type: 'leaf', agentId: c.agentId } : { type: 'widget', widget: c.widget })
+
+function parseSplit(v: unknown): Record<GridMode, number> {
+  const o = v && typeof v === 'object' ? (v as Record<string, unknown>) : {}
+  const pick = (m: GridMode): number => {
+    const x = o[m]
+    return typeof x === 'number' && Number.isFinite(x) && x >= SPLIT_MIN && x <= SPLIT_MAX ? x : DEFAULT_SPLIT[m]
+  }
+  return { main: pick('main'), even: pick('even') }
 }
 
-function parseView(v: unknown): CanvasView | null {
-  if (!v || typeof v !== 'object') return null
-  const r = v as Record<string, unknown>
-  if (!num(r.x) || !num(r.y) || !num(r.zoom) || r.zoom <= 0) return null
-  return { x: r.x, y: r.y, zoom: Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, r.zoom)) }
-}
+const FR_KEYS = new Set([frKey('main', 0), frKey('main', 1), frKey('even', 0), frKey('even', 1)])
 
-/** Mã ô hợp lệ cho `closed`: id agent, hoặc "widget:<id plugin>/<id slot>". */
-function validKey(k: string): boolean {
-  return k.startsWith('widget:') ? validWidget(k.slice('widget:'.length)) : k.length > 0 && k.length <= 200
+function parseFr(v: unknown): Record<string, number[]> {
+  const out: Record<string, number[]> = {}
+  if (!v || typeof v !== 'object') return out
+  for (const [k, f] of Object.entries(v as Record<string, unknown>)) {
+    if (!FR_KEYS.has(k) || !Array.isArray(f) || !f.length || f.length > CELLS_MAX) continue
+    if (!f.every((x) => typeof x === 'number' && Number.isFinite(x) && x > 0)) continue
+    const sum = (f as number[]).reduce((s, x) => s + x, 0)
+    out[k] = (f as number[]).map((x) => x / sum)
+  }
+  return out
 }
-
-/** Số chỗ cũ của ô đã đóng giữ lại tối đa (agent đã xoá thì renderer tự bỏ, xem reconcile). */
-const CLOSED_MAX = 200
 
 /**
- * Chuẩn hoá bố cục đọc từ agents.json / nhận từ renderer. Bố cục cũ (cây chia đôi) được đổi sang canvas. Ô hỏng bị
- * bỏ, ô trùng (cùng agent / cùng widget) chỉ giữ ô đầu, kích thước dưới mức tối thiểu được nới. Ô widget giữ nguyên dù
- * plugin đã gỡ: renderer hiện lời nhắc, người dùng tự đóng. Không biết agent nào còn tồn tại — renderer bỏ ô của agent
- * đã xoá (reconcile).
+ * Chuẩn hoá bố cục đọc từ agents.json / nhận từ renderer. Bố cục cũ được đổi sang lưới, không mất ô nào: cây chia đôi
+ * (trước 2026-10-11) và canvas tự do (2026-10-11 → 2026-10-20) xếp theo thứ tự đọc (trên xuống, trái sang phải), kiểu
+ * xếp 'main'. Ô hỏng bị bỏ, ô trùng (cùng agent / cùng widget) chỉ giữ ô đầu. Ô widget giữ nguyên dù plugin đã gỡ:
+ * renderer hiện lời nhắc, người dùng tự đóng. Không biết agent nào còn tồn tại — renderer bỏ ô của agent đã xoá
+ * (reconcile).
  */
-export function normalizeLayout(raw: unknown): CanvasLayout {
-  if (!raw || typeof raw !== 'object') return emptyCanvas()
+export function normalizeLayout(raw: unknown): GridLayout {
+  if (!raw || typeof raw !== 'object') return emptyGrid()
   const o = raw as Record<string, unknown>
-  if (typeof o.type === 'string') return { cells: treeToCells(normalizeLegacyTree(raw)), closed: {}, view: null }
-  const seen = new Set<string>()
-  const cells: CanvasCell[] = []
-  for (const v of Array.isArray(o.cells) ? o.cells : []) {
-    if (!v || typeof v !== 'object') continue
-    const ref = parseRef(v as Record<string, unknown>)
-    const rect = parseRect(v)
-    if (!ref || !rect || seen.has(cellKey(ref))) continue
-    seen.add(cellKey(ref))
-    const z = (v as Record<string, unknown>).z
-    cells.push({ ...ref, ...rect, z: num(z) ? z : cells.length + 1 })
+  const dedupe = (refs: CellRef[]): CellRef[] => {
+    const seen = new Set<string>()
+    return refs.filter((r) => !seen.has(cellKey(r)) && !!seen.add(cellKey(r))).slice(0, CELLS_MAX)
   }
-  const closed: Record<string, CanvasRect> = {}
-  if (o.closed && typeof o.closed === 'object') {
-    for (const [k, v] of Object.entries(o.closed as Record<string, unknown>).slice(-CLOSED_MAX)) {
-      const rect = parseRect(v)
-      if (rect && validKey(k) && !seen.has(k)) closed[k] = rect
+  if (typeof o.type === 'string') return { ...emptyGrid(), cells: dedupe(readingOrder(treeToRects(normalizeLegacyTree(raw))).map(refOnly)) }
+  const list = (Array.isArray(o.cells) ? o.cells : []).filter((v): v is Record<string, unknown> => !!v && typeof v === 'object')
+  const legacyCanvas = o.mode === undefined && list.some((v) => 'x' in v || 'y' in v)
+  if (legacyCanvas) {
+    // Canvas tự do: ô có toạ độ hỏng vẫn giữ (xếp cuối), không để mất agent nào.
+    const placed: Array<CellRef & Rect> = []
+    const rest: CellRef[] = []
+    for (const v of list) {
+      const ref = parseRef(v)
+      if (!ref) continue
+      if (num(v.x) && num(v.y)) placed.push({ ...ref, x: v.x, y: v.y, w: num(v.w) && v.w > 0 ? v.w : 1, h: num(v.h) && v.h > 0 ? v.h : 1 })
+      else rest.push(ref)
     }
+    return { ...emptyGrid(), cells: dedupe([...readingOrder(placed), ...rest].map(refOnly)) }
   }
-  return { cells, closed, view: parseView(o.view) }
+  const cells = dedupe(list.flatMap((v) => parseRef(v) ?? []))
+  return { cells, mode: o.mode === 'even' ? 'even' : 'main', split: parseSplit(o.split), fr: parseFr(o.fr) }
 }

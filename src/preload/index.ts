@@ -55,7 +55,7 @@ import type {
   BrowserState,
   CreateAgentRequest,
   CreateWorkspaceRequest,
-  CanvasLayout,
+  GridLayout,
   StartAgentRequest,
   Task,
   ViewRect,
@@ -138,8 +138,8 @@ const api = {
     start: (req: StartAgentRequest): Promise<AgentRun> => ipcRenderer.invoke(IPC.agentStart, req),
     stop: (agentId: string): Promise<void> => ipcRenderer.invoke(IPC.agentStop, agentId),
     remove: (agentId: string): Promise<void> => ipcRenderer.invoke(IPC.agentRemove, agentId),
-    /** Lưu canvas của tab Chung (`projectId` vắng) hoặc của một project. */
-    saveLayout: (workspaceId: string, layout: CanvasLayout, projectId?: string | null): Promise<void> =>
+    /** Lưu lưới ô của tab Chung (`projectId` vắng) hoặc của một project. */
+    saveLayout: (workspaceId: string, layout: GridLayout, projectId?: string | null): Promise<void> =>
       ipcRenderer.invoke(IPC.agentLayout, workspaceId, layout, projectId ?? null),
     /** "Nhân bản sang <project>" (null = Chung): agent mới cùng vai trò / model / skill / connector, phiên trống. */
     clone: (agentId: string, toProjectId: string | null): Promise<Agent> => ipcRenderer.invoke(IPC.agentClone, agentId, toProjectId),

@@ -1,5 +1,4 @@
 import { create } from 'zustand'
-import type { Point } from '@shared/canvas'
 import type { AdapterId, AgentKind } from '@shared/types'
 
 /** Màn hình chính, chọn ở thanh icon bên trái. `plugin:<id>/<slot>` = trang riêng của plugin (slot page). */
@@ -39,11 +38,10 @@ function writePanes(p: PanePrefs): void {
   }
 }
 
-/** Hộp thoại tạo agent: ô mới đặt tại điểm `at` của canvas (chỗ chuột phải); không có → giữa vùng đang nhìn. */
+/** Hộp thoại tạo agent (ô mới vào cuối lưới). */
 export interface NewAgentTarget {
   wsId: string
-  at?: Point
-  /** Chọn sẵn loại ô trong hộp thoại (vd. 'terminal' từ menu chuột phải "Terminal mới"). */
+  /** Chọn sẵn loại ô trong hộp thoại (vd. 'terminal' từ menu "Terminal mới" cạnh nút "+ Agent"). */
   kind?: AgentKind
 }
 
@@ -105,7 +103,7 @@ interface UiState {
   /** Bảng lệnh (Ctrl+K). */
   palette: boolean
   setPalette: (open: boolean) => void
-  /** Ô đang phóng to toàn khung trên canvas, theo workspace (null = đang xem bản đồ). */
+  /** Ô đang phóng to cả vùng lưới, theo workspace (null = không ô nào). */
   maxCell: Record<string, string | null>
   setMaxCell: (wsId: string, key: string | null) => void
   /** Note vault cần mở khi màn Vault hiện ra (từ Nhật ký, bảng lệnh…); Vault đọc xong thì xoá. */

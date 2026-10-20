@@ -1,9 +1,8 @@
 import { create } from 'zustand'
-import { emptyCanvas, type CellSizeKind } from '@shared/canvas'
+import { emptyGrid } from '@shared/grid'
 import { CHUNG, placeOf } from '@shared/projects'
-import { agentKind, type Agent, type AgentCell, type AgentRun, type CanvasLayout, type CanvasView, type CreateAgentRequest } from '@shared/types'
-import { revealCell, viewCenter } from '../canvasBus'
-import { addCell, cells, findCell, leaves, reconcile, removeCell, toFront, widgetKey, type Placement } from '../layout'
+import { agentKind, type Agent, type AgentCell, type AgentRun, type CreateAgentRequest, type GridLayout, type GridMode } from '@shared/types'
+import { addCell, cells, findCell, leaves, reconcile, removeCell, setMode, swapCells, widgetKey } from '../layout'
 import { bindPty, disposeTerminal, focusTerminal, onAgentExit, startTerminalBus, terminalSize } from '../terminals'
 import { coalesce } from './sync'
 import { useUi } from './ui'
@@ -12,12 +11,12 @@ import { useWorkspaces } from './workspaces'
 export interface WorkspaceAgents {
   /** Mọi agent của workspace (mọi project), theo thứ tự ở thanh bên. */
   agents: Agent[]
-  /** Canvas của chỗ đang xem (`place`): tab Chung, hoặc tab của một project. */
-  layout: CanvasLayout
+  /** Lưới ô của chỗ đang xem (`place`): tab Chung, hoặc tab của một project. */
+  layout: GridLayout
   /** Chỗ đang xem: CHUNG hoặc id project. Workspace chưa có project luôn là CHUNG. */
   place: string
-  /** Canvas của các chỗ khác (không gồm `place`), theo chỗ. */
-  layouts: Record<string, CanvasLayout>
+  /** Lưới ô của các chỗ khác (không gồm `place`), theo chỗ. */
+  layouts: Record<string, GridLayout>
   running: Record<string, AgentRun>
   /** Agent đang khởi động (chờ main tạo tiến trình). */
   starting: Record<string, boolean>
@@ -29,12 +28,9 @@ export interface WorkspaceAgents {
 }
 
 /** Ô chọn sẵn khi ô đang chọn bị đóng: ưu tiên ô agent. */
-const firstCell = (layout: CanvasLayout): string | null => leaves(layout)[0] ?? cells(layout)[0] ?? null
+const firstCell = (layout: GridLayout): string | null => leaves(layout)[0] ?? cells(layout)[0] ?? null
 
-/** Cỡ ô mặc định theo loại agent. */
-const sizeKind = (agent: Agent | undefined): CellSizeKind => (agent && agentKind(agent) === 'terminal' ? 'terminal' : 'agent')
-
-const empty = (): WorkspaceAgents => ({ agents: [], layout: emptyCanvas(), place: CHUNG, layouts: {}, running: {}, starting: {}, autoStart: {}, errors: {}, focused: null })
+const empty = (): WorkspaceAgents => ({ agents: [], layout: emptyGrid(), place: CHUNG, layouts: {}, running: {}, starting: {}, autoStart: {}, errors: {}, focused: null })
 
 const PLACE_KEY = 'stag.place'
 
@@ -68,37 +64,49 @@ export function agentPlace(wsId: string, agent: Pick<Agent, 'projectId'>): strin
   return placeOf(wsOf(wsId), agent)
 }
 
-/** Lưu canvas của một chỗ ở main. */
-function persist(wsId: string, place: string, layout: CanvasLayout): void {
+/**
+ * Người dùng vừa mở / chọn ô `key` trong lúc một ô khác đang phóng to: phóng to ô này thay thế (không thì ô mới nằm
+ * khuất sau ô phóng to). Việc agent khác làm qua Agent API thì không gọi, để không giật màn hình của người dùng.
+ */
+function userReveal(wsId: string, key: string): void {
+  const ui = useUi.getState()
+  const cur = ui.maxCell[wsId]
+  if (cur && cur !== key) ui.setMaxCell(wsId, key)
+}
+
+/** Lưu lưới ô của một chỗ ở main. */
+function persist(wsId: string, place: string, layout: GridLayout): void {
   void window.stag.agent.saveLayout(wsId, layout, place === CHUNG ? null : place)
 }
 
 interface AgentsState {
   byWs: Record<string, WorkspaceAgents>
   load: (wsId: string) => Promise<void>
-  /** Tạo agent ở chỗ đang xem (hoặc `req.projectId`), đặt ô theo `place` (không có gì → giữa vùng đang nhìn). */
-  create: (req: CreateAgentRequest, place?: Placement) => Promise<Agent>
+  /** Tạo agent ở chỗ đang xem (hoặc `req.projectId`); ô mới vào cuối lưới. */
+  create: (req: CreateAgentRequest) => Promise<Agent>
   /** Agent mới do main tạo (tạo project, nhân bản): thêm vào danh sách và mở ô ở chỗ của nó; `show` = chuyển sang chỗ đó. */
   adopt: (wsId: string, agents: Agent[], opts?: { open?: boolean; show?: boolean }) => void
   start: (wsId: string, agentId: string, resume: boolean) => Promise<void>
   stop: (agentId: string) => Promise<void>
   remove: (wsId: string, agentId: string) => Promise<void>
-  /** Project vừa bị xoá ở main: bỏ agent của nó khỏi danh sách (main đã dừng phiên) và canvas của nó. */
+  /** Project vừa bị xoá ở main: bỏ agent của nó khỏi danh sách (main đã dừng phiên) và lưới ô của nó. */
   dropProject: (wsId: string, projectId: string) => void
-  /** Hiện ô của agent trên canvas (đã đóng thì mở lại đúng chỗ cũ; khác tab thì chuyển tab), chọn nó và đưa camera tới. */
+  /** Hiện ô của agent (đã đóng thì mở lại ở cuối lưới; khác tab thì chuyển tab) và chọn nó. */
   show: (wsId: string, agentId: string) => void
   /** Đóng ô của agent. Phiên (nếu có) vẫn chạy; agent vẫn ở thanh bên. */
   hide: (wsId: string, agentId: string) => void
   /** Chuyển tab (Chung / project) của workspace. */
   setPlace: (wsId: string, place: string) => void
-  setLayout: (wsId: string, layout: CanvasLayout, persist?: boolean) => void
-  /** Lưu camera của canvas (gọi thưa: sau khi kéo / cuộn xong). */
-  setView: (wsId: string, view: CanvasView) => void
-  /** Chọn ô (mã ô: id agent hoặc widgetKey) và đưa nó lên trên cùng. */
+  setLayout: (wsId: string, layout: GridLayout, persist?: boolean) => void
+  /** Đổi kiểu xếp lưới của chỗ đang xem (không truyền = đổi sang kiểu còn lại). */
+  setMode: (wsId: string, mode?: GridMode) => void
+  /** Đổi chỗ hai ô (kéo đầu ô thả lên ô khác). */
+  swap: (wsId: string, a: string, b: string) => void
+  /** Chọn ô (mã ô: id agent hoặc widgetKey). */
   focus: (wsId: string, key: string) => void
-  /** Mở widget plugin ("<id plugin>/<id slot>") theo `place` (mặc định cạnh ô đang chọn); đã mở thì chọn ô đó. */
-  openWidget: (wsId: string, widget: string, place?: Placement) => void
-  /** Đóng ô widget (chỉ bỏ ô khỏi canvas). */
+  /** Mở widget plugin ("<id plugin>/<id slot>") ở cuối lưới; đã mở thì chọn ô đó. */
+  openWidget: (wsId: string, widget: string) => void
+  /** Đóng ô widget (chỉ bỏ ô khỏi lưới). */
   closeWidget: (wsId: string, widget: string) => void
   /** Đổi tên agent (main đổi tên luôn note bộ nhớ trong vault). Lỗi thì ném ra để hộp thoại hiện. */
   rename: (wsId: string, agentId: string, name: string) => Promise<void>
@@ -119,24 +127,23 @@ export const useAgents = create<AgentsState>((set, get) => {
       return { byWs: { ...s.byWs, [wsId]: { ...cur, ...fn(cur) } } }
     })
 
-  /** Canvas của chỗ `place`. */
-  const layoutAt = (w: WorkspaceAgents, place: string): CanvasLayout => (place === w.place ? w.layout : (w.layouts[place] ?? emptyCanvas()))
+  /** Lưới ô của chỗ `place`. */
+  const layoutAt = (w: WorkspaceAgents, place: string): GridLayout => (place === w.place ? w.layout : (w.layouts[place] ?? emptyGrid()))
 
-  /** Đặt canvas của chỗ `place` (chỗ đang xem → `layout`, chỗ khác → `layouts`) rồi lưu ở main. */
-  const putLayout = (wsId: string, place: string, layout: CanvasLayout, save = true): void => {
+  /** Đặt lưới ô của chỗ `place` (chỗ đang xem → `layout`, chỗ khác → `layouts`) rồi lưu ở main. */
+  const putLayout = (wsId: string, place: string, layout: GridLayout, save = true): void => {
     patch(wsId, (cur) => (place === cur.place ? { layout } : { layouts: { ...cur.layouts, [place]: layout } }))
     if (save) persist(wsId, place, layout)
   }
 
-  /** Thêm ô agent vào canvas của chỗ nó (không đổi tab). Trả về true nếu vừa thêm ô ở chỗ đang xem. */
-  const placeCell = (wsId: string, agent: Agent, where: Placement): boolean => {
+  /** Thêm ô agent vào cuối lưới của chỗ nó (không đổi tab). */
+  const placeCell = (wsId: string, agent: Agent): void => {
     const w = get().byWs[wsId]
-    if (!w) return false
+    if (!w) return
     const place = agentPlace(wsId, agent)
     const cur = layoutAt(w, place)
-    if (leaves(cur).includes(agent.id)) return false
-    putLayout(wsId, place, addCell(cur, { type: 'leaf', agentId: agent.id }, sizeKind(agent), place === w.place ? where : {}))
-    return place === w.place
+    if (leaves(cur).includes(agent.id)) return
+    putLayout(wsId, place, addCell(cur, { type: 'leaf', agentId: agent.id }))
   }
 
   startTerminalBus()
@@ -154,9 +161,9 @@ export const useAgents = create<AgentsState>((set, get) => {
       void get().start(wsId, agentId, false)
     }
   })
-  // Agent khác vừa tạo agent này (Agent API, người dùng đã xác nhận): thêm vào danh sách, đặt ô cạnh ô của agent đã
-  // tạo nó và tự mở phiên (như tạo từ hộp thoại). Workspace chưa tải thì tải trước (snapshot đã có agent mới).
-  window.stag.agent.onCreated(async ({ agent, nearAgentId, open }) => {
+  // Agent khác vừa tạo agent này (Agent API, người dùng đã xác nhận): thêm vào danh sách, thêm ô vào cuối lưới và tự
+  // mở phiên (như tạo từ hộp thoại). Workspace chưa tải thì tải trước (snapshot đã có agent mới).
+  window.stag.agent.onCreated(async ({ agent, open }) => {
     const wsId = agent.workspaceId
     if (!get().byWs[wsId]) await get().load(wsId)
     const w = get().byWs[wsId]
@@ -164,9 +171,8 @@ export const useAgents = create<AgentsState>((set, get) => {
     const agents = w.agents.some((a) => a.id === agent.id) ? w.agents : [...w.agents, agent]
     patch(wsId, () => ({ agents }))
     if (!open) return
-    const here = placeCell(wsId, agent, { near: nearAgentId })
+    placeCell(wsId, agent)
     patch(wsId, (cur) => ({ autoStart: { ...cur.autoStart, [agent.id]: true } }))
-    if (here) revealCell(wsId, agent.id, false)
   })
   // Agent khác làm thay người dùng (Agent API): đổi thông tin, mở ô + phiên, hoặc đã xoá agent ở main.
   window.stag.agent.onApiEvent(async (e) => {
@@ -183,9 +189,8 @@ export const useAgents = create<AgentsState>((set, get) => {
       const agent = w.agents.find((a) => a.id === e.agentId)
       if (!agent) return
       const fresh = !w.running[e.agentId] && !w.starting[e.agentId]
-      const here = placeCell(e.workspaceId, agent, { near: e.nearAgentId })
+      placeCell(e.workspaceId, agent)
       if (fresh) patch(e.workspaceId, (cur) => ({ autoStart: { ...cur.autoStart, [e.agentId]: true } }))
-      if (here) revealCell(e.workspaceId, e.agentId, false)
       return
     }
     // removed: như remove() nhưng main đã xoá xong.
@@ -232,7 +237,7 @@ export const useAgents = create<AgentsState>((set, get) => {
     }
   })
 
-  /** Bỏ agent khỏi mọi bảng và mọi canvas (đã xoá ở main). */
+  /** Bỏ agent khỏi mọi bảng và mọi lưới ô (đã xoá ở main). */
   function forget(wsId: string, ids: string[]): void {
     const gone = new Set(ids)
     for (const id of ids) disposeTerminal(id)
@@ -240,11 +245,11 @@ export const useAgents = create<AgentsState>((set, get) => {
     if (!w) return
     const without = <T>(rec: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(rec).filter(([k]) => !gone.has(k)))
     let layout = w.layout
-    for (const id of ids) layout = removeCell(layout, id, true)
-    const layouts: Record<string, CanvasLayout> = {}
+    for (const id of ids) layout = removeCell(layout, id)
+    const layouts: Record<string, GridLayout> = {}
     for (const [place, l] of Object.entries(w.layouts)) {
       let next = l
-      for (const id of ids) next = removeCell(next, id, true)
+      for (const id of ids) next = removeCell(next, id)
       layouts[place] = next
       if (next !== l) persist(wsId, place, next)
     }
@@ -277,20 +282,20 @@ export const useAgents = create<AgentsState>((set, get) => {
       }
       const ws = wsOf(wsId)
       const idsAt = (place: string): string[] => snap.agents.filter((a) => placeOf(ws, a) === place).map((a) => a.id)
-      // Canvas từng chỗ chỉ giữ ô của agent thuộc chỗ đó.
-      const all: Record<string, CanvasLayout> = { [CHUNG]: reconcile(snap.layout, idsAt(CHUNG)) }
-      if (JSON.stringify(all[CHUNG]) !== JSON.stringify(snap.layout)) persist(wsId, CHUNG, all[CHUNG])
+      // Lưới từng chỗ chỉ giữ ô của agent thuộc chỗ đó.
+      const all: Record<string, GridLayout> = { [CHUNG]: reconcile(snap.layout, idsAt(CHUNG)) }
+      if (all[CHUNG] !== snap.layout) persist(wsId, CHUNG, all[CHUNG])
       for (const p of ws?.projects ?? []) {
-        const saved = snap.projectLayouts?.[p.id] ?? emptyCanvas()
+        const saved = snap.projectLayouts?.[p.id] ?? emptyGrid()
         all[p.id] = reconcile(saved, idsAt(p.id))
         if (snap.projectLayouts?.[p.id] && all[p.id] !== saved) persist(wsId, p.id, all[p.id])
       }
       const place = validPlace(wsId, get().byWs[wsId]?.place ?? readPlaces()[wsId])
       const { [place]: layout, ...layouts } = all
-      patch(wsId, () => ({ agents: snap.agents, layout: layout ?? emptyCanvas(), layouts, place, running, focused: firstCell(layout ?? emptyCanvas()) }))
+      patch(wsId, () => ({ agents: snap.agents, layout: layout ?? emptyGrid(), layouts, place, running, focused: firstCell(layout ?? emptyGrid()) }))
     }),
 
-    async create(req, where = {}) {
+    async create(req) {
       const wsId = req.workspaceId
       const cur = get().byWs[wsId]
       // Agent mới thuộc tab đang xem (trừ khi hộp thoại nói rõ project).
@@ -298,9 +303,7 @@ export const useAgents = create<AgentsState>((set, get) => {
       const agent = await window.stag.agent.create({ ...req, ...(projectId ? { projectId } : {}) })
       const place = agentPlace(wsId, agent)
       if (place !== get().byWs[wsId]?.place) get().setPlace(wsId, place)
-      // Không nói đặt đâu (Ctrl+K, Ctrl+Shift+N) → giữa vùng đang nhìn.
-      const center = where.at || where.center || where.near ? where.center : (viewCenter(wsId) ?? undefined)
-      const layout = addCell(get().byWs[wsId]?.layout ?? emptyCanvas(), { type: 'leaf', agentId: agent.id }, sizeKind(agent), { ...where, center })
+      const layout = addCell(get().byWs[wsId]?.layout ?? emptyGrid(), { type: 'leaf', agentId: agent.id })
       patch(wsId, (c) => ({
         agents: [...c.agents, agent],
         layout,
@@ -308,7 +311,7 @@ export const useAgents = create<AgentsState>((set, get) => {
         focused: agent.id
       }))
       persist(wsId, place, layout)
-      revealCell(wsId, agent.id)
+      userReveal(wsId, agent.id)
       return agent
     },
 
@@ -319,11 +322,11 @@ export const useAgents = create<AgentsState>((set, get) => {
       patch(wsId, (cur) => ({ agents: [...cur.agents, ...fresh] }))
       if (opts.show && list[0]) get().setPlace(wsId, agentPlace(wsId, list[0]))
       if (opts.open === false) return
-      for (const a of list) placeCell(wsId, a, { near: get().byWs[wsId]?.focused ?? null })
+      for (const a of list) placeCell(wsId, a)
       const focused = list[0] && agentPlace(wsId, list[0]) === get().byWs[wsId]?.place ? list[0].id : undefined
       if (focused) {
         patch(wsId, () => ({ focused }))
-        revealCell(wsId, focused)
+        userReveal(wsId, focused)
       }
     },
 
@@ -377,7 +380,7 @@ export const useAgents = create<AgentsState>((set, get) => {
       const w = get().byWs[wsId]
       if (!w) return
       const ids = w.agents.filter((a) => a.projectId === projectId).map((a) => a.id)
-      // Bỏ canvas của project TRƯỚC khi bỏ agent: forget() lưu lại canvas nào có ô bị gỡ, không được ghi lại canvas này.
+      // Bỏ lưới của project TRƯỚC khi bỏ agent: forget() lưu lại lưới nào có ô bị gỡ, không được ghi lại lưới này.
       if (w.place === projectId) get().setPlace(wsId, CHUNG)
       patch(wsId, (cur) => {
         const layouts = { ...cur.layouts }
@@ -393,7 +396,7 @@ export const useAgents = create<AgentsState>((set, get) => {
       writePlace(wsId, place)
       if (!w || w.place === place) return
       const layouts = { ...w.layouts, [w.place]: w.layout }
-      const layout = layouts[place] ?? emptyCanvas()
+      const layout = layouts[place] ?? emptyGrid()
       delete layouts[place]
       patch(wsId, () => ({ place, layout, layouts, focused: firstCell(layout) }))
       useUi.getState().setMaxCell(wsId, null)
@@ -407,14 +410,13 @@ export const useAgents = create<AgentsState>((set, get) => {
       const place = agentPlace(wsId, agent)
       if (place !== w0.place) get().setPlace(wsId, place)
       const w = get().byWs[wsId]!
-      if (leaves(w.layout).includes(agentId)) {
-        get().focus(wsId, agentId)
-        return revealCell(wsId, agentId)
+      if (!leaves(w.layout).includes(agentId)) {
+        const layout = addCell(w.layout, { type: 'leaf', agentId })
+        patch(wsId, () => ({ layout }))
+        persist(wsId, w.place, layout)
       }
-      const layout = addCell(w.layout, { type: 'leaf', agentId }, sizeKind(agent), { near: w.focused })
-      patch(wsId, () => ({ layout, focused: agentId }))
-      persist(wsId, w.place, layout)
-      revealCell(wsId, agentId)
+      get().focus(wsId, agentId)
+      userReveal(wsId, agentId)
     },
 
     hide(wsId, agentId) {
@@ -435,36 +437,38 @@ export const useAgents = create<AgentsState>((set, get) => {
       if (save) persist(wsId, w?.place ?? CHUNG, layout)
     },
 
-    setView(wsId, view) {
+    setMode(wsId, mode) {
       const w = get().byWs[wsId]
       if (!w) return
-      const layout = { ...w.layout, view }
-      patch(wsId, () => ({ layout }))
-      persist(wsId, w.place, layout)
+      const layout = setMode(w.layout, mode)
+      if (layout !== w.layout) get().setLayout(wsId, layout)
+    },
+
+    swap(wsId, a, b) {
+      const w = get().byWs[wsId]
+      if (!w) return
+      const layout = swapCells(w.layout, a, b)
+      if (layout !== w.layout) get().setLayout(wsId, layout)
     },
 
     focus(wsId, key) {
       const w = get().byWs[wsId]
-      if (!w) return
-      const layout = toFront(w.layout, key)
-      if (w.focused === key && layout === w.layout) return
-      patch(wsId, () => ({ focused: key, layout }))
-      if (layout !== w.layout) persist(wsId, w.place, layout)
+      if (!w || w.focused === key) return
+      patch(wsId, () => ({ focused: key }))
     },
 
-    openWidget(wsId, widget, where) {
+    openWidget(wsId, widget) {
       const w = get().byWs[wsId]
       if (!w) return
       const key = widgetKey(widget)
       // Mỗi widget chỉ một ô trong một tab.
-      if (findCell(w.layout, key)) {
-        get().focus(wsId, key)
-        return revealCell(wsId, key)
+      if (!findCell(w.layout, key)) {
+        const layout = addCell(w.layout, { type: 'widget', widget })
+        patch(wsId, () => ({ layout }))
+        persist(wsId, w.place, layout)
       }
-      const layout = addCell(w.layout, { type: 'widget', widget }, 'widget', where ?? { near: w.focused })
-      patch(wsId, () => ({ layout, focused: key }))
-      persist(wsId, w.place, layout)
-      revealCell(wsId, key)
+      get().focus(wsId, key)
+      userReveal(wsId, key)
     },
 
     closeWidget(wsId, widget) {

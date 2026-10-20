@@ -93,6 +93,11 @@ export function App(): React.JSX.Element {
           ui.setTab('agents')
           ui.setNewAgent({ wsId })
         }
+      } else if (e.shiftKey && key === 'g') {
+        // Ctrl+Shift+G: đổi kiểu xếp lưới ô (ô chính ở trên ↔ chia đều) của tab đang xem.
+        const wsId = useWorkspaces.getState().activeId
+        if (!wsId || ui.settings || ui.tab !== 'agents') handled = false
+        else useAgents.getState().setMode(wsId)
       } else if (e.shiftKey && key === 'w') {
         // Ctrl+Shift+W (như Windows Terminal): đóng ô agent đang chọn (phiên vẫn chạy, mở lại ở thanh bên) — kể cả khi con
         // trỏ đang ở terminal. Ctrl+W để lại cho CLI (readline: xoá một từ về trước). Luôn nuốt phím.
@@ -109,7 +114,7 @@ export function App(): React.JSX.Element {
       } else if (!e.shiftKey && VIEW_KEYS[e.key]) ui.setTab(VIEW_KEYS[e.key])
       else if (e.shiftKey && key === 'b') ui.toggleBrowser()
       else if (e.shiftKey && key === 'f') {
-        // Phóng to ô đang chọn của workspace đang xem ra toàn khung (bấm lần nữa để về bản đồ).
+        // Phóng to ô đang chọn của workspace đang xem ra cả vùng lưới (bấm lần nữa để thu lại).
         const wsId = useWorkspaces.getState().activeId
         const sel = wsId ? useAgents.getState().byWs[wsId]?.focused : null
         if (!wsId || ui.settings || ui.tab !== 'agents') handled = false
@@ -219,7 +224,7 @@ export function App(): React.JSX.Element {
   )
 }
 
-/** Hộp thoại tạo agent, mở từ menu chuột phải của canvas, Ctrl+K hoặc Ctrl+Shift+N. */
+/** Hộp thoại tạo agent, mở từ nút "+ Agent" trên thanh tiêu đề, Ctrl+K hoặc Ctrl+Shift+N. */
 function NewAgentDialog(): React.JSX.Element | null {
   const target = useUi((s) => s.newAgent)
   const setNewAgent = useUi((s) => s.setNewAgent)
@@ -244,7 +249,7 @@ function NewAgentDialog(): React.JSX.Element | null {
       where={ws?.projects?.length ? (project ? { name: project.name, folder: project.folder } : { name: 'Chung', folder: null }) : undefined}
       onCancel={() => setNewAgent(null)}
       onSubmit={async (v) => {
-        await create({ workspaceId: target.wsId, ...v }, target.at ? { at: target.at } : {})
+        await create({ workspaceId: target.wsId, ...v })
         setNewAgent(null)
       }}
     />

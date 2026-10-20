@@ -196,11 +196,11 @@ const en: EnNamespace<typeof vi> = {
 
   // AgentGrid
   'grid.emptyTitle': '{name} has no agents yet.',
-  'grid.emptyHintProject': 'Agents created here start their session in {folder}. Right-click here → New agent, or click "+ Agent" in the top bar.',
-  'grid.emptyHintRoot': 'Agents in Shared work in the root folder and see every project. Right-click here → New agent.',
-  'grid.restoreTip': 'Back to the map · Esc / Ctrl+Shift+F',
-  'grid.maximizeTip': 'Maximize · Ctrl+Shift+F',
-  'grid.dragTip': 'Drag to move the cell',
+  'grid.emptyHintProject': 'Agents created here start their session in {folder}. Click "+ Agent" (Ctrl+Shift+N) to create one.',
+  'grid.emptyHintRoot': 'Agents in Shared work in the root folder and see every project. Click "+ Agent" (Ctrl+Shift+N) to create one.',
+  'grid.restoreTip': 'Restore · Esc / Ctrl+Shift+F',
+  'grid.maximizeTip': 'Fill the grid · double-click the header / Ctrl+Shift+F',
+  'grid.dragTip': 'Drag onto another cell to swap',
   'grid.adapterRemoved': '{id} (removed)',
   'grid.renameTip': 'Double-click to rename',
   'grid.externalAdapter': 'External adapter',
@@ -216,8 +216,8 @@ const en: EnNamespace<typeof vi> = {
   'grid.closeTipRunning': 'Close cell · the session keeps running, reopen it from the sidebar',
   'grid.closeTip': 'Close cell · reopen it from the sidebar',
   'grid.widgetTip': 'Widget from plugin {plugin}: {slot}',
-  'grid.widgetDragTip': 'Drag this bar to move the cell',
-  'grid.widgetCloseTip': 'Close widget · reopen it by right-clicking the canvas → Widget',
+  'grid.widgetDragTip': 'Drag this bar onto another cell to swap',
+  'grid.widgetCloseTip': 'Close widget · reopen it from the ▾ button next to "+ Agent" → Widget',
   'grid.widgetDead': 'This widget is no longer running — see Settings → Plugins.',
   'grid.widgetOpenSettings': 'Open Settings → Plugins',
 

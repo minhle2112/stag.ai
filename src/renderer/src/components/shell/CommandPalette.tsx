@@ -155,6 +155,19 @@ function PaletteBody(): React.JSX.Element {
         keywords: 'broadcast gui tin nhieu agent',
         run: go(() => active && useUi.getState().setBroadcast(active.id))
       },
+      {
+        id: 'a-layout',
+        group: 'action',
+        label: t('shell.palette.toggleLayout'),
+        hint: 'Ctrl Shift G',
+        icon: 'lgrid',
+        keywords: 'kieu xep luoi o chinh chia deu layout grid',
+        run: go(() => {
+          if (!active) return
+          setTab('agents')
+          useAgents.getState().setMode(active.id)
+        })
+      },
       { id: 'a-newws', group: 'action', label: t('shell.palette.newWorkspace'), icon: 'folder', run: go(() => void startNewWorkspace()) },
       { id: 'a-sidebar', group: 'action', label: t('shell.palette.toggleSidebar'), hint: 'Ctrl B', icon: 'side', run: go(toggleSidebar) },
       { id: 'a-browser', group: 'action', label: t('shell.palette.toggleBrowser'), hint: 'Ctrl Shift B', icon: 'globe', run: go(toggleBrowser) },

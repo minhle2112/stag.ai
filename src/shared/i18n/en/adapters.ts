@@ -52,7 +52,7 @@ const en: EnNamespace<typeof vi> = {
   'list.alphaDesc': 'The adapter package format may still change. Adapters run programs on your computer, so only install them from sources you trust. The switch hides an adapter from the Add agent dialog without removing it.',
   'list.external': 'External adapters',
   'list.externalEmpty': 'No external adapters installed',
-  'list.externalEmptyDesc': 'Install an adapter package to run another AI CLI (e.g. Aider) as an agent on the canvas.',
+  'list.externalEmptyDesc': 'Install an adapter package to run another AI CLI (e.g. Aider) as an agent in the grid.',
   'list.builtin': 'Built-in adapters',
   'power.hiddenSuffix': 'hidden from the Add agent dialog',
   'power.shownTip': 'Shown in the Add agent dialog — click to hide',
