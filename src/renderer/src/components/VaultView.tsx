@@ -322,7 +322,7 @@ export function VaultView({ workspace }: { workspace: Workspace }): React.JSX.El
               { value: 'graph', label: <Icon name="graph" />, tip: t('vault.graphView') }
             ]}
           />
-          <div className="ml-1.5 flex h-7 max-w-[230px] min-w-24 flex-1 items-center gap-1.5 rounded-md border border-line-2 bg-bg0 pr-1 pl-2 focus-within:border-accent/40">
+          <div className="ml-1.5 flex h-7 max-w-[230px] min-w-24 flex-1 items-center gap-1.5 rounded-md border border-line-2 bg-bg0 pr-1 pl-2 focus-within:border-accent">
             <Icon name="search" size="s" className="text-dim" />
             <input
               value={query}
@@ -566,7 +566,7 @@ function NewNoteDialog({
     }
   }
   const field =
-    'h-7 w-full rounded-md border border-line-2 bg-bg0 px-2.5 text-[13px] outline-none focus:border-accent/40'
+    'h-7 w-full rounded-md border border-line-2 bg-bg0 px-2.5 text-[13px] outline-none focus:border-accent'
   return (
     <Modal
       title={t('vault.new.title')}
@@ -610,7 +610,7 @@ function NewNoteDialog({
             </option>
           ))}
         </select>
-        {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-danger">{error}</div>}
+        {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-danger-text">{error}</div>}
       </form>
     </Modal>
   )

@@ -5,6 +5,7 @@ import { agentKind, type CatalogEntry, type CatalogMethod, type ConnectAccess, t
 import { useAgents } from '../../store/agents'
 import { useApprovals } from '../../store/approvals'
 import { useSettings } from '../../store/settings'
+import { useTheme } from '../../store/theme'
 import { useWorkspaces } from '../../store/workspaces'
 import { Button, Modal } from '../Modal'
 import { errText } from './AdaptersSection'
@@ -20,10 +21,11 @@ import { tx, useT } from '../../i18n'
 const LOGOS = import.meta.glob('../../assets/connectors/*.{svg,png}', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
 const logoUrl = (file?: string): string | undefined => (file ? LOGOS[`../../assets/connectors/${file}`] : undefined)
 
-/** Logo dịch vụ (bản cho nền tối nếu có), hoặc chữ cái đầu. 30px = ô logo của thẻ trong bản thiết kế. */
+/** Logo dịch vụ theo màu app (nền tối → bản tối nếu có, nền sáng → bản thường), hoặc chữ cái đầu. 30px = ô logo của thẻ trong bản thiết kế. */
 export function ConnectorLogo({ slug, name, size = 36 }: { slug?: string; name: string; size?: number }): React.JSX.Element {
+  const theme = useTheme((s) => s.theme)
   const e = slug ? CATALOG.find((x) => x.slug === slug) : undefined
-  const src = logoUrl(e?.logoDark) ?? logoUrl(e?.logo)
+  const src = theme === 'dark' ? (logoUrl(e?.logoDark) ?? logoUrl(e?.logo)) : (logoUrl(e?.logo) ?? logoUrl(e?.logoDark))
   return (
     <span
       className="flex shrink-0 items-center justify-center border border-line-2 bg-panel-3"
@@ -274,7 +276,7 @@ function ConnectDialog({ entry, onClose, onOpen }: { entry: CatalogEntry; onClos
             ))}
           </div>
           {method && <MethodForm entry={entry} m={method} value={value} setValue={setValue} fields={fields} setFields={setFields} clientId={clientId} setClientId={setClientId} clientSecret={clientSecret} setClientSecret={setClientSecret} />}
-          {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-[12px] whitespace-pre-wrap text-danger">{error}</div>}
+          {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-[12px] whitespace-pre-wrap text-danger-text">{error}</div>}
         </>
       )}
 

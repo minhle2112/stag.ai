@@ -22,7 +22,7 @@ export function Seg<T extends string>({
           data-tip={o.tip}
           aria-pressed={value === o.value}
           className={`flex h-5 items-center gap-1 rounded px-2.5 text-[12px] whitespace-nowrap ${
-            value === o.value ? 'bg-panel-3 text-fg' : 'text-muted hover:text-fg'
+            value === o.value ? 'bg-accent/12 font-medium text-accent-text' : 'text-muted hover:text-fg'
           }`}
         >
           {o.label ?? o.value}

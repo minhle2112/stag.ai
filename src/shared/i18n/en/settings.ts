@@ -120,6 +120,7 @@ const en: EnNamespace<typeof vi> = {
   'level.wsTip': 'One workspace only (overrides App)',
   'level.agentTip': 'One agent only (overrides Workspace)',
   'level.appOnlyTip': 'This is only set at the App level · applies to every workspace',
+  'level.appOnly': 'Applies app-wide',
   'level.overriddenTip': '● = overridden at this level',
   'level.overridden': 'override',
   'level.pickAgent': 'Choose agent',

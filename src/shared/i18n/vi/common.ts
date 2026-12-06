@@ -67,5 +67,6 @@ export default {
   'name.rootProject': 'Chung',
   'name.comments': 'Bình luận',
   'name.passwords': 'Mật khẩu',
-  'name.commandPalette': 'Bảng lệnh'
+  'name.commandPalette': 'Bảng lệnh',
+  'badge.alpha': 'Alpha'
 } as const

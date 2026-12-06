@@ -328,18 +328,19 @@ function Dialog({ wsId, folder: hintFolder }: { wsId: string; folder?: string })
                   {teamErrors[i] && <div className="mt-0.5 text-[12px] text-danger">{teamErrors[i]}</div>}
                 </div>
                 {m.cloneOf ? (
-                  <span className="pt-1.5 text-[12px] text-dim">{t('projects.create.asOriginal', { kind: m.kind === 'codex' ? 'Codex' : 'Claude Code' })}</span>
+                  <span className="pt-1.5 text-[12px] text-dim">{t('projects.create.asOriginal', { kind: m.kind === 'codex' ? 'Codex' : m.kind === 'antigravity' ? 'Antigravity' : 'Claude Code' })}</span>
                 ) : (
                   <select
                     value={m.kind}
                     onChange={(e) => {
-                      const kind = e.target.value as 'claude' | 'codex'
+                      const kind = e.target.value as 'claude' | 'codex' | 'antigravity'
                       setTeam((cur) => cur.map((m, j) => (j === i ? { ...m, kind } : m)))
                     }}
                     className="rounded-md border border-line-2 bg-bg px-1.5 py-1.5 text-[12px]"
                   >
                     <option value="claude">Claude Code</option>
                     <option value="codex">Codex</option>
+                    <option value="antigravity">Antigravity</option>
                   </select>
                 )}
               </div>
@@ -354,7 +355,7 @@ function Dialog({ wsId, folder: hintFolder }: { wsId: string; folder?: string })
             {tx('projects.create.noteInfo', { note: <code>{note}</code> })}
           </div>
         </div>
-        {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-danger">{error}</div>}
+        {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-danger-text">{error}</div>}
       </form>
     </Modal>
   )

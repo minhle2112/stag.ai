@@ -1,6 +1,7 @@
 // Chuỗi giao diện tiếng Việt (nguồn), namespace `adapters`. Tham số dạng {tên}.
 export default {
   // Lỗi (main)
+  'error.antigravityMissing': 'Không tìm thấy Antigravity CLI (agy) trong PATH hay ở %LOCALAPPDATA%\\agy\\bin. Cài bằng PowerShell: irm https://antigravity.google/cli/install.ps1 | iex rồi chạy agy một lần để đăng nhập.',
   'error.codexMissing': 'Không tìm thấy Codex CLI (codex) trong PATH. Cài bằng: npm install -g @openai/codex rồi chạy codex một lần để đăng nhập.',
   'error.claudeMissing': 'Không tìm thấy Claude Code (claude) trong PATH. Cài bằng: npm install -g @anthropic-ai/claude-code',
   'error.customPath': 'Không thấy file chạy {name} ở "{path}". Sửa trong Cài đặt → Adapter → {name}.',
@@ -128,6 +129,7 @@ export default {
   'feature.scope': 'Khoá phạm vi',
   'feature.scopeClaude': 'hộp quyền của Claude',
   'feature.scopeCodex': 'app hỏi bạn',
+  'feature.scopeAntigravity': 'agy hỏi trong terminal',
   'feature.connectors': 'Connector (MCP của bạn)',
   'feature.soon': 'sắp có ({phase})',
   'cli.pickExe': 'Chọn file chạy {name}',
@@ -153,6 +155,7 @@ export default {
   'model.effort': 'Mức suy nghĩ',
   'model.effortClaude': 'Cờ --effort của Claude Code.',
   'model.effortCodex': 'model_reasoning_effort của Codex.',
+  'model.effortAntigravity': '--effort của agy.',
   'model.effortFor': 'Mức suy nghĩ {name}',
   'model.placeholder': 'theo cấu hình của bạn',
   'model.badChars': 'Chỉ dùng chữ, số và . _ : - / [ ] @',

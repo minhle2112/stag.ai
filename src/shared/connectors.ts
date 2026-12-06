@@ -107,12 +107,12 @@ export function normalizeConnectors(raw: unknown): ConnectorsSettings {
   return { items, inherited: normalizeToggles(r.inherited, true) }
 }
 
-/** Map bật / tắt: khoá là id connector hoặc `claude:<tên>` / `codex:<tên>`. */
+/** Map bật / tắt: khoá là id connector hoặc `claude:<tên>` / `codex:<tên>` / `antigravity:<tên>`. */
 export function normalizeToggles(raw: unknown, inheritedOnly = false): Record<string, boolean> {
   const out: Record<string, boolean> = {}
   for (const [k, v] of Object.entries(obj(raw))) {
     if (typeof v !== 'boolean' || k.length > 200) continue
-    if (/^(claude|codex):./.test(k) || (!inheritedOnly && CONNECTOR_ID_RE.test(k))) out[k] = v
+    if (/^(claude|codex|antigravity):./.test(k) || (!inheritedOnly && CONNECTOR_ID_RE.test(k))) out[k] = v
   }
   return out
 }
@@ -162,7 +162,7 @@ export interface EffectiveConnectors {
   /** Connector của stag.ai bật cho phiên này. */
   servers: Connector[]
   /** Máy chủ có sẵn bị tắt (tên, theo CLI). */
-  denied: { claude: string[]; codex: string[] }
+  denied: { claude: string[]; codex: string[]; antigravity: string[] }
 }
 
 /** Connector thực tế của một phiên agent. */
@@ -172,10 +172,10 @@ export function effectiveConnectors(s: Settings, workspaceId?: string | null, ag
     ...Object.keys((workspaceId && s.workspaces[workspaceId]?.connectors) || {}),
     ...Object.keys((agentId && s.agents[agentId]?.connectors) || {})
   ])
-  const denied = { claude: [] as string[], codex: [] as string[] }
+  const denied = { claude: [] as string[], codex: [] as string[], antigravity: [] as string[] }
   for (const k of keys) {
-    const m = /^(claude|codex):(.+)$/.exec(k)
-    if (m && !connectorOn(s, k, workspaceId, agentId)) denied[m[1] as 'claude' | 'codex'].push(m[2])
+    const m = /^(claude|codex|antigravity):(.+)$/.exec(k)
+    if (m && !connectorOn(s, k, workspaceId, agentId)) denied[m[1] as keyof typeof denied].push(m[2])
   }
   return { servers: s.app.connectors.items.filter((c) => connectorOn(s, c.id, workspaceId, agentId)), denied }
 }

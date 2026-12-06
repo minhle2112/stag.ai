@@ -3,6 +3,7 @@ import type vi from '../vi/adapters'
 
 const en: EnNamespace<typeof vi> = {
   // Lỗi (main)
+  'error.antigravityMissing': 'Antigravity CLI (agy) not found in PATH or in %LOCALAPPDATA%\\agy\\bin. Install it in PowerShell with irm https://antigravity.google/cli/install.ps1 | iex, then run agy once to sign in.',
   'error.codexMissing': 'Codex CLI (codex) not found in PATH. Install it with npm install -g @openai/codex, then run codex once to sign in.',
   'error.claudeMissing': 'Claude Code (claude) not found in PATH. Install it with npm install -g @anthropic-ai/claude-code',
   'error.customPath': 'No {name} executable at "{path}". Fix it in Settings → Adapters → {name}.',
@@ -130,6 +131,7 @@ const en: EnNamespace<typeof vi> = {
   'feature.scope': 'Scope lock',
   'feature.scopeClaude': 'Claude\'s permission prompt',
   'feature.scopeCodex': 'the app asks you',
+  'feature.scopeAntigravity': 'agy asks in its terminal',
   'feature.connectors': 'Connectors (your MCP)',
   'feature.soon': 'coming soon ({phase})',
   'cli.pickExe': 'Choose the {name} executable',
@@ -155,6 +157,7 @@ const en: EnNamespace<typeof vi> = {
   'model.effort': 'Effort',
   'model.effortClaude': 'Claude Code\'s --effort flag.',
   'model.effortCodex': 'Codex\'s model_reasoning_effort.',
+  'model.effortAntigravity': 'agy\'s --effort.',
   'model.effortFor': '{name} effort',
   'model.placeholder': 'from your config',
   'model.badChars': 'Use only letters, digits and . _ : - / [ ] @',

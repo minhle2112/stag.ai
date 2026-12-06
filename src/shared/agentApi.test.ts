@@ -7,6 +7,8 @@ describe('parseKind', () => {
   it('nhận claude / codex / terminal / external:<id>', () => {
     expect(parseKind('Claude Code')).toEqual({ kind: 'claude' })
     expect(parseKind(' codex ')).toEqual({ kind: 'codex' })
+    expect(parseKind('Antigravity')).toEqual({ kind: 'antigravity' })
+    expect(parseKind('agy')).toEqual({ kind: 'antigravity' })
     expect(parseKind('terminal')).toEqual({ kind: 'terminal' })
     expect(parseKind('external:aider')).toEqual({ kind: 'external', adapterId: 'aider' })
     expect(parseKind('gemini')).toBeNull()

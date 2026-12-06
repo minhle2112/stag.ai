@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { CHUNG, monorepoCandidates, placeOf } from '@shared/projects'
 import { agentKind, type Agent, type Project, type Workspace } from '@shared/types'
 import { leaves } from '../layout'
@@ -10,64 +10,45 @@ import { useWorkspaces } from '../store/workspaces'
 import { startNewWorkspace } from '../store/workspaceFlow'
 import { useHandoffFor } from '../store/settings'
 import { contextView, statusView } from '../status'
-import { AgentMenuPanel, MenuItem } from './AgentMenu'
+import { AgentMenuPanel } from './AgentMenu'
 import { Icon } from './Icon'
 import { SidebarPluginLinks } from './PluginSlots'
 import { RenameAgentDialog } from './RenameAgentDialog'
+import { WorkspaceSwitcher } from './WorkspaceSwitcher'
 import { ProjectMark } from './projects/ProjectMark'
-import { t, tx, useT } from '../i18n'
+import { t, useT } from '../i18n'
+
+const COLLAPSED_KEY = 'stag.sideCollapsed'
+function readCollapsed(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]') as unknown
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
 
 /**
- * Thanh bên: mọi workspace xếp một cột, bấm tên để chuyển, mũi tên để mở / thu danh sách agent của nó
- * (giống BridgeMind). Mỗi agent chỉ có dấu trạng thái + tên + % context; chi tiết ở chú thích.
+ * Thanh bên: nút chọn workspace ở trên cùng (menu liệt kê mọi workspace), bên dưới chỉ có project và agent của
+ * workspace đang xem. Mỗi agent chỉ có dấu trạng thái + tên; % context và "⋯" hiện khi rê chuột.
  */
 export function Sidebar(): React.JSX.Element {
   useT()
-  const { items, activeId, remove } = useWorkspaces()
-  // Workspace đang xem luôn mở; workspace khác chỉ mở khi người dùng bấm mũi tên.
-  const [opened, setOpened] = useState<string[]>([])
-  useEffect(() => {
-    if (activeId) setOpened((o) => (o.includes(activeId) ? o : [...o, activeId]))
-  }, [activeId])
-
-  async function removeWorkspace(id: string, name: string): Promise<void> {
-    if (
-      window.confirm(
-        t('shell.side.removeAsk', { name })
-      )
-    ) {
-      await remove(id)
-    }
-  }
+  const active = useWorkspaces((s) => s.items.find((w) => w.id === s.activeId))
+  const none = useWorkspaces((s) => s.items.length === 0)
 
   return (
     <aside className="flex w-56 shrink-0 flex-col overflow-hidden border-r border-line bg-bg">
-      <div className="flex shrink-0 items-center gap-1.5 px-3 pt-3 pb-1 text-[11px] font-semibold tracking-[0.08em] text-dim">
-        {t('shell.side.workspaces')}
-        <button
-          onClick={() => void startNewWorkspace()}
-          data-tip={t('shell.side.newWorkspace')}
-          aria-label={t('shell.side.newWorkspace')}
-          className="-mr-1 ml-auto grid h-5 w-5 place-items-center rounded-md text-muted hover:bg-panel-3 hover:text-fg"
-        >
-          <Icon name="plus" size="s" />
-        </button>
+      <div className="shrink-0 px-2 pt-2 pb-1">
+        <WorkspaceSwitcher />
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto pb-2">
-        {items.map((w) => (
-          <WorkspaceGroup
-            key={w.id}
-            ws={w}
-            open={opened.includes(w.id)}
-            onToggle={() => setOpened((o) => (o.includes(w.id) ? o.filter((x) => x !== w.id) : [...o, w.id]))}
-            onRemove={() => void removeWorkspace(w.id, w.name)}
-          />
-        ))}
-        {items.length === 0 && (
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        {active && <WorkspaceBody key={active.id} ws={active} />}
+        {none && (
           <button
             onClick={() => void startNewWorkspace()}
-            className="mx-3 mt-2 w-[calc(100%-1.5rem)] rounded-md border border-dashed border-line-2 px-3 py-3 text-left text-[12px] text-muted hover:border-line-3 hover:text-fg"
+            className="mt-2 w-full rounded-md border border-dashed border-line-2 px-3 py-3 text-left text-[12px] text-muted hover:border-line-3 hover:text-fg"
           >
             {t('shell.side.pickFolder')}
           </button>
@@ -78,158 +59,116 @@ export function Sidebar(): React.JSX.Element {
   )
 }
 
-/** Một workspace và danh sách agent của nó. */
-function WorkspaceGroup({ ws, open, onToggle, onRemove }: { ws: Workspace; open: boolean; onToggle: () => void; onRemove: () => void }): React.JSX.Element {
+/** Project và agent của workspace đang xem. */
+function WorkspaceBody({ ws }: { ws: Workspace }): React.JSX.Element | null {
   useT()
-  const current = useWorkspaces((s) => s.activeId === ws.id)
-  const setActive = useWorkspaces((s) => s.setActive)
   const state = useAgents((s) => s.byWs[ws.id])
-  const statuses = useBoard((s) => s.byWs[ws.id]?.statuses)
   const loadAgents = useAgents((s) => s.load)
   const loadBoard = useBoard((s) => s.load)
   const moveAgent = useAgents((s) => s.moveAgent)
-  const [menu, setMenu] = useState(false)
+  /** Nhóm đang thu gọn, khoá `<workspace>:<chỗ>` (nhớ qua các lần mở app). */
+  const [collapsed, setCollapsed] = useState<string[]>(readCollapsed)
   /** Chỗ sẽ chèn agent đang kéo: trong nhóm `place`, trước dòng thứ `at` của nhóm (= số dòng của nhóm: cuối nhóm). */
   const [drop, setDrop] = useState<{ place: string; at: number } | null>(null)
-  const count = state?.agents.length ?? 0
-  const waiting = state && statuses ? statuses.filter((st) => st.activity === 'waiting' && state.running[st.agentId]).length : 0
   // Vạch thả chỉ vẽ trong nhóm đang thả (chỉ số trong mảng chung có thể rơi vào dòng của nhóm khác).
   const markFor = (place: string, j: number, n: number): 'before' | 'after' | null =>
     drop?.place !== place ? null : drop.at === j ? 'before' : drop.at === n && j === n - 1 ? 'after' : null
 
-  // Nạp agent + trạng thái để thanh bên có dấu trạng thái cho mọi workspace, kể cả chưa mở.
   useEffect(() => {
     if (!useAgents.getState().byWs[ws.id]) loadAgents(ws.id)
     if (!useBoard.getState().byWs[ws.id]) loadBoard(ws.id)
   }, [ws.id, loadAgents, loadBoard])
 
-  return (
-    <div className={`mt-px ${open ? 'pb-1' : ''}`}>
-      <div
-        // Workspace đang xem: bấm để thu gọn / mở rộng. Workspace khác: chuyển sang (và mở rộng nếu đang thu gọn).
-        onClick={() => {
-          if (current) return onToggle()
-          setActive(ws.id)
-          if (!open) onToggle()
-        }}
-        data-tip={`${ws.path}\n${current ? (open ? t('shell.side.collapseTip') : t('shell.side.expandTip')) : t('shell.side.switchTip')}`}
-        data-tip-side="right"
-        className={`group relative mx-1.5 flex h-7 cursor-pointer items-center gap-1.5 rounded-md pr-[3px] pl-2.5 font-medium whitespace-nowrap hover:bg-panel-2 hover:text-fg ${
-          current ? 'bg-panel-2 font-semibold text-fg' : 'text-muted'
-        }`}
-      >
-        <span className="min-w-0 truncate">{ws.name}</span>
-        <span className="flex-1" />
-        {waiting > 0 && !open && (
-          <span className="shrink-0 rounded-full bg-wait px-1.5 font-mono text-[11px] leading-4 font-semibold text-wait-on" data-tip={t('shell.side.waitingTip', { count: waiting })}>
-            {waiting}
-          </span>
-        )}
-        <span className="min-w-5 shrink-0 rounded-full bg-panel-3 px-1.5 text-center font-mono text-[11px] leading-4 text-dim">{count}</span>
-        <button
-          onClick={(e) => {
-            e.stopPropagation()
-            setMenu(!menu)
-          }}
-          data-tip={t('shell.side.actions')}
-          className={`h-5 w-5 shrink-0 place-items-center rounded text-dim hover:bg-panel-3 hover:text-fg ${menu ? 'grid' : 'hidden group-hover:grid'}`}
-        >
-          <Icon name="more" size="s" />
-        </button>
-        <button
-          onClick={(e) => {
-            e.stopPropagation()
-            onToggle()
-          }}
-          data-tip={open ? t('shell.side.collapse') : t('shell.side.expand')}
-          className="grid h-5 w-5 shrink-0 place-items-center rounded text-dim hover:bg-panel-3 hover:text-fg"
-        >
-          <Icon name="cd" size="s" className={`transition-transform ${open ? '' : '-rotate-90'}`} />
-        </button>
-        {menu && (
-          <>
-            <div
-              className="fixed inset-0 z-10"
-              onClick={(e) => {
-                e.stopPropagation()
-                setMenu(false)
-              }}
-            />
-            <div className="absolute top-full right-0 z-20 mt-1 w-52 overflow-hidden rounded-lg border border-line-2 bg-pop p-1 text-[13px] font-normal text-fg shadow-pop">
-              <MenuItem
-                label={t('shell.side.newProject')}
-                hint="Ctrl Shift P"
-                onClick={() => {
-                  setMenu(false)
-                  useUi.getState().setNewProject({ wsId: ws.id })
-                }}
-              />
-              <MenuItem
-                label={t('shell.side.openFolder')}
-                onClick={() => {
-                  setMenu(false)
-                  void window.stag.openFolder(ws.path)
-                }}
-              />
-              <div className="my-1 border-t border-line-2" />
-              <MenuItem
-                label={t('shell.side.removeWorkspace')}
-                danger
-                onClick={() => {
-                  setMenu(false)
-                  onRemove()
-                }}
-              />
-            </div>
-          </>
-        )}
-      </div>
+  const toggle = (place: string): void => {
+    const key = `${ws.id}:${place}`
+    setCollapsed((c) => {
+      const next = c.includes(key) ? c.filter((x) => x !== key) : [...c, key]
+      try {
+        localStorage.setItem(COLLAPSED_KEY, JSON.stringify(next))
+      } catch {
+        // Không lưu được thì lần sau mở lại hết.
+      }
+      return next
+    })
+  }
 
-      {open && state && (
-        <div
-          onDragLeave={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrop(null)
-          }}
-        >
-          {groupsOf(ws, state.agents).map((g) => {
-            const ids = g.agents.map((a) => a.id)
-            return (
-            <Fragment key={g.place}>
-              {g.head && <PlaceRow ws={ws} project={g.project} agents={g.agents} />}
-              {g.agents.map((a, j) => (
-            <AgentRow
-              key={a.id}
-              ws={ws}
-              agent={a}
-              mark={markFor(g.place, j, ids.length)}
-              onDragOverRow={(after) => {
-                // Thả ngay tại chỗ cũ thì không đổi gì: không hiện vạch.
-                const at = rowDrag ? groupDropAt(ids, rowDrag.agentId, j, after) : null
-                setDrop(at === null ? null : { place: g.place, at })
-              }}
-              onDropRow={() => {
-                const drag = rowDrag
-                setDrop(null)
-                if (!drag || drag.wsId !== ws.id || drop?.place !== g.place) return
-                const index = moveIndex(state.agents.map((x) => x.id), ids, drag.agentId, drop.at)
-                if (index >= 0) moveAgent(ws.id, drag.agentId, index)
-              }}
-              onDragDone={() => setDrop(null)}
-            />
+  if (!state) return null
+  const hasProjects = !!ws.projects?.length
+
+  return (
+    <div
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrop(null)
+      }}
+    >
+      {groupsOf(ws, state.agents).map((g) => {
+        const ids = g.agents.map((a) => a.id)
+        const closed = g.head && collapsed.includes(`${ws.id}:${g.place}`)
+        return (
+          <div key={g.place} className={g.head ? 'mt-3 first:mt-1' : 'mt-1'}>
+            {g.head && <PlaceRow ws={ws} project={g.project} agents={g.agents} open={!closed} onToggle={() => toggle(g.place)} />}
+            {!closed &&
+              g.agents.map((a, j) => (
+                <AgentRow
+                  key={a.id}
+                  ws={ws}
+                  agent={a}
+                  mark={markFor(g.place, j, ids.length)}
+                  onDragOverRow={(after) => {
+                    // Thả ngay tại chỗ cũ thì không đổi gì: không hiện vạch.
+                    const at = rowDrag ? groupDropAt(ids, rowDrag.agentId, j, after) : null
+                    setDrop(at === null ? null : { place: g.place, at })
+                  }}
+                  onDropRow={() => {
+                    const drag = rowDrag
+                    setDrop(null)
+                    if (!drag || drag.wsId !== ws.id || drop?.place !== g.place) return
+                    const index = moveIndex(state.agents.map((x) => x.id), ids, drag.agentId, drop.at)
+                    if (index >= 0) moveAgent(ws.id, drag.agentId, index)
+                  }}
+                  onDragDone={() => setDrop(null)}
+                />
               ))}
-              {g.head && !g.agents.length && <div className="mr-1.5 ml-7 px-2 py-0.5 text-[12px] text-dim">{t('shell.side.noAgents')}</div>}
-            </Fragment>
-            )
-          })}
-          {!state.agents.length && !ws.projects?.length && (
-            <div className="mr-1.5 ml-3.5 px-2.5 py-1 text-[12px] text-dim">
-              {t('shell.side.noAgentsHint')}
-            </div>
-          )}
-          {!ws.projects?.length && !ws.projectHintOff && <MonorepoHint ws={ws} />}
+          </div>
+        )
+      })}
+
+      {!state.agents.length && !hasProjects && (
+        <div className="flex flex-col items-center gap-2.5 px-3 pt-10 pb-2 text-center text-[12px] text-dim">
+          <Icon name="bot" size="l" />
+          {t('shell.side.noAgents')}
+          <button
+            type="button"
+            onClick={() => {
+              useUi.getState().setTab('agents')
+              useUi.getState().setNewAgent({ wsId: ws.id })
+            }}
+            className="h-7 rounded-md border border-line-2 px-2.5 text-fg hover:bg-panel-2"
+          >
+            {t('shell.side.createAgent')}
+          </button>
         </div>
       )}
+
+      {!hasProjects && !ws.projectHintOff ? <MonorepoHint ws={ws} /> : <AddProjectRow wsId={ws.id} />}
     </div>
+  )
+}
+
+/** Dòng mờ "+ Project" ở cuối danh sách. */
+function AddProjectRow({ wsId }: { wsId: string }): React.JSX.Element {
+  useT()
+  return (
+    <button
+      type="button"
+      onClick={() => useUi.getState().setNewProject({ wsId })}
+      data-tip={`${t('shell.side.newProject')} · Ctrl+Shift+P`}
+      data-tip-side="right"
+      className="mt-3 flex h-[30px] w-full items-center gap-2 rounded-md px-2 text-left text-dim hover:bg-panel-2 hover:text-fg"
+    >
+      <Icon name="plus" size="s" />
+      {t('shell.side.addProject')}
+    </button>
   )
 }
 
@@ -256,9 +195,8 @@ function AgentRow({
   useT()
   const state = useAgents((s) => s.byWs[ws.id])!
   const status = useBoard((s) => s.byWs[ws.id]?.statuses.find((x) => x.agentId === agent.id))
-  const wsActive = useWorkspaces((s) => s.activeId === ws.id)
   const onAgentsTab = useUi((s) => s.tab === 'agents' && s.settings === null)
-  const selected = wsActive && onAgentsTab && state.focused === agent.id
+  const selected = onAgentsTab && state.focused === agent.id
   const [menu, setMenu] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const handoff = useHandoffFor(agent.id)
@@ -271,7 +209,6 @@ function AgentRow({
   const task = useBoard((s) => s.byWs[ws.id]?.tasks.find((t) => t.agentId === agent.id && t.status === 'open'))
   const grouped = !!ws.projects?.length
   const terminal = agentKind(agent) === 'terminal'
-  const external = agentKind(agent) === 'external'
   const view = statusView(running, starting, status, agentKind(agent))
   const ctx = running && !terminal ? contextView(status, handoff) : null
 
@@ -297,7 +234,7 @@ function AgentRow({
         onDropRow()
       }}
     >
-      {mark && <div className={`pointer-events-none absolute right-1.5 left-3.5 z-10 h-0.5 rounded bg-accent ${mark === 'before' ? '-top-px' : '-bottom-px'}`} />}
+      {mark && <div className={`pointer-events-none absolute right-0 left-2 z-10 h-0.5 rounded bg-accent ${mark === 'before' ? '-top-px' : '-bottom-px'}`} />}
       <div
         draggable
         onDragStart={(e) => {
@@ -316,20 +253,29 @@ function AgentRow({
         onDoubleClick={() => setRenaming(true)}
         data-tip={tip}
         data-tip-side="right"
-        className={`group mr-1.5 ${grouped ? 'ml-6' : 'ml-3.5'} flex h-7 cursor-pointer items-center gap-2 rounded-md pr-1 pl-2.5 hover:bg-panel-2 ${dragging ? 'opacity-40' : ''} ${
+        className={`group ${grouped ? 'ml-[18px]' : ''} flex h-[30px] cursor-pointer items-center gap-2.5 rounded-md pr-1 pl-2.5 hover:bg-panel-2 ${dragging ? 'opacity-40' : ''} ${
           selected ? 'bg-panel-3' : ''
         }`}
       >
         <span className={`sdot ${view.mark}`} />
-        <span className={`min-w-0 flex-1 truncate font-medium ${shown || running ? '' : 'text-dim'}`}>{agent.name}</span>
+        <span className={`min-w-0 flex-1 truncate ${shown || running ? '' : 'text-dim'}`}>{agent.name}</span>
         {ctx && (
-          <span className={`shrink-0 font-mono text-[11px] tabular-nums group-hover:hidden ${ctx.tone === 'full' ? 'text-danger' : 'text-dim'}`}>{ctx.text}</span>
+          // % context: bình thường chỉ hiện khi rê chuột; gần / quá ngưỡng bàn giao thì luôn hiện.
+          <span
+            className={`shrink-0 font-mono text-[11px] tabular-nums ${ctx.tone === 'full' ? 'text-danger' : 'text-dim'} ${
+              ctx.tone === 'normal' && !menu ? 'hidden group-hover:inline' : ''
+            }`}
+          >
+            {ctx.text}
+          </span>
         )}
         <button
+          type="button"
           onClick={(e) => {
             e.stopPropagation()
             setMenu(!menu)
           }}
+          aria-label={t('shell.side.actions')}
           data-tip={t('shell.side.actions')}
           className={`h-5 w-5 shrink-0 place-items-center rounded text-dim hover:bg-panel-3 hover:text-fg ${menu ? 'grid' : 'hidden group-hover:grid'}`}
         >
@@ -340,7 +286,7 @@ function AgentRow({
       {menu && (
         <>
           <div className="fixed inset-0 z-10" onClick={() => setMenu(false)} />
-          <AgentMenuPanel ws={ws} agent={agent} onClose={() => setMenu(false)} onRename={() => setRenaming(true)} className="absolute top-full right-1.5" />
+          <AgentMenuPanel ws={ws} agent={agent} onClose={() => setMenu(false)} onRename={() => setRenaming(true)} className="absolute top-full right-0" />
         </>
       )}
       {renaming && <RenameAgentDialog wsId={ws.id} agentId={agent.id} onClose={() => setRenaming(false)} />}
@@ -360,37 +306,77 @@ function groupsOf(ws: Workspace, agents: Agent[]): Array<{ place: string; projec
   }))
 }
 
-/** Dòng đầu nhóm (Chung / project): bấm để mở tab đó trên canvas. */
-function PlaceRow({ ws, project, agents }: { ws: Workspace; project: Project | null; agents: Agent[] }): React.JSX.Element {
+/** Dòng đầu nhóm (Chung / project): bấm để mở tab đó trên lưới; mũi tên thu gọn / mở nhóm; "+" tạo agent ở đó. */
+function PlaceRow({
+  ws,
+  project,
+  agents,
+  open,
+  onToggle
+}: {
+  ws: Workspace
+  project: Project | null
+  agents: Agent[]
+  open: boolean
+  onToggle: () => void
+}): React.JSX.Element {
   useT()
   const id = project?.id ?? CHUNG
   const state = useAgents((s) => s.byWs[ws.id])
   const statuses = useBoard((s) => s.byWs[ws.id]?.statuses)
-  const wsActive = useWorkspaces((s) => s.activeId === ws.id)
   const onAgentsTab = useUi((s) => s.tab === 'agents' && s.settings === null)
-  const current = wsActive && onAgentsTab && state?.place === id
+  const current = onAgentsTab && state?.place === id
   const waiting = agents.filter((a) => state?.running[a.id] && statuses?.some((st) => st.agentId === a.id && st.activity === 'waiting')).length
+  const show = (): void => {
+    useUi.getState().setTab('agents')
+    useAgents.getState().setPlace(ws.id, id)
+  }
   return (
     <div
-      onClick={() => {
-        useWorkspaces.getState().setActive(ws.id)
-        useUi.getState().setTab('agents')
-        useAgents.getState().setPlace(ws.id, id)
-      }}
+      onClick={show}
       data-tip={project ? `${project.folder}${project.goal ? `\n${project.goal}` : ''}` : t('shell.side.rootTip')}
       data-tip-side="right"
-      className={`mt-1.5 mr-1.5 ml-3.5 flex h-6 cursor-pointer items-center gap-1.5 rounded-md pr-1 pl-2 text-[12px] font-semibold hover:bg-panel-2 ${current ? 'bg-panel-3 text-fg' : 'text-muted'}`}
+      className={`group flex h-[30px] cursor-pointer items-center gap-1.5 rounded-md pr-1 pl-0.5 font-semibold hover:bg-panel-2 ${current ? 'text-fg' : 'text-muted'}`}
     >
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation()
+          onToggle()
+        }}
+        aria-label={open ? t('shell.side.collapse') : t('shell.side.expand')}
+        aria-expanded={open}
+        className="grid h-5 w-5 shrink-0 place-items-center rounded text-dim hover:bg-panel-3 hover:text-fg"
+      >
+        <Icon name="cd" size="s" className={`transition-transform ${open ? '' : '-rotate-90'}`} />
+      </button>
       <ProjectMark project={project} size={9} />
-      <span className="min-w-0 flex-1 truncate">{project ? project.name : t('common.name.rootProject')}</span>
-      {waiting > 0 && <span className="shrink-0 rounded-full bg-wait px-1.5 font-mono text-[11px] leading-4 font-semibold text-wait-on">{waiting}</span>}
-      <span className="min-w-5 shrink-0 rounded-full bg-panel-3 px-1.5 text-center font-mono text-[11px] leading-4 font-normal text-dim">{agents.length}</span>
+      <span className="min-w-0 truncate">{project ? project.name : t('common.name.rootProject')}</span>
+      {waiting > 0 && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-wait" data-tip={t('shell.side.waitingTip', { count: waiting })} />}
+      <span className="flex-1" />
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation()
+          show()
+          useUi.getState().setNewAgent({ wsId: ws.id })
+        }}
+        data-tip={t('shell.side.newAgentHere')}
+        aria-label={t('shell.side.newAgentHere')}
+        className="invisible grid h-5 w-5 shrink-0 place-items-center rounded text-dim group-hover:visible hover:bg-panel-3 hover:text-fg"
+      >
+        <Icon name="plus" size="s" />
+      </button>
+      <span className="invisible w-4 shrink-0 text-center font-mono text-[11px] font-normal text-dim group-hover:visible">{agents.length}</span>
     </div>
   )
 }
 
-/** Thẻ gợi ý tách monorepo (`apps/*`, `packages/*` có package.json) thành project; "Để sau" = tắt luôn cho workspace này. */
-function MonorepoHint({ ws }: { ws: Workspace }): React.JSX.Element | null {
+/**
+ * Gợi ý tách monorepo (`apps/*`, `packages/*` có package.json) thành project: một dòng gọn, "x" = tắt luôn cho
+ * workspace này. Không có gì để gợi ý thì là dòng "+ Project" thường.
+ */
+function MonorepoHint({ ws }: { ws: Workspace }): React.JSX.Element {
   useT()
   const [found, setFound] = useState<string[]>([])
   useEffect(() => {
@@ -403,42 +389,35 @@ function MonorepoHint({ ws }: { ws: Workspace }): React.JSX.Element | null {
       alive = false
     }
   }, [ws.id])
-  if (found.length < 2) return null
+  if (found.length < 2) return <AddProjectRow wsId={ws.id} />
   const shown = found.slice(0, 3)
+  const tip = t('shell.side.monorepo', {
+    folders: shown.join(', '),
+    more: found.length > shown.length ? t('shell.side.monorepoMore', { count: found.length - shown.length }) : ''
+  })
   return (
-    <div className="mx-2 mt-2.5 rounded-lg border border-dashed border-line-3 bg-panel p-2.5 text-[12px] text-muted">
-      <div className="flex gap-1.5">
-        <span className="mt-px flex shrink-0 text-accent">
+    <div className="mt-3 flex h-[30px] items-center rounded-md text-muted hover:bg-panel-2">
+      <button
+        type="button"
+        onClick={() => useUi.getState().setNewProject({ wsId: ws.id, folder: found[0] })}
+        data-tip={tip}
+        data-tip-side="right"
+        className="flex h-full min-w-0 flex-1 items-center gap-2 px-2 text-left hover:text-fg"
+      >
+        <span className="flex shrink-0 text-accent">
           <Icon name="spark" size="s" />
         </span>
-        <span>
-          {tx('shell.side.monorepo', {
-            folders: shown.map((f, i) => (
-              <Fragment key={f}>
-                {i > 0 && ', '}
-                <b className="text-fg">{f}</b>
-              </Fragment>
-            )),
-            more: found.length > shown.length ? t('shell.side.monorepoMore', { count: found.length - shown.length }) : ''
-          })}
-        </span>
-      </div>
-      <div className="mt-2 flex gap-1.5">
-        <button
-          type="button"
-          onClick={() => useUi.getState().setNewProject({ wsId: ws.id, folder: found[0] })}
-          className="h-6 rounded-md border border-line-2 bg-panel-2 px-2 text-fg hover:bg-panel-3"
-        >
-          {t('shell.side.newProject')}
-        </button>
-        <button
-          type="button"
-          onClick={() => void window.stag.project.hideHint(ws.id).then((w) => useWorkspaces.getState().replace(w))}
-          className="h-6 rounded-md px-2 hover:bg-panel-3 hover:text-fg"
-        >
-          {t('shell.side.later')}
-        </button>
-      </div>
+        <span className="min-w-0 truncate">{t('shell.side.splitProjects')}</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => void window.stag.project.hideHint(ws.id).then((w) => useWorkspaces.getState().replace(w))}
+        data-tip={t('shell.side.later')}
+        aria-label={t('shell.side.later')}
+        className="mr-1 grid h-5 w-5 shrink-0 place-items-center rounded text-dim hover:bg-panel-3 hover:text-fg"
+      >
+        <Icon name="x" size="s" />
+      </button>
     </div>
   )
 }

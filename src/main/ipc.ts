@@ -230,7 +230,7 @@ export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents
   })
   ipcMain.handle(IPC.notifyTest, () => notifier.test())
   ipcMain.handle(IPC.adapterCheck, (_e, id: string) => {
-    if (id !== 'claude' && id !== 'codex') throw new Error(t('app.error.badAdapter'))
+    if (id !== 'claude' && id !== 'codex' && id !== 'antigravity') throw new Error(t('app.error.badAdapter'))
     return adapters.check(id)
   })
   ipcMain.handle(IPC.adapterExtList, () => external.list())

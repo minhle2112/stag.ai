@@ -301,7 +301,7 @@ function Field({ label, children, acts }: { label: string; children: ReactNode; 
 
 function IconBtn({ icon, tip, onClick }: { icon: 'copy' | 'eye' | 'eyeoff'; tip: string; onClick: () => void }): React.JSX.Element {
   return (
-    <button type="button" data-tip={tip} onClick={onClick} className="grid h-7 w-7 place-items-center rounded-md text-dim hover:bg-panel-3 hover:text-fg">
+    <button type="button" aria-label={tip} data-tip={tip} onClick={onClick} className="grid h-7 w-7 place-items-center rounded-md text-dim hover:bg-panel-3 hover:text-fg">
       <Icon name={icon} size="s" />
     </button>
   )
@@ -655,11 +655,12 @@ function ItemDialog({
                     placeholder={item?.hasPassword ? t('passwords.item.keep') : ''}
                     autoComplete="new-password"
                   />
-                  <button type="button" data-tip={showPw ? t('passwords.detail.hide') : t('passwords.item.show')} onClick={() => setShowPw((v) => !v)} className="grid h-7 w-7 place-items-center rounded-md text-dim hover:bg-panel-3 hover:text-fg">
+                  <button type="button" aria-label={showPw ? t('passwords.detail.hide') : t('passwords.item.show')} data-tip={showPw ? t('passwords.detail.hide') : t('passwords.item.show')} onClick={() => setShowPw((v) => !v)} className="grid h-7 w-7 place-items-center rounded-md text-dim hover:bg-panel-3 hover:text-fg">
                     <Icon name={showPw ? 'eyeoff' : 'eye'} size="s" />
                   </button>
                   <button
                     type="button"
+                    aria-label={t('passwords.item.generate')}
                     data-tip={t('passwords.item.generate')}
                     onClick={() => {
                       setPassword(strongPassword())

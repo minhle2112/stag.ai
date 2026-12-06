@@ -3,8 +3,8 @@ export default {
   // GridBoard
   'empty.noCells': 'Không có ô nào đang mở.',
   'empty.noAgents': 'Workspace này chưa có agent.',
-  'empty.noCellsHint': 'Bấm agent ở thanh bên để mở lại ô của nó, hoặc bấm "+ Agent" (Ctrl+Shift+N) để tạo agent mới.',
-  'empty.noAgentsHint': 'Bấm "+ Agent" trên thanh tiêu đề (hoặc Ctrl+Shift+N) để tạo agent.',
+  'empty.noCellsHint': 'Bấm agent ở thanh bên để mở lại ô của nó, hoặc tạo agent mới.',
+  'empty.noAgentsHint': 'Tạo một agent để bắt đầu làm việc trong workspace này.',
   'modeMain': 'Kiểu xếp: Ô chính ở trên',
   'modeEven': 'Kiểu xếp: Chia đều trên / dưới',
   'dropMain': 'Thả để thành ô chính',
@@ -24,5 +24,6 @@ export default {
   'widgetOpenTip': 'Đã mở — bấm để tới ô đó',
   'widgetPlaceTip': 'Mở ở cuối lưới',
   'widgetOpen': 'đang mở',
+  'widgets': 'Widget',
   'noWidgets': 'Chưa có widget nào — cài plugin ở Cài đặt → Plugin.'
 } as const

@@ -7,6 +7,8 @@ import { useUi } from '../../store/ui'
 import { useWorkspaces } from '../../store/workspaces'
 import { suspendFit } from '../../terminals'
 import { Icon } from '../Icon'
+import { Button } from '../Modal'
+import { EmptyState } from '../ui/EmptyState'
 import { FLY_EASE, FLY_MS, FrameCtx, dragWith, emitter, useEmitter, type Emitter, type FrameApi } from './frame'
 import { useT } from '../../i18n'
 
@@ -304,17 +306,29 @@ export function GridBoard({ ws, layout, hasAgents, renderCell, labelOf, emptyTit
       )}
 
       {!layout.cells.length && (
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center text-dim">
-          <Icon name="grid" size={28} />
-          <div>{hasAgents ? t('canvas.empty.noCells') : (emptyTitle ?? t('canvas.empty.noAgents'))}</div>
-          <div className="text-[12px]">{hasAgents ? t('canvas.empty.noCellsHint') : (emptyHint ?? t('canvas.empty.noAgentsHint'))}</div>
+        <div className="absolute inset-0 flex items-center justify-center">
+          <EmptyState
+            icon="grid"
+            title={hasAgents ? t('canvas.empty.noCells') : (emptyTitle ?? t('canvas.empty.noAgents'))}
+            actions={
+              <>
+                <Button primary onClick={() => useUi.getState().setNewAgent({ wsId })}>
+                  {t('canvas.newAgent')}
+                </Button>
+                <Button onClick={() => useUi.getState().setNewAgent({ wsId, kind: 'terminal' })}>{t('canvas.newTerminal')}</Button>
+              </>
+            }
+            hint={<kbd className="rounded border border-line-2 border-b-2 bg-panel-2 px-1 font-mono text-[11px] text-muted">Ctrl+Shift+N</kbd>}
+          >
+            {hasAgents ? t('canvas.empty.noCellsHint') : (emptyHint ?? t('canvas.empty.noAgentsHint'))}
+          </EmptyState>
         </div>
       )}
 
       {drag && <Ghost em={ghostEm} label={labelOf(findCell(layout, drag.key) ?? layout.cells[0])} />}
 
       {toast && (
-        <div className="pointer-events-none absolute bottom-4 left-1/2 z-[8] -translate-x-1/2 rounded-lg border border-line-2 bg-pop px-3 py-1.5 text-[12.5px] shadow-float">
+        <div role="status" aria-live="polite" className="pointer-events-none absolute bottom-4 left-1/2 z-[8] -translate-x-1/2 rounded-lg border border-line-2 bg-pop px-3 py-1.5 text-[12.5px] shadow-float">
           {toast}
         </div>
       )}

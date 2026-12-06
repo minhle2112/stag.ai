@@ -39,6 +39,7 @@ describe('wantsSoftNewline', () => {
   it('chỉ ô Claude Code / Codex', () => {
     expect(wantsSoftNewline('claude')).toBe(true)
     expect(wantsSoftNewline('codex')).toBe(true)
+    expect(wantsSoftNewline('antigravity')).toBe(true)
     expect(wantsSoftNewline('terminal')).toBe(false)
     expect(wantsSoftNewline('external')).toBe(false)
   })

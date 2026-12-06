@@ -117,6 +117,7 @@ export default {
   'level.wsTip': 'Chỉ một workspace (ghi đè cấp App)',
   'level.agentTip': 'Chỉ một agent (ghi đè cấp Workspace)',
   'level.appOnlyTip': 'Mục này chỉ đặt ở cấp App · áp dụng mọi workspace',
+  'level.appOnly': 'Áp dụng toàn app',
   'level.overriddenTip': '● = đã ghi đè ở cấp này',
   'level.overridden': 'ghi đè',
   'level.pickAgent': 'Chọn agent',

@@ -48,6 +48,7 @@ export default {
   'item.tipWeek': 'tuần {percent}%',
   'item.loading': 'Đang lấy usage…',
   'item.signedOut': 'Chưa đăng nhập Claude',
+  'item.signIn': 'Đăng nhập Claude',
   'item.failed': 'Không lấy được usage',
   'item.ringSession': '5g',
   'item.ringWeek': 'tuần',

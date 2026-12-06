@@ -7,6 +7,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import type { HookPayload } from './board'
 import { SessionTokens } from './sessionTokens'
+import { agyHookPayload, agyHookReply, isAgyHookEvent } from './antigravity'
 
 export interface HubHandlers {
   /** Trả về JSON trả lời hook (vd. quyết định PreToolUse), undefined = chỉ ghi nhận. */
@@ -210,13 +211,29 @@ export class StatusHub {
 
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // Người gọi = phiên của token; header X-Stag-Agent chỉ để kiểm tra khớp. Phiên đã đóng → token đã thu hồi.
-    const who = this.tokens.resolve(req.headers.authorization, String(req.headers['x-stag-agent'] ?? '') || undefined)
+    // X-Stag-Token: cho hook không gửi được header có khoảng trắng (agy chạy hook qua cmd, không dùng được nháy).
+    const bare = req.headers['x-stag-token']
+    const auth = req.headers.authorization ?? (typeof bare === 'string' && bare ? `Bearer ${bare}` : undefined)
+    const who = this.tokens.resolve(auth, String(req.headers['x-stag-agent'] ?? '') || undefined)
     if (!who) return send(res, 401, { error: 'unauthorized' })
     const agentId = who.agentId
     const path = (req.url ?? '').split('?')[0]
 
     if (path === '/hook') {
       if (req.method !== 'POST') return send(res, 405, { error: 'method not allowed' })
+      // Antigravity (agy): payload camelCase không có tên sự kiện → tên đi trong URL; đổi qua lại dạng Claude (antigravity.ts).
+      const agy = new URLSearchParams((req.url ?? '').split('?')[1] ?? '').get('agy')
+      if (agy !== null) {
+        if (!isAgyHookEvent(agy)) return send(res, 400, { error: 'unknown event' })
+        const payload = agyHookPayload(agy, await readJson(req))
+        const out = agentId ? await this.handlers.hook(agentId, payload) : undefined
+        const reply = agyHookReply(agy, out)
+        if (reply) return send(res, 200, reply)
+        // Không có ý kiến: thân rỗng (curl không in gì) → agy tự xử lý quyền; `{}` sẽ bị agy coi là từ chối.
+        res.writeHead(200)
+        res.end()
+        return
+      }
       const body = (await readJson(req)) as HookPayload
       const out = agentId ? await this.handlers.hook(agentId, body) : undefined
       // {} = không can thiệp quyết định của CLI, chỉ ghi nhận.

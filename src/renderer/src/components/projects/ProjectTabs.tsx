@@ -242,7 +242,7 @@ function EditProjectDialog({ ws, project, field, onClose }: { ws: Workspace; pro
         )}
         {field === 'name' && <div className="mt-1.5 text-[12px] text-muted">{t('projects.edit.nameNote', { note: project.note })}</div>}
         {field === 'goal' && <div className="mt-1.5 text-[12px] text-muted">{t('projects.edit.goalNote')}</div>}
-        {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-danger">{error}</div>}
+        {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-danger-text">{error}</div>}
       </form>
     </Modal>
   )

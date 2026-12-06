@@ -18,10 +18,14 @@ import { LevelBar } from './levels'
 import type { PlainKey } from '@shared/i18n'
 import { fmtTime, t, tx, useT } from '../../i18n'
 
-export const LABEL: Record<AdapterId, string> = { claude: 'Claude Code', codex: 'Codex', terminal: 'Terminal' }
-const LOGIN_CMD: Record<CliAdapterId, string> = { claude: 'claude auth login', codex: 'codex login' }
-const INSTALL_CMD: Record<CliAdapterId, string> = { claude: 'npm install -g @anthropic-ai/claude-code', codex: 'npm install -g @openai/codex' }
-const CONFIG_FILE: Record<CliAdapterId, string> = { claude: '~/.claude/settings.json', codex: '~/.codex/config.toml' }
+export const LABEL: Record<AdapterId, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', terminal: 'Terminal' }
+const LOGIN_CMD: Record<CliAdapterId, string> = { claude: 'claude auth login', codex: 'codex login', antigravity: 'agy' }
+const INSTALL_CMD: Record<CliAdapterId, string> = {
+  claude: 'npm install -g @anthropic-ai/claude-code',
+  codex: 'npm install -g @openai/codex',
+  antigravity: 'irm https://antigravity.google/cli/install.ps1 | iex'
+}
+const CONFIG_FILE: Record<CliAdapterId, string> = { claude: '~/.claude/settings.json', codex: '~/.codex/config.toml', antigravity: '~/.gemini/antigravity-cli/settings.json' }
 
 const EFFORT_LABEL: Record<string, PlainKey> = {
   minimal: 'adapters.effort.minimal',
@@ -37,18 +41,24 @@ const FALLBACK_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 const MONO = 'break-all font-mono text-[11px]'
 
 /** Khả năng của từng adapter trong stag.ai (Connector / Skill là việc của S2 / S3). Hàm: chữ theo ngôn ngữ lúc gọi. */
-export function features(): Array<{ label: string; claude: string; codex: string; terminal: string }> {
+export function features(): Array<{ label: string; claude: string; codex: string; antigravity: string; terminal: string }> {
   const soon2 = t('adapters.feature.soon', { phase: 'S2' })
   const soon3 = t('adapters.feature.soon', { phase: 'S3' })
   return [
-    { label: t('adapters.feature.rules'), claude: '✓', codex: '✓ developer_instructions', terminal: '—' },
-    { label: t('adapters.feature.mcp'), claude: '✓', codex: '✓', terminal: '—' },
-    { label: t('adapters.feature.hooks'), claude: '✓', codex: '✓ (curl)', terminal: '—' },
-    { label: t('adapters.feature.resume'), claude: '✓ --resume', codex: '✓ codex resume', terminal: '—' },
-    { label: t('adapters.feature.context'), claude: '✓ statusLine', codex: '✓ rollout', terminal: '—' },
-    { label: t('adapters.feature.scope'), claude: `✓ ${t('adapters.feature.scopeClaude')}`, codex: `✓ ${t('adapters.feature.scopeCodex')}`, terminal: '—' },
-    { label: t('adapters.feature.connectors'), claude: soon2, codex: soon2, terminal: '—' },
-    { label: 'Skill', claude: soon3, codex: soon3, terminal: '—' }
+    { label: t('adapters.feature.rules'), claude: '✓', codex: '✓ developer_instructions', antigravity: '✓ GEMINI.md', terminal: '—' },
+    { label: t('adapters.feature.mcp'), claude: '✓', codex: '✓', antigravity: '✓ mcp_config.json', terminal: '—' },
+    { label: t('adapters.feature.hooks'), claude: '✓', codex: '✓ (curl)', antigravity: '✓ (curl)', terminal: '—' },
+    { label: t('adapters.feature.resume'), claude: '✓ --resume', codex: '✓ codex resume', antigravity: '✓ --conversation', terminal: '—' },
+    { label: t('adapters.feature.context'), claude: '✓ statusLine', codex: '✓ rollout', antigravity: '—', terminal: '—' },
+    {
+      label: t('adapters.feature.scope'),
+      claude: `✓ ${t('adapters.feature.scopeClaude')}`,
+      codex: `✓ ${t('adapters.feature.scopeCodex')}`,
+      antigravity: `✓ ${t('adapters.feature.scopeAntigravity')}`,
+      terminal: '—'
+    },
+    { label: t('adapters.feature.connectors'), claude: soon2, codex: soon2, antigravity: soon2, terminal: '—' },
+    { label: 'Skill', claude: soon3, codex: soon3, antigravity: soon3, terminal: '—' }
   ]
 }
 
@@ -258,7 +268,7 @@ function ModelGroup({ id, status, focusAgentId }: { id: CliAdapterId; status: Ad
       </Row>
       <Row
         label={t('adapters.model.effort')}
-        desc={id === 'claude' ? t('adapters.model.effortClaude') : t('adapters.model.effortCodex')}
+        desc={id === 'claude' ? t('adapters.model.effortClaude') : id === 'antigravity' ? t('adapters.model.effortAntigravity') : t('adapters.model.effortCodex')}
         override={override('effort')}
       >
         <Select label={t('adapters.model.effortFor', { name: LABEL[id] })} value={effective.effort} onChange={(v) => setField('effort', v)} options={effortOptions} />
@@ -325,8 +335,10 @@ function AdvancedGroup({ id }: { id: CliAdapterId }): React.JSX.Element {
       name={LABEL[id]}
       extraArgs={a.extraArgs}
       env={a.env}
-      argsExample={id === 'claude' ? t('adapters.adv.example', { example: '--add-dir "D:\\shared docs"' }) : t('adapters.adv.example', { example: '-c model_verbosity="low"' })}
-      envExample={id === 'claude' ? 'CLAUDE_CODE_MAX_OUTPUT_TOKENS=32000' : 'RUST_LOG=warn'}
+      argsExample={
+        id === 'codex' ? t('adapters.adv.example', { example: '-c model_verbosity="low"' }) : t('adapters.adv.example', { example: '--add-dir "D:\\shared docs"' })
+      }
+      envExample={id === 'claude' ? 'CLAUDE_CODE_MAX_OUTPUT_TOKENS=32000' : id === 'antigravity' ? 'AGY_CLI_HIDE_LOGO=1' : 'RUST_LOG=warn'}
       storedIn="settings.json"
       onSave={(patch) => save({ adapters: { [id]: patch } })}
     />

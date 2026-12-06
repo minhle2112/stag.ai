@@ -27,6 +27,8 @@ export default {
 
   // Thanh trạng thái
   'status.agentsTip': '{count} agent · {running} đang chạy · {waiting} chờ bạn',
+  'status.running': '{count} đang chạy',
+  'status.stopped': '{count} đã dừng',
   'status.waiting': '· {count} chờ bạn',
   'status.locksTip': '{count} khoá phạm vi đang giữ',
   'status.locksTitle': 'KHOÁ PHẠM VI ĐANG GIỮ',
@@ -67,12 +69,16 @@ export default {
 
   // Thanh bên
   'side.removeAsk': 'Bỏ workspace "{name}" khỏi app?\n\nCác agent của workspace này sẽ bị dừng và bỏ khỏi app. Không xoá file nào trên đĩa (code, vault, note agent vẫn giữ nguyên).',
-  'side.workspaces': 'WORKSPACE',
+  'side.switchWorkspace': 'Chuyển workspace · Ctrl+Shift+O',
+  'side.waitingElsewhere': 'Có agent chờ bạn ở workspace khác',
+  'side.findWorkspace': 'Tìm workspace…',
+  'side.noMatch': 'Không tìm thấy',
+  'side.addProject': 'Project',
+  'side.newAgentHere': 'Tạo agent ở đây',
+  'side.createAgent': 'Tạo agent',
+  'side.splitProjects': 'Tách thành project',
   'side.newWorkspace': 'Workspace mới',
   'side.pickFolder': '+ Chọn thư mục dự án để tạo workspace',
-  'side.collapseTip': 'Bấm để thu gọn',
-  'side.expandTip': 'Bấm để mở rộng',
-  'side.switchTip': 'Bấm để chuyển sang workspace này',
   'side.waitingTip': '{count} agent chờ bạn',
   'side.actions': 'Thao tác',
   'side.collapse': 'Thu gọn',
@@ -81,7 +87,6 @@ export default {
   'side.openFolder': 'Mở thư mục dự án',
   'side.removeWorkspace': 'Bỏ workspace khỏi app…',
   'side.noAgents': 'Chưa có agent',
-  'side.noAgentsHint': 'Chưa có agent — bấm "+ Agent" trên thanh tiêu đề để tạo',
   'side.working': 'Đang làm: {title}',
   'side.lockedScope': 'Phạm vi đang khoá: {scope}',
   'side.noTask': 'Chưa có việc',

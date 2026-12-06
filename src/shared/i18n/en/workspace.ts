@@ -34,7 +34,10 @@ const en: EnNamespace<typeof vi> = {
   'err.vaultExists': 'Folder "{dir}" already exists. Choose "Use existing vault".',
 
   // Report after creating (main → "Created workspace" dialog)
-  'report.title': 'Created workspace "{name}"',
+  'report.title': '"{name}" is ready',
+  'report.readyDesc': 'The workspace and its memory vault are set up. Add an agent to start working.',
+  'report.details': 'Show details',
+  'report.addFirstAgent': 'Add first agent',
   'report.gitInit': 'Initialized git (branch main)',
   'report.newVault': { one: 'Created new vault "{dir}" ({count} note)', other: 'Created new vault "{dir}" ({count} notes)' },
   'report.augmented': 'Added to the existing vault (nothing overwritten): {files}',

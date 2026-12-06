@@ -68,7 +68,8 @@ const en: EnNamespace<typeof vi> = {
   'name.rootProject': 'Shared',
   'name.comments': 'Comments',
   'name.passwords': 'Passwords',
-  'name.commandPalette': 'Command palette'
+  'name.commandPalette': 'Command palette',
+  'badge.alpha': 'Alpha'
 }
 
 export default en

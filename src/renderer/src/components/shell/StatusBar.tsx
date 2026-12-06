@@ -28,7 +28,8 @@ export function StatusBar(): React.JSX.Element {
       {ws && (
         <span className="flex h-[22px] items-center gap-1.5 px-2" data-tip={t('shell.status.agentsTip', { count: total, running, waiting })}>
           <span className={`sdot ${waiting ? 'wa' : running ? 'ok' : 'off'}`} />
-          {running}/{total}
+          {t('shell.status.running', { count: running })}
+          {total - running > 0 && ` · ${t('shell.status.stopped', { count: total - running })}`}
           {waiting > 0 && <span className="text-wait">{t('shell.status.waiting', { count: waiting })}</span>}
         </span>
       )}

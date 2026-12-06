@@ -74,7 +74,7 @@ function savedFor(vaultPath: string): Saved {
     s = {
       pool: new Map(),
       view: null,
-      settings: { mode: 'global', depth: 1, hidden: [], showGhosts: true, hideOrphans: false, colorByType: false }
+      settings: { mode: 'global', depth: 1, hidden: [], showGhosts: true, hideOrphans: false, colorByType: true }
     }
     saved.set(vaultPath, s)
   }

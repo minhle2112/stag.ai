@@ -32,7 +32,10 @@ export default {
   'err.vaultExists': 'Đã có thư mục "{dir}". Hãy chọn "dùng vault có sẵn".',
 
   // Báo cáo sau khi tạo (main → hộp "Đã tạo workspace")
-  'report.title': 'Đã tạo workspace "{name}"',
+  'report.title': '"{name}" đã sẵn sàng',
+  'report.readyDesc': 'Workspace và vault bộ nhớ đã được thiết lập. Thêm một agent để bắt đầu làm việc.',
+  'report.details': 'Xem chi tiết',
+  'report.addFirstAgent': 'Thêm agent đầu tiên',
   'report.gitInit': 'Khởi tạo git (nhánh main)',
   'report.newVault': 'Tạo vault mới "{dir}" ({count} note)',
   'report.augmented': 'Bổ sung vào vault có sẵn (không ghi đè): {files}',

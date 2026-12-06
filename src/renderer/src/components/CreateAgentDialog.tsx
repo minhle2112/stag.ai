@@ -25,6 +25,7 @@ interface KindOption {
 const KINDS: Array<Omit<KindOption, 'hint'> & { hint: PlainKey }> = [
   { key: 'claude', kind: 'claude', label: 'Claude Code', hint: 'agents.create.hintClaude' },
   { key: 'codex', kind: 'codex', label: 'Codex', hint: 'agents.create.hintCodex' },
+  { key: 'antigravity', kind: 'antigravity', label: 'Antigravity', hint: 'agents.create.hintAntigravity' },
   { key: 'terminal', kind: 'terminal', label: 'Terminal', hint: 'agents.create.hintTerminal' }
 ]
 
@@ -72,7 +73,7 @@ export function CreateAgentDialog({ initialKind, suggestName, takenNames, where,
   const external = useExternalAdapters((s) => s.items)
   // Adapter tắt ở Cài đặt → Adapter không hiện ở đây. Tắt hết thì vẫn hiện đủ (không để hộp này cụt).
   const all: KindOption[] = [
-    ...builtin.filter((k) => adapters[k.kind as 'claude' | 'codex' | 'terminal'].enabled),
+    ...builtin.filter((k) => adapters[k.kind as 'claude' | 'codex' | 'antigravity' | 'terminal'].enabled),
     ...external
       .filter((a) => a.enabled)
       .map((a) => ({
@@ -91,7 +92,7 @@ export function CreateAgentDialog({ initialKind, suggestName, takenNames, where,
   const [name, setName] = useState(suggestName(first.kind))
   const terminal = kind === 'terminal'
   const [role, setRole] = useState('')
-  const defaultMode = (k: AgentKind): PermissionMode => (k === 'claude' || k === 'codex' ? adapters[k].defaultPermission : 'default')
+  const defaultMode = (k: AgentKind): PermissionMode => (k === 'claude' || k === 'codex' || k === 'antigravity' ? adapters[k].defaultPermission : 'default')
   const [mode, setMode] = useState<PermissionMode>(defaultMode(first.kind))
   const [cell, setCell] = useState<AgentCell>('cli')
   const [firstTask, setFirstTask] = useState('')
@@ -103,13 +104,15 @@ export function CreateAgentDialog({ initialKind, suggestName, takenNames, where,
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const cli = kind === 'claude' || kind === 'codex'
+  const cli = kind === 'claude' || kind === 'codex' || kind === 'antigravity'
+  // Ô chat: chỉ Claude Code và Codex (Antigravity chỉ có ô CLI).
+  const chatable = kind === 'claude' || kind === 'codex'
   // Gợi ý model / effort của adapter (chạy CLI hỏi danh sách; lỗi thì để ô nhập tay).
   useEffect(() => {
     if (!cli || !more) return
     let alive = true
     window.stag.settings
-      .checkAdapter(kind as 'claude' | 'codex')
+      .checkAdapter(kind as 'claude' | 'codex' | 'antigravity')
       .then((st) => alive && setModels(st.models))
       .catch(() => undefined)
     return () => {
@@ -126,7 +129,7 @@ export function CreateAgentDialog({ initialKind, suggestName, takenNames, where,
   const efforts = modelInfo?.efforts.length ? modelInfo.efforts : models.length ? [...new Set(models.flatMap((m) => m.efforts))] : FALLBACK_EFFORTS
 
   async function submit(): Promise<void> {
-    if (problem || modelBad) return
+    if (busy || problem || modelBad) return
     setBusy(true)
     setError(null)
     try {
@@ -136,7 +139,7 @@ export function CreateAgentDialog({ initialKind, suggestName, takenNames, where,
         name: trimmed,
         role: role.trim(),
         permissionMode: mode,
-        ...(cli && cell === 'chat' ? { cell } : {}),
+        ...(chatable && cell === 'chat' ? { cell } : {}),
         ...(cli && model.trim() ? { model: model.trim() } : {}),
         ...(cli && effort ? { effort } : {}),
         ...(!terminal && firstTask.trim() ? { firstTask: firstTask.trim() } : {}),
@@ -171,10 +174,16 @@ export function CreateAgentDialog({ initialKind, suggestName, takenNames, where,
         }}
       >
         <Label text={t('agents.req.kind')}>
-          <div className={`grid gap-1.5 ${kinds.length === 1 ? 'grid-cols-1' : kinds.length === 2 || kinds.length === 4 ? 'grid-cols-2' : 'grid-cols-3'}`}>
+          <div
+            role="radiogroup"
+            aria-label={t('agents.req.kind')}
+            className={`grid gap-1.5 ${kinds.length === 1 ? 'grid-cols-1' : kinds.length === 2 || kinds.length === 4 ? 'grid-cols-2' : 'grid-cols-3'}`}
+          >
             {kinds.map((k) => (
               <button
                 type="button"
+                role="radio"
+                aria-checked={key === k.key}
                 key={k.key}
                 title={k.hint}
                 onClick={() => {
@@ -217,7 +226,8 @@ export function CreateAgentDialog({ initialKind, suggestName, takenNames, where,
                     type="button"
                     key={r}
                     onClick={() => setRole(r)}
-                    className="rounded bg-panel-2 px-2 py-0.5 text-[12px] text-muted hover:text-fg"
+                    aria-pressed={role === r}
+                    className={`rounded px-2 py-0.5 text-[12px] ${role === r ? 'bg-accent/15 text-accent-text ring-1 ring-accent/40' : 'bg-panel-2 text-muted hover:text-fg'}`}
                   >
                     {r}
                   </button>
@@ -229,7 +239,7 @@ export function CreateAgentDialog({ initialKind, suggestName, takenNames, where,
               <div className="space-y-1">
                 {permissionModes(kind).map((m) => (
                   <label key={m.id} className="flex cursor-pointer items-start gap-2 rounded-md px-1 py-1 hover:bg-panel-2">
-                    <input type="radio" checked={mode === m.id} onChange={() => setMode(m.id)} className="mt-0.5" />
+                    <input type="radio" name="create-agent-permission" checked={mode === m.id} onChange={() => setMode(m.id)} className="mt-0.5" />
                     <span>
                       {m.label} <span className="text-[12px] text-muted">— {m.hint}</span>
                     </span>
@@ -238,7 +248,7 @@ export function CreateAgentDialog({ initialKind, suggestName, takenNames, where,
               </div>
             </Label>
             )}
-            {cli && (
+            {chatable && (
               <Label text={t('agents.create.cellUi')}>
                 <div className="flex items-center gap-3">
                   <Seg
@@ -334,7 +344,8 @@ export function CreateAgentDialog({ initialKind, suggestName, takenNames, where,
               : tx('agents.create.whereRoot', { root: <b className="text-fg">{t('common.name.rootProject')}</b> })}
           </p>
         )}
-        {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-danger">{error}</div>}
+        {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-danger-text">{error}</div>}
+        <button type="submit" className="sr-only" tabIndex={-1} aria-hidden />
       </form>
     </Modal>
   )

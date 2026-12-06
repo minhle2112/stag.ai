@@ -60,6 +60,7 @@
 /* Màu nhận diện project (ô vuông trên tab / thanh bên), xoay vòng. Ngoài @theme: chỉ dùng qua var() trong style nên
    Tailwind sẽ bỏ nếu khai trong @theme. Chế độ sáng đổi giá trị ở khối bên dưới. */
 :root {
+  accent-color: var(--color-accent);
   --color-p1: #a78bfa;
   --color-p2: #60a5fa;
   --color-p3: #f472b6;
@@ -147,6 +148,19 @@ body {
   font-size: 13px;
   overflow: hidden;
   user-select: none;
+}
+
+/* Vòng focus bàn phím chung. Ô nhập giữ viền focus riêng; terminal không có vòng. */
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+.xterm *:focus-visible,
+[contenteditable]:focus-visible {
+  outline: none;
 }
 
 :root {
@@ -459,4 +473,17 @@ pre,
 .cm-editor {
   font-variant-ligatures: none;
   font-feature-settings: 'calt' 0;
+}
+
+/* Người dùng giảm chuyển động: tắt nhấp nháy chấm trạng thái, pulse và hiệu ứng bay của ô lưới (spinner giữ nguyên). */
+@media (prefers-reduced-motion: reduce) {
+  .sdot {
+    animation: none !important;
+  }
+  .animate-pulse {
+    animation: none !important;
+  }
+  [data-grid-cell] {
+    transition: none !important;
+  }
 }

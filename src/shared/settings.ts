@@ -239,7 +239,7 @@ function normalizeReplacements(v: unknown): VoiceReplacement[] {
   }
   return out
 }
-export const CLI_ADAPTERS: readonly CliAdapterId[] = ['claude', 'codex']
+export const CLI_ADAPTERS: readonly CliAdapterId[] = ['claude', 'codex', 'antigravity']
 
 /** Tên model: chữ, số và . _ : - / [ ] @ (vd. `opus`, `claude-opus-5-5[1m]`, `gpt-5.6-terra`). '' = theo cấu hình CLI. */
 export const MODEL_RE = /^[A-Za-z0-9._:/@[\]-]{0,100}$/
@@ -302,6 +302,7 @@ export function normalizeAdapters(raw: unknown, legacyShell?: unknown): Adapters
   return {
     claude: normalizeCli(r.claude, DEFAULT_ADAPTERS.claude),
     codex: normalizeCli(r.codex, DEFAULT_ADAPTERS.codex),
+    antigravity: normalizeCli(r.antigravity, DEFAULT_ADAPTERS.antigravity),
     terminal: normalizeTerminal('shell' in term ? term : { ...term, shell: legacyShell }, DEFAULT_ADAPTERS.terminal)
   }
 }
@@ -429,6 +430,7 @@ export function patchApp(app: AppSettings, patch: AppSettingsPatch): AppSettings
     adapters: {
       claude: normalizeCli({ ...app.adapters.claude, ...patch.adapters?.claude }, app.adapters.claude),
       codex: normalizeCli({ ...app.adapters.codex, ...patch.adapters?.codex }, app.adapters.codex),
+      antigravity: normalizeCli({ ...app.adapters.antigravity, ...patch.adapters?.antigravity }, app.adapters.antigravity),
       terminal: normalizeTerminal({ ...app.adapters.terminal, ...patch.adapters?.terminal }, app.adapters.terminal)
     },
     connectors: patch.connectors?.inherited

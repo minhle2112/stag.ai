@@ -55,7 +55,7 @@ export function ComputerPane({ workspace }: { workspace: Workspace }): React.JSX
           </button>
         </div>
       )}
-      {state && !state.available && <div className="m-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-[12px] text-danger">{t('computer.unavailable', { error: state.error ?? '' })}</div>}
+      {state && !state.available && <div className="m-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-[12px] text-danger-text">{t('computer.unavailable', { error: state.error ?? '' })}</div>}
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {holder && (

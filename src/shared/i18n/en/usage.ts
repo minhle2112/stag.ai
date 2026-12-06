@@ -46,6 +46,7 @@ const en: EnNamespace<typeof vi> = {
   'item.tipWeek': 'week {percent}%',
   'item.loading': 'Loading usage…',
   'item.signedOut': 'Not signed in to Claude',
+  'item.signIn': 'Sign in to Claude',
   'item.failed': 'Could not load usage',
   'item.ringSession': '5h',
   'item.ringWeek': 'wk',

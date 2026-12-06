@@ -38,7 +38,7 @@ function Permission({ kind, mode }: { kind: AgentKind; mode: string }): React.JS
 
 function CreateBody({ d, fromName, fromPlace }: { d: AgentCreateDraft; fromName: string; fromPlace: string }): React.JSX.Element {
   const t = useT()
-  const cli = d.kind === 'claude' || d.kind === 'codex'
+  const cli = d.kind === 'claude' || d.kind === 'codex' || d.kind === 'antigravity'
   return (
     <Grid>
       <Row label={t('agents.req.name')}>

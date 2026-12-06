@@ -377,6 +377,7 @@ function TabButton({ tab, active, onSelect, onClose }: { tab: BrowserTab; active
           onClose()
         }}
         className={`grid h-5 w-5 shrink-0 place-items-center rounded text-dim hover:bg-line hover:text-fg ${active ? 'opacity-60 group-hover:opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
+        aria-label={t('browser.tab.close')}
         data-tip={t('browser.tab.close')}
       >
         <Icon name="x" size="s" />
@@ -439,7 +440,7 @@ function AddressBar({ wsId, tab, children }: { wsId: string; tab: BrowserTab | u
         }}
         placeholder={t('browser.nav.urlPlaceholder')}
         spellCheck={false}
-        className="mx-1 h-7 min-w-0 flex-1 rounded-md border border-line-2 bg-bg0 px-2.5 text-[12.5px] text-fg outline-none select-text placeholder:text-dim focus:border-accent/60"
+        className="mx-1 h-7 min-w-0 flex-1 rounded-md border border-line-2 bg-bg0 px-2.5 text-[12.5px] text-fg outline-none select-text placeholder:text-dim focus:border-accent"
       />
       {tab && <KeyButton tab={tab} />}
       {children}
@@ -448,6 +449,7 @@ function AddressBar({ wsId, tab, children }: { wsId: string; tab: BrowserTab | u
         disabled={!tab || isBlankTab(tab)}
         onClick={() => tab && b.toggleDevTools(wsId, tab.id)}
         aria-pressed={!!tab?.devtools}
+        aria-label={tab?.devtools ? t('browser.devtools.closeTip') : t('browser.devtools.openTip')}
         data-tip={tab?.devtools ? t('browser.devtools.closeTip') : t('browser.devtools.openTip')}
         className={`grid h-7 w-7 shrink-0 place-items-center rounded-md hover:bg-panel-3 hover:text-fg disabled:opacity-30 ${tab?.devtools ? 'bg-panel-3 text-accent' : 'text-muted'}`}
       >

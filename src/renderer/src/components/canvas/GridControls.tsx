@@ -27,6 +27,8 @@ export function GridControls({ ws }: { ws: Workspace }): React.JSX.Element {
   const mode = useAgents((s) => s.byWs[ws.id]?.layout.mode ?? 'main')
   const setMode = useAgents((s) => s.setMode)
   const setNewAgent = useUi((s) => s.setNewAgent)
+  /** Phát lệnh / đổi kiểu xếp chỉ có nghĩa khi đang nhìn lưới ô (tab Agents, không mở Cài đặt). */
+  const onGrid = useUi((s) => s.tab === 'agents' && s.settings === null)
   const [menu, setMenu] = useState(false)
   const moreRef = useRef<HTMLButtonElement>(null)
   const btn = 'no-drag inline-flex h-6 shrink-0 items-center rounded-md text-[12px] text-muted hover:bg-panel-3 hover:text-fg'
@@ -59,16 +61,20 @@ export function GridControls({ ws }: { ws: Workspace }): React.JSX.Element {
           <Icon name="cd" size={12} />
         </button>
       </div>
-      <IconButton icon="cast" tip={t('canvas.broadcastTip')} onClick={() => useUi.getState().setBroadcast(ws.id)} />
-      <span className="mx-1 h-4 w-px bg-line-2" />
-      <IconButton
-        icon={mode === 'main' ? 'lpanel' : 'lgrid'}
-        tip={mode === 'main' ? t('canvas.layoutMainTip') : t('canvas.layoutEvenTip')}
-        onClick={() => {
-          showAgents()
-          setMode(ws.id)
-        }}
-      />
+      {onGrid && (
+        <>
+          <IconButton icon="cast" tip={t('canvas.broadcastTip')} onClick={() => useUi.getState().setBroadcast(ws.id)} />
+          <span className="mx-1 h-4 w-px bg-line-2" />
+          <IconButton
+            icon={mode === 'main' ? 'lpanel' : 'lgrid'}
+            tip={mode === 'main' ? t('canvas.layoutMainTip') : t('canvas.layoutEvenTip')}
+            onClick={() => {
+              showAgents()
+              setMode(ws.id)
+            }}
+          />
+        </>
+      )}
       {menu && <AddMenu ws={ws} anchor={moreRef.current} onClose={() => setMenu(false)} />}
     </div>
   )
@@ -106,7 +112,7 @@ function AddMenu({ ws, anchor, onClose }: { ws: Workspace; anchor: HTMLElement |
         <MenuRow icon="plus" label={t('canvas.newAgent')} hint="Ctrl+Shift+N" onClick={run(() => setNewAgent({ wsId: ws.id }))} />
         <MenuRow icon="term" label={t('canvas.newTerminal')} onClick={run(() => setNewAgent({ wsId: ws.id, kind: 'terminal' }))} />
         <div className="my-1 border-t border-line-2" />
-        <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold tracking-wide text-dim uppercase">Widget</div>
+        <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold tracking-wide text-dim uppercase">{t('canvas.widgets')}</div>
         {list.length ? (
           list.map(({ id, plugin, slot }) => (
             <button

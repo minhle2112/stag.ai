@@ -61,7 +61,7 @@ describe('claudeSettingsExtra', () => {
         stdio('a', { approval: 'allow', toolPolicy: { del: 'block', send: 'ask' } }),
         stdio('b', { toolPolicy: { read: 'allow', write: 'ask' } })
       ],
-      denied: { claude: ['claude.ai Canva'], codex: ['x'] }
+      denied: { claude: ['claude.ai Canva'], codex: ['x'], antigravity: [] }
     })
     expect(extra).toEqual({
       allow: ['mcp__a', 'mcp__b__read'],
@@ -80,7 +80,7 @@ describe('codexConnectorArgs', () => {
           stdio('a', { env: { GITHUB_TOKEN: { secret: 'GH' }, LOG: { value: 'x' } }, approval: 'allow', toolPolicy: { del: 'block', send: 'ask', 'we.ird': 'ask' } }),
           http('b', { bearerSecret: 'API', headers: { 'X-K': { secret: 'OTHER' }, 'X-T': { value: 't' } }, toolPolicy: { read: 'allow' } })
         ],
-        denied: { claude: [], codex: ['old', 'bad name'] }
+        denied: { claude: [], codex: ['old', 'bad name'], antigravity: [] }
       },
       { a: { command: 'cmd', args: ['/c', 'npx', '-y', 'pkg'] } },
       new Set(['old', 'bad name'])
@@ -107,7 +107,7 @@ describe('codexConnectorArgs', () => {
   it('biến mang bí mật: lệnh shell của Codex nhận rỗng (shell_environment_policy.set), giá trị không lên dòng lệnh', () => {
     const servers = [stdio('a', { env: { GITHUB_TOKEN: { secret: 'GH' } } }), http('b', { bearerSecret: 'API' })]
     const env = connectorEnv(servers, get)
-    const args = codexConnectorArgs({ servers, denied: { claude: [], codex: [] } }, {}, new Set(), env)
+    const args = codexConnectorArgs({ servers, denied: { claude: [], codex: [], antigravity: [] } }, {}, new Set(), env)
     expect(args).toContain('shell_environment_policy.set.GITHUB_TOKEN=""')
     expect(args).toContain('shell_environment_policy.set.STAG_SECRET_API=""')
     expect(args.join(' ')).not.toMatch(/ghp_1|k-2/)
@@ -120,7 +120,7 @@ describe('codexServerNames', () => {
     expect(codexServerNames(toml)).toEqual(['alpha', 'with.dot', 'q'])
   })
   it('không tắt máy chủ không có trong config.toml', () => {
-    expect(codexConnectorArgs({ servers: [], denied: { claude: [], codex: ['ghost', 'real'] } }, {}, new Set(['real']))).toEqual(['-c', 'mcp_servers.real.enabled=false'])
+    expect(codexConnectorArgs({ servers: [], denied: { claude: [], codex: ['ghost', 'real'], antigravity: [] } }, {}, new Set(['real']))).toEqual(['-c', 'mcp_servers.real.enabled=false'])
   })
 })
 

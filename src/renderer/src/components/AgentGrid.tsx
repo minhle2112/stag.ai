@@ -193,7 +193,7 @@ function CellHeader({ className, tip, children }: { className: string; tip?: str
 function CellBorder({ focused }: { focused: boolean }): React.JSX.Element {
   const frame = useFrame()
   return (
-    <div className={`pointer-events-none absolute inset-0 z-[3] rounded-lg border ${focused && !frame.maximized ? 'border-accent/60' : 'border-line-2'}`} />
+    <div className={`pointer-events-none absolute inset-0 z-[3] rounded-lg ${focused && !frame.maximized ? 'border-2 border-accent' : 'border border-line-2'}`} />
   )
 }
 
@@ -255,7 +255,7 @@ const AgentCell = memo(function AgentCell({ ws, agent }: { ws: Workspace; agent:
 
   return (
     <div className="group/cell @container/cell absolute inset-0 flex flex-col bg-panel" data-cell={agent.id} onMouseDown={() => focus(ws.id, agent.id)}>
-      <CellHeader className={focused ? 'bg-panel-3' : 'bg-panel'}>
+      <CellHeader className={focused ? 'bg-panel-3 in-data-[theme=light]:bg-accent/8' : 'bg-panel'}>
         <span className={`sdot ${view.mark}`} data-tip={view.label} />
         <b
           className="min-w-0 truncate text-[13px] font-semibold whitespace-nowrap"
@@ -271,7 +271,7 @@ const AgentCell = memo(function AgentCell({ ws, agent }: { ws: Workspace; agent:
           <AdapterTile
             kind={kind}
             label={extLabel ?? undefined}
-            tip={kind === 'claude' ? 'Claude Code' : kind === 'codex' ? 'Codex' : kind === 'terminal' ? 'Terminal' : (extLabel ?? t('agents.grid.externalAdapter'))}
+            tip={kind === 'claude' ? 'Claude Code' : kind === 'codex' ? 'Codex' : kind === 'antigravity' ? 'Antigravity' : kind === 'terminal' ? 'Terminal' : (extLabel ?? t('agents.grid.externalAdapter'))}
           />
         </span>
         {!terminal && <span className={`min-w-0 truncate ${MARK_TEXT[view.mark]} @max-[300px]/cell:hidden`}>{view.label}</span>}
@@ -303,7 +303,7 @@ const AgentCell = memo(function AgentCell({ ws, agent }: { ws: Workspace; agent:
           {!running && !starting && !pendingAuto && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-panel/95">
               {error ? (
-                <div className="max-w-md rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-center text-danger">{error}</div>
+                <div className="max-w-md rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-center text-danger-text">{error}</div>
               ) : (
                 <div className="text-dim">{terminal ? t('agents.grid.terminalClosed') : t('agents.grid.sessionStopped')}</div>
               )}
@@ -399,7 +399,7 @@ const WidgetCell = memo(function WidgetCell({ ws, widget }: { ws: Workspace; wid
 
   return (
     <div ref={boxRef} data-widget-cell={widget} className="group/cell @container/cell absolute inset-0 flex flex-col bg-panel" onMouseDown={() => focus(ws.id, key)}>
-      <CellHeader className={focused ? 'bg-panel-3' : 'bg-panel'} tip={`${t('agents.grid.widgetTip', { plugin: pluginName, slot: slotName })}\n${t('agents.grid.widgetDragTip')}`}>
+      <CellHeader className={focused ? 'bg-panel-3 in-data-[theme=light]:bg-accent/8' : 'bg-panel'} tip={`${t('agents.grid.widgetTip', { plugin: pluginName, slot: slotName })}\n${t('agents.grid.widgetDragTip')}`}>
         <SkillAvatar name={pluginName} size={16} />
         <b className="min-w-0 truncate text-[13px] font-semibold">{pluginName}</b>
         <span className="min-w-0 truncate text-muted @max-[300px]/cell:hidden">{slotName}</span>

@@ -43,7 +43,7 @@ import { LevelBar, LevelToggle, setAtLevel, useAgentLevel, useLevel, type Level,
 type Tab = 'installed' | 'discover'
 type Detail = { type: 'lib'; name: string; edit?: boolean } | { type: 'cli'; skill: InheritedSkill } | { type: 'catalog'; slug: string }
 
-const RUNTIME: Record<CliAdapterId, string> = { claude: 'Claude Code', codex: 'Codex' }
+const RUNTIME: Record<CliAdapterId, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' }
 const SCOPE: Record<InheritedSkill['scope'], PlainKey> = {
   user: 'skills.scope.user',
   project: 'skills.scope.project',
@@ -926,7 +926,7 @@ function CreateSkillDialog({ onClose, onCreated }: { onClose: () => void; onCrea
         className={`${TEXTAREA_TEXT} w-full`}
       />
       <p className="mt-1 text-[12px] text-dim">{t('skills.createDialog.descHint')}</p>
-      {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-[12px] text-danger">{error}</div>}
+      {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-[12px] text-danger-text">{error}</div>}
     </Modal>
   )
 }

@@ -59,7 +59,7 @@ const levelOptions = (): Array<{ value: 'app' | 'ws' | 'agent'; label: string; t
 
 /**
  * Công tắc cấp ở bên phải tiêu đề trang: [● ghi đè] [ô chọn workspace / agent] [App | Workspace | Agent].
- * Ô chọn luôn giữ chỗ (ẩn ở cấp App) nên bố cục không nhảy. `appOnly` = mục chỉ đặt ở cấp App (công tắc mờ, không bấm được).
+ * Ô chọn luôn giữ chỗ (ẩn ở cấp App) nên bố cục không nhảy. `appOnly` = mục chỉ đặt ở cấp App (chỉ hiện một nhãn tĩnh).
  */
 export function LevelBar({
   level = 'app',
@@ -88,7 +88,7 @@ export function LevelBar({
   if (appOnly || !setLevel) {
     return (
       <span data-tip={t('settings.level.appOnlyTip')} className="inline-flex shrink-0">
-        <Seg className="pointer-events-none opacity-45" value="app" onChange={() => {}} options={levelOptions().map(({ value, label }) => ({ value, label }))} />
+        <span className="inline-flex h-6 items-center rounded-md border border-line-2 bg-panel-2 px-2.5 text-[12px] text-muted">{t('settings.level.appOnly')}</span>
       </span>
     )
   }

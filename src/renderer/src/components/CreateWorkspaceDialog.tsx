@@ -161,23 +161,38 @@ export function CreateWorkspaceDialog({ inspection, onClose, onCreated }: Props)
         {t('workspace.create.claudeNote')}
       </div>
 
-      {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-danger">{error}</div>}
+      {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-danger-text">{error}</div>}
     </Modal>
   )
 }
 
-export function CreateReport({ result, onClose }: { result: CreateWorkspaceResult; onClose: () => void }): React.JSX.Element {
+export function CreateReport({ result, onClose, onAddAgent }: { result: CreateWorkspaceResult; onClose: () => void; onAddAgent: () => void }): React.JSX.Element {
   const t = useT()
   return (
-    <Modal title={t('workspace.report.title', { name: result.workspace.name })} onClose={onClose} footer={<Button primary onClick={onClose}>{t('common.done')}</Button>}>
-      <ul className="space-y-1.5">
-        {result.report.map((r, i) => (
-          <li key={i} className="flex gap-2">
-            <span className="text-accent">•</span>
-            <span>{r}</span>
-          </li>
-        ))}
-      </ul>
+    <Modal
+      title={t('workspace.report.title', { name: result.workspace.name })}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>{t('common.done')}</Button>
+          <Button primary onClick={onAddAgent}>
+            {t('workspace.report.addFirstAgent')}
+          </Button>
+        </>
+      }
+    >
+      <p className="mb-3 text-muted">{t('workspace.report.readyDesc')}</p>
+      <details>
+        <summary className="cursor-pointer text-[12px] text-muted hover:text-fg">{t('workspace.report.details')}</summary>
+        <ul className="mt-2 space-y-1.5">
+          {result.report.map((r, i) => (
+            <li key={i} className="flex gap-2">
+              <span className="text-accent">•</span>
+              <span>{r}</span>
+            </li>
+          ))}
+        </ul>
+      </details>
     </Modal>
   )
 }
@@ -192,6 +207,6 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 function Tag({ tone, children }: { tone: 'ok' | 'warn' | 'muted'; children: React.ReactNode }): React.JSX.Element {
-  const cls = { ok: 'bg-work/15 text-work', warn: 'bg-wait/15 text-wait', muted: 'bg-panel-2 text-muted' }[tone]
+  const cls = { ok: 'bg-work/15 text-work-text', warn: 'bg-wait/15 text-wait-text', muted: 'bg-panel-2 text-muted' }[tone]
   return <span className={`rounded px-1.5 py-0.5 ${cls}`}>{children}</span>
 }

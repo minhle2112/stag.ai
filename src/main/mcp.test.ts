@@ -93,6 +93,8 @@ describe('tool agent_list / adapter_models (Agent API A1)', () => {
     remove: vi.fn(async (i: { name: string }) => `remove ${i.name}`),
     status: vi.fn(async (i: { name: string }) => `status ${i.name}`),
     log: vi.fn(async (i: { name: string; last?: number }) => `log ${i.name} ${i.last ?? ''}`),
+    terminalSend: vi.fn(async (i: { name: string; text?: string; key?: string }) => `typed ${i.name}: ${i.text ?? i.key}`),
+    terminalRead: vi.fn(async (i: { name: string; lines?: number }) => `read ${i.name} ${i.lines ?? ''}`),
     projects: () => [
       { name: 'Chung', chung: true, folder: '', path: 'C:/p', goal: '', note: null, agents: ['Agent 1', 'Shell'], mine: true },
       { name: 'web-shop', chung: false, folder: 'apps/web', path: 'C:/p/apps/web', goal: 'Bán hàng', note: 'C:/p/vault/70 Projects/web-shop/web-shop.md', agents: ['Dev · web-shop'], mine: false },
@@ -205,6 +207,22 @@ describe('tool agent_list / adapter_models (Agent API A1)', () => {
     const off = await client(true, { manage: true, message: false })
     expect(await names(off)).not.toContain('agent_handoff')
     expect(text(await off.callTool({ name: 'agent_handoff', arguments: { name: 'Tester', summary: 's' } }))).toBe(AGENT_API_OFF.message)
+  })
+
+  it('terminal_send / terminal_read: chuyển tham số; theo nhóm message / read', async () => {
+    const c = await client(true)
+    expect(text(await c.callTool({ name: 'terminal_send', arguments: { name: 'Shell', text: 'npm test', wait_seconds: 10 } }))).toBe('typed Shell: npm test')
+    expect(team.terminalSend).toHaveBeenCalledWith({ name: 'Shell', text: 'npm test', wait_seconds: 10 })
+    expect(text(await c.callTool({ name: 'terminal_send', arguments: { name: 'Shell', key: 'ctrl+c' } }))).toBe('typed Shell: ctrl+c')
+    expect(text(await c.callTool({ name: 'terminal_read', arguments: { name: 'Shell', lines: 20 } }))).toBe('read Shell 20')
+    expect((await c.callTool({ name: 'terminal_send', arguments: { name: 'Shell', text: 'x', wait_seconds: 600 } })).isError).toBe(true)
+    const noMsg = await client(true, { manage: true, message: false, read: true })
+    expect(await names(noMsg)).not.toContain('terminal_send')
+    expect(await names(noMsg)).toContain('terminal_read')
+    expect(text(await noMsg.callTool({ name: 'terminal_send', arguments: { name: 'Shell', text: 'ls' } }))).toBe(AGENT_API_OFF.message)
+    const noRead = await client(true, { manage: true, message: true, read: false })
+    expect(await names(noRead)).not.toContain('terminal_read')
+    expect(text(await noRead.callTool({ name: 'terminal_read', arguments: { name: 'Shell' } }))).toBe(AGENT_API_OFF.read)
   })
 
   it('agent_status / agent_log: chuyển tham số; nhóm read tắt thì ẩn và báo lỗi', async () => {

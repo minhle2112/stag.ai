@@ -130,6 +130,7 @@ export function App(): React.JSX.Element {
           ui.setNewProject({ wsId })
         }
       }
+      else if (e.shiftKey && key === 'o') ui.setWsMenu(!ui.wsMenu) // Ctrl+Shift+O: menu chọn workspace
       else if (!e.shiftKey && key === 'k' && !inTerminal) ui.setPalette(!ui.palette)
       else if (!e.shiftKey && key === 'b' && !inTerminal) ui.toggleSidebar()
       else handled = false
@@ -232,6 +233,7 @@ function NewAgentDialog(): React.JSX.Element | null {
   const place = useAgents((s) => (target ? s.byWs[target.wsId]?.place : undefined))
   const ws = useWorkspaces((s) => s.items.find((w) => w.id === target?.wsId))
   const create = useAgents((s) => s.create)
+  const t = useT()
   if (!target) return null
   const project = ws?.projects?.find((p) => p.id === place)
   const taken = new Set((agents ?? []).map((a) => a.name.toLowerCase()))
@@ -246,7 +248,7 @@ function NewAgentDialog(): React.JSX.Element | null {
       initialKind={target.kind}
       suggestName={suggestName}
       takenNames={(agents ?? []).map((a) => a.name)}
-      where={ws?.projects?.length ? (project ? { name: project.name, folder: project.folder } : { name: 'Chung', folder: null }) : undefined}
+      where={ws?.projects?.length ? (project ? { name: project.name, folder: project.folder } : { name: t('common.name.rootProject'), folder: null }) : undefined}
       onCancel={() => setNewAgent(null)}
       onSubmit={async (v) => {
         await create({ workspaceId: target.wsId, ...v })

@@ -43,7 +43,7 @@ export type ProjectFolderChoice = { mode: 'new'; name: string } | { mode: 'exist
 export interface ProjectTeamMember {
   name: string
   role: string
-  kind: 'claude' | 'codex'
+  kind: 'claude' | 'codex' | 'antigravity'
   model?: string
   /** Nhân bản agent này ("Chép đội"): cùng loại / vai trò / quyền / ô / ghi đè cài đặt. */
   cloneOf?: string
@@ -221,7 +221,7 @@ export type PermissionMode = 'default' | 'acceptEdits' | 'auto' | 'plan'
  * terminal thường (shell trong thư mục dự án, không có bộ nhớ, không lên kanban).
  * 'external' = agent chạy CLI của một adapter ngoài người dùng cài (xem `Agent.adapterId`).
  */
-export type AgentKind = 'claude' | 'codex' | 'terminal' | 'external'
+export type AgentKind = 'claude' | 'codex' | 'antigravity' | 'terminal' | 'external'
 
 /** Agent tạo trước khi có loại ô là agent Claude Code. */
 export function agentKind(a: { kind?: AgentKind }): AgentKind {
@@ -541,6 +541,8 @@ export interface TerminalAdapterSettings {
 export interface AdaptersSettings {
   claude: CliAdapterSettings
   codex: CliAdapterSettings
+  /** Google Antigravity CLI (`agy`). */
+  antigravity: CliAdapterSettings
   terminal: TerminalAdapterSettings
 }
 
@@ -722,6 +724,7 @@ export interface AppSettingsPatch {
   adapters?: {
     claude?: Partial<CliAdapterSettings>
     codex?: Partial<CliAdapterSettings>
+    antigravity?: Partial<CliAdapterSettings>
     terminal?: Partial<TerminalAdapterSettings>
   }
   /** Chỉ phần bật / tắt máy chủ có sẵn; danh sách connector sửa qua IPC riêng (connectors:save / remove). */
@@ -777,6 +780,7 @@ const DEFAULT_CLI: CliAdapterSettings = { enabled: true, path: '', model: '', ef
 export const DEFAULT_ADAPTERS: AdaptersSettings = {
   claude: DEFAULT_CLI,
   codex: DEFAULT_CLI,
+  antigravity: DEFAULT_CLI,
   terminal: { enabled: true, shell: 'powershell' }
 }
 export const DEFAULT_SETTINGS: Settings = {

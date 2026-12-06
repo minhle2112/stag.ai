@@ -4,6 +4,7 @@ import { delimiter, join } from 'node:path'
 import { parseEnv, splitArgs } from '@shared/settings'
 import type { AdapterModel, AdapterStatus, CliAdapterId, ModelSettings } from '@shared/types'
 import { codexHome, isCodexSessionVar, resolveCodex } from './codex'
+import { agyConfigModel, agyLogin, agyModelArgs, agySettingsFile, parseAgyModels, resolveAntigravity } from './antigravity'
 import { claudeConfigDir } from './context'
 import { spawnSpec } from './externalAdapters'
 import { exists, readText } from './fsutil'
@@ -16,7 +17,7 @@ import { t } from '@shared/i18n'
  * Luật phiên, hook, MCP `stag` của app vẫn do agents.ts / codex.ts / hub.ts dựng.
  */
 
-export const ADAPTER_LABEL: Record<CliAdapterId, string> = { claude: 'Claude Code', codex: 'Codex' }
+export const ADAPTER_LABEL: Record<CliAdapterId, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' }
 
 /** Mức suy nghĩ `--effort` của Claude Code (theo `claude --help`, 2.1.295). */
 export const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
@@ -72,6 +73,7 @@ export function independentSessionEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv
 
 /** Cờ model / mức suy nghĩ cho từng CLI ('' = không thêm cờ, CLI dùng cấu hình của người dùng). */
 export function modelArgs(id: CliAdapterId, m: ModelSettings): string[] {
+  if (id === 'antigravity') return agyModelArgs(m)
   const out: string[] = []
   if (id === 'codex') {
     if (m.model) out.push('-m', m.model)
@@ -179,7 +181,7 @@ export class AdapterService {
       if (!st?.isFile()) throw new Error(t('adapters.error.customPath', { name: ADAPTER_LABEL[id], path: custom }))
       return { path: custom, source: 'custom' }
     }
-    return { path: id === 'codex' ? await resolveCodex() : await resolveClaude(), source: 'auto' }
+    return { path: id === 'codex' ? await resolveCodex() : id === 'antigravity' ? await resolveAntigravity() : await resolveClaude(), source: 'auto' }
   }
 
   /** Biến môi trường thêm của adapter (dòng sai đã bị bỏ, giao diện báo lỗi lúc nhập). */
@@ -214,6 +216,7 @@ export class AdapterService {
       checkedAt: new Date().toISOString()
     }
     if (id === 'claude') status.configModel = await claudeConfigModel()
+    else if (id === 'antigravity') status.configModel = agyConfigModel(await readText(agySettingsFile()))
     else {
       status.configModel = codexConfigModel((await readText(join(codexHome(), 'config.toml'))) ?? '')
       status.models = codexModels((await readText(join(codexHome(), 'models_cache.json'))) ?? '')
@@ -234,6 +237,13 @@ export class AdapterService {
     if (id === 'claude') {
       const r = await runCli(status.path, ['auth', 'status', '--json'], env)
       status.login = claudeLogin(r.out)
+    } else if (id === 'antigravity') {
+      // `agy models` vừa cho biết đã đăng nhập chưa ("Please sign in…"), vừa trả danh sách model (không gọi model).
+      const r = await runCli(status.path, ['models'], env, 30_000)
+      status.login = agyLogin(`${r.out}
+${r.err}`, r.ok)
+      if (status.login.state === 'in') status.models = parseAgyModels(r.out)
+      else status.models = []
     } else {
       const r = await runCli(status.path, ['login', 'status'], env)
       status.login = codexLogin(`${r.out}\n${r.err}`)

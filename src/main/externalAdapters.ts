@@ -22,7 +22,7 @@ import { t } from '@shared/i18n'
  */
 
 /** id trùng các loại ô có sẵn thì không cài được. */
-const RESERVED_IDS = new Set(['claude', 'codex', 'terminal', 'external', 'stag'])
+const RESERVED_IDS = new Set(['claude', 'codex', 'antigravity', 'agy', 'terminal', 'external', 'stag'])
 const ID_RE = /^[a-z][a-z0-9-]{1,31}$/
 /** Tên gói npm (có scope hoặc không). */
 export const NPM_NAME_RE = /^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/

@@ -98,7 +98,7 @@ export function ChatCell({ ws, agent, running, starting, error, onStart }: ChatC
       {stopped && !empty && (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line bg-panel-2 px-3 py-2">
           {error ? (
-            <div className="min-w-0 flex-1 rounded-md border border-danger/40 bg-danger/10 px-2.5 py-1.5 text-danger">{error}</div>
+            <div className="min-w-0 flex-1 rounded-md border border-danger/40 bg-danger/10 px-2.5 py-1.5 text-danger-text">{error}</div>
           ) : (
             <span className="min-w-0 flex-1 text-dim @max-[420px]/chat:basis-full">{t('agents.grid.sessionStopped')}</span>
           )}
@@ -140,7 +140,7 @@ export function ChatCell({ ws, agent, running, starting, error, onStart }: ChatC
       {stopped && empty && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-panel px-4">
           {error ? (
-            <div className="max-w-md rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-center text-danger">{error}</div>
+            <div className="max-w-md rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-center text-danger-text">{error}</div>
           ) : (
             <div className="text-dim">{t('agents.grid.sessionStopped')}</div>
           )}

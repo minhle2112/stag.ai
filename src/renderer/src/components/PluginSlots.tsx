@@ -1,4 +1,6 @@
 import { useT } from '../i18n'
+import { Icon, type IconName } from './Icon'
+import { ICONS } from './icons'
 import { usePlugins, usePluginToast, runSlot, slotsOf } from '../store/plugins'
 import { useSettings } from '../store/settings'
 import { useActiveWorkspace } from '../store/workspaces'
@@ -11,16 +13,18 @@ export function SidebarPluginLinks(): React.JSX.Element | null {
   const slots = slotsOf(items, settings, 'sidebar', ws?.id)
   if (!slots.length) return null
   return (
-    <div className="shrink-0 border-t border-line px-1.5 py-1.5">
-      <div className="px-2.5 pb-1 text-[11px] font-semibold tracking-[0.08em] text-dim">PLUGIN</div>
+    <div className="shrink-0 border-t border-line px-2 py-2">
       {slots.map(({ plugin, slot }) => (
         <button
           key={`${plugin.manifest.id}:${slot.id}`}
           onClick={() => void runSlot(plugin, slot, ws?.id)}
           data-tip={`${plugin.manifest.displayName} (plugin)`}
-          className="block h-7 w-full truncate rounded-md px-2.5 text-left text-[13px] text-muted hover:bg-panel-2 hover:text-fg"
+          className="flex h-[30px] w-full items-center gap-2 rounded-md px-2 text-left text-[13px] text-muted hover:bg-panel-2 hover:text-fg"
         >
-          {slot.displayName}
+          <span className="flex shrink-0 text-dim">
+            <Icon name={plugin.manifest.icon && plugin.manifest.icon in ICONS ? (plugin.manifest.icon as IconName) : 'plug'} size="s" />
+          </span>
+          <span className="min-w-0 truncate">{slot.displayName}</span>
         </button>
       ))}
     </div>

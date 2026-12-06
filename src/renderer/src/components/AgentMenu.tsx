@@ -143,7 +143,7 @@ export function AgentMenuPanel({
         item(agent.cell === 'chat' ? t('agents.menu.toCli') : t('agents.menu.toChat'),() => void setCell(ws.id, agent.id, agent.cell === 'chat' ? 'cli' : 'chat').catch((e) => window.alert(String((e as Error).message ?? e))))}
       {external
         ? item(t('agents.menu.adapterSettings'), () => openSettings('adapters', { external: agent.adapterId }))
-        : !terminal && item(t('agents.menu.modelEffort'),() => openSettings('adapters', { adapter: agentKind(agent) as 'claude' | 'codex', agentId: agent.id }))}
+        : !terminal && item(t('agents.menu.modelEffort'),() => openSettings('adapters', { adapter: agentKind(agent) as 'claude' | 'codex' | 'antigravity', agentId: agent.id }))}
       {!terminal && item('Connector (MCP)…', () => openSettings('connectors', { agentId: agent.id }))}
       {!terminal && item('Skill…', () => openSettings('skills', { agentId: agent.id }))}
       {!terminal &&

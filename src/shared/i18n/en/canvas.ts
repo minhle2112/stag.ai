@@ -5,8 +5,8 @@ const en: EnNamespace<typeof vi> = {
   // GridBoard
   'empty.noCells': 'No cells are open.',
   'empty.noAgents': 'This workspace has no agents yet.',
-  'empty.noCellsHint': 'Click an agent in the sidebar to reopen its cell, or click "+ Agent" (Ctrl+Shift+N) to create a new agent.',
-  'empty.noAgentsHint': 'Click "+ Agent" in the title bar (or Ctrl+Shift+N) to create an agent.',
+  'empty.noCellsHint': 'Click an agent in the sidebar to reopen its cell, or create a new one.',
+  'empty.noAgentsHint': 'Create an agent to start working in this workspace.',
   'modeMain': 'Layout: main cell on top',
   'modeEven': 'Layout: even split top / bottom',
   'dropMain': 'Drop to make it the main cell',
@@ -26,6 +26,7 @@ const en: EnNamespace<typeof vi> = {
   'widgetOpenTip': 'Already open — click to go to its cell',
   'widgetPlaceTip': 'Open at the end of the grid',
   'widgetOpen': 'open',
+  'widgets': 'Widgets',
   'noWidgets': 'No widgets yet — install plugins in Settings → Plugins.'
 }
 

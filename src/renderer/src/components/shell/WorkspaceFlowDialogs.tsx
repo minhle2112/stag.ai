@@ -1,3 +1,4 @@
+import { useUi } from '../../store/ui'
 import { useWorkspaceFlow } from '../../store/workspaceFlow'
 import { useWorkspaces } from '../../store/workspaces'
 import { CreateReport, CreateWorkspaceDialog } from '../CreateWorkspaceDialog'
@@ -19,7 +20,21 @@ export function WorkspaceFlowDialogs(): React.JSX.Element | null {
           }}
         />
       )}
-      {report && <CreateReport result={report} onClose={() => setReport(null)} />}
+      {report && (
+        <CreateReport
+          result={report}
+          onClose={() => setReport(null)}
+          onAddAgent={() => {
+            const id = report.workspace.id
+            setReport(null)
+            useWorkspaces.getState().setActive(id)
+            const ui = useUi.getState()
+            ui.closeSettings()
+            ui.setTab('agents')
+            ui.setNewAgent({ wsId: id })
+          }}
+        />
+      )}
     </>
   )
 }

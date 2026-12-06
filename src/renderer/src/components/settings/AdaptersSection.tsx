@@ -44,11 +44,12 @@ export const errText = (e: unknown): string => String((e as Error)?.message ?? e
 const LOGO: Record<AgentKind, string> = {
   claude: 'bg-[#c96442] text-white',
   codex: 'bg-[#4a515a] text-white',
+  antigravity: 'bg-[#5b4bd6] text-white',
   external: 'bg-[#2f6fd0] text-white',
   terminal: 'bg-panel-3 font-mono text-muted shadow-[inset_0_0_0_1px_var(--color-line-3)]'
 }
 function AdapterLogo({ kind, label, size = 30 }: { kind: AgentKind; label?: string; size?: number }): React.JSX.Element {
-  const text = kind === 'claude' ? 'CC' : kind === 'codex' ? 'CX' : kind === 'terminal' ? '>_' : (label ?? 'ai').replace(/[^\p{L}\p{N}]/gu, '').slice(0, 2) || 'ai'
+  const text = kind === 'claude' ? 'CC' : kind === 'codex' ? 'CX' : kind === 'antigravity' ? 'AG' : kind === 'terminal' ? '>_' : (label ?? 'ai').replace(/[^\p{L}\p{N}]/gu, '').slice(0, 2) || 'ai'
   return (
     <span aria-hidden className={`inline-grid shrink-0 place-items-center rounded-[7px] text-[13px] font-bold ${LOGO[kind]}`} style={{ width: size, height: size }}>
       {text}
@@ -90,6 +91,7 @@ export function AdaptersSection(): React.JSX.Element {
   useEffect(() => {
     check('claude')
     check('codex')
+    check('antigravity')
   }, [])
   useEffect(() => {
     if (focus?.external) setView({ type: 'external', id: focus.external })
@@ -103,8 +105,8 @@ export function AdaptersSection(): React.JSX.Element {
       <SectionTitle
         title={
           <span className="inline-flex items-center gap-2">
-            Adapter
-            <Badge>Alpha</Badge>
+            {t('settings.nav.adapters')}
+            <Badge>{t('common.badge.alpha')}</Badge>
           </span>
         }
         right={
@@ -203,7 +205,7 @@ function AdapterList({ status, open }: { status: StatusMap; open: (v: View) => v
 
       <Group title={t('adapters.list.builtin')}>
         <Tiles>
-          {(['claude', 'codex'] as const).map((id) => (
+          {(['claude', 'codex', 'antigravity'] as const).map((id) => (
             <AdapterTileCard
               key={id}
               logo={<AdapterLogo kind={id} />}
@@ -609,7 +611,7 @@ function InstallAdapterDialog({ onClose, onInstalled }: { onClose: () => void; o
         <Callout icon="shield" className="mt-4">
           {t('adapters.installDialog.warning')}
         </Callout>
-        {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-[12px] whitespace-pre-wrap text-danger">{error}</div>}
+        {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-[12px] whitespace-pre-wrap text-danger-text">{error}</div>}
       </form>
     </Modal>
   )

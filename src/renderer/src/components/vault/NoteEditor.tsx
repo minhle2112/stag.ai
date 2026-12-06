@@ -324,7 +324,7 @@ export function NoteEditor({ vaultPath, rel, disk, notes, onStatus }: Props): Re
         </div>
       )}
       {state === 'error' && (
-        <div className="flex shrink-0 items-center gap-2 border-b border-danger/40 bg-danger/10 px-4 py-2 text-[12px] text-danger">
+        <div className="flex shrink-0 items-center gap-2 border-b border-danger/40 bg-danger/10 px-4 py-2 text-[12px] text-danger-text">
           <span className="min-w-0 flex-1 break-words">{error ? t('vault.editor.saveFailedWith', { error }) : t('vault.editor.saveFailed')}</span>
           <Button small onClick={() => void save()}>
             {t('vault.editor.retry')}

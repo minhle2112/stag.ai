@@ -14,7 +14,7 @@ export const PLUGIN_SLOT_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/
 /** Khoá việc theo lịch / webhook. */
 export const PLUGIN_KEY_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/
 /** id dành riêng cho chính app. */
-export const RESERVED_PLUGIN_IDS = ['stag', 'stag.ai', 'claude', 'codex', 'terminal']
+export const RESERVED_PLUGIN_IDS = ['stag', 'stag.ai', 'claude', 'codex', 'antigravity', 'terminal']
 
 /** Bảng `{ khoá: nhãn }` đọc nhãn theo ngôn ngữ đang chọn mỗi lần truy cập (getter gọi t()), không đóng băng lúc import. */
 function liveLabels<K extends string>(keys: Record<K, PlainKey>): { readonly [P in K]: string } {

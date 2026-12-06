@@ -10,7 +10,7 @@ import { t } from '../../i18n'
 // ---- kiểu chữ nhập ----
 
 const FIELD =
-  'rounded-md border border-input-line bg-bg px-2 text-fg outline-none placeholder:text-dim focus:border-accent/40 disabled:cursor-not-allowed disabled:opacity-50'
+  'rounded-md border border-input-line bg-bg px-2 text-fg outline-none placeholder:text-dim focus:border-accent focus:ring-1 focus:ring-accent/50 disabled:cursor-not-allowed disabled:opacity-50'
 /** Ô một dòng cao 28px. Thêm `w-*` / `flex-1` ở chỗ dùng. */
 export const INPUT = `h-7 ${FIELD} text-[13px]`
 /** Như INPUT, chữ đơn cách (đường dẫn, tên biến, lệnh). */
@@ -269,7 +269,7 @@ export function Select<T extends string | number>({
         const o = options.find((x) => String(x.value) === e.target.value)
         if (o) onChange(o.value)
       }}
-      className={`max-w-full rounded-md border border-line-2 bg-bg text-fg outline-none focus:border-accent/40 disabled:cursor-not-allowed disabled:opacity-50 ${
+      className={`max-w-full rounded-md border border-line-2 bg-bg text-fg outline-none focus:border-accent focus:ring-1 focus:ring-accent/50 disabled:cursor-not-allowed disabled:opacity-50 ${
         compact ? 'h-[26px] px-1.5 text-[12px]' : 'h-7 px-2 text-[13px]'
       } ${className ?? 'min-w-40'}`}
     >
@@ -311,7 +311,7 @@ export function Stepper({
   }
   const btn = 'grid h-full w-[26px] place-items-center text-muted hover:bg-panel-2 hover:text-fg disabled:opacity-40 disabled:hover:bg-transparent'
   return (
-    <div className={`inline-flex h-7 shrink-0 items-center rounded-md border border-line-2 bg-bg focus-within:border-accent/40 ${disabled ? 'opacity-50' : ''}`}>
+    <div className={`inline-flex h-7 shrink-0 items-center rounded-md border border-line-2 bg-bg focus-within:border-accent ${disabled ? 'opacity-50' : ''}`}>
       <button type="button" className={`${btn} rounded-l-[5px]`} disabled={disabled || value <= min} onClick={() => commit(value - step)} aria-label={t('settings.controls.decreaseLabel', { label })} data-tip={t('settings.controls.decrease')}>
         −
       </button>
@@ -404,7 +404,7 @@ export function SearchBox({
   className?: string
 }): React.JSX.Element {
   return (
-    <div className={`flex h-7 min-w-0 items-center gap-1.5 rounded-md border border-line-2 bg-bg0 px-2 focus-within:border-accent/40 ${className}`}>
+    <div className={`flex h-7 min-w-0 items-center gap-1.5 rounded-md border border-line-2 bg-bg0 px-2 focus-within:border-accent ${className}`}>
       <Icon name="search" size="s" className="text-dim" />
       <input
         aria-label={label ?? placeholder}
@@ -529,9 +529,9 @@ export function Callout({
 }): React.JSX.Element {
   const cls = {
     info: 'border-line-2 bg-panel text-muted',
-    wait: 'border-wait/30 bg-wait/[0.07] text-wait',
-    danger: 'border-danger/40 bg-danger/10 text-danger',
-    ok: 'border-work/40 bg-work/10 text-work'
+    wait: 'border-wait/30 bg-wait/[0.07] text-wait-text',
+    danger: 'border-danger/40 bg-danger/10 text-danger-text',
+    ok: 'border-work/40 bg-work/10 text-work-text'
   }[tone]
   return (
     <div className={`flex gap-2 rounded-md border px-3 py-2 text-[12px] leading-relaxed ${cls} ${className}`}>
@@ -616,5 +616,5 @@ export function useSaveError(): [string, (p: Promise<unknown>) => void] {
 
 export function ErrorBar({ error }: { error: string }): React.JSX.Element | null {
   if (!error) return null
-  return <div className="mb-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-[12px] text-danger">{error}</div>
+  return <div className="mb-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-[12px] text-danger-text">{error}</div>
 }

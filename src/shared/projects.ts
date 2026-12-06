@@ -151,8 +151,8 @@ export function teamPreset(preset: Exclude<TeamPreset, 'copy'>, projectName: str
 export function copyTeam(source: ReadonlyArray<Pick<Agent, 'id' | 'name' | 'role' | 'kind'>>, projectName: string): ProjectTeamMember[] {
   const sfx = projectName.trim() ? ` · ${projectName.trim()}` : ''
   return source
-    .filter((a) => a.kind === 'claude' || a.kind === 'codex' || a.kind === undefined)
-    .map((a) => ({ role: a.role, name: `${a.role || a.name.split(' · ')[0]}${sfx}`, kind: (a.kind ?? 'claude') as 'claude' | 'codex', cloneOf: a.id }))
+    .filter((a) => a.kind === 'claude' || a.kind === 'codex' || a.kind === 'antigravity' || a.kind === undefined)
+    .map((a) => ({ role: a.role, name: `${a.role || a.name.split(' · ')[0]}${sfx}`, kind: (a.kind ?? 'claude') as 'claude' | 'codex' | 'antigravity', cloneOf: a.id }))
 }
 
 /** Tên note của project (`70 Projects/<tên>/<tên>.md` → `<tên>`), dùng làm thẻ `project: [[…]]` trong nhật ký. */

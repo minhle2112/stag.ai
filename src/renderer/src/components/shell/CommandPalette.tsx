@@ -25,6 +25,8 @@ interface Cmd {
   group: Group
   label: string
   hint?: string
+  /** Phím tắt (dạng "Ctrl+Shift+P"), hiện riêng ở bên phải, tách khỏi hint (ngữ cảnh). */
+  shortcut?: string
   icon: IconName
   run: () => void
   /** Chữ thêm để tìm (không dấu). */
@@ -98,10 +100,10 @@ function PaletteBody(): React.JSX.Element {
       fn()
     }
     const cmds: Cmd[] = [
-      { id: 'v-agents', group: 'view', label: t('shell.palette.agents'), hint: 'Ctrl 1', icon: 'grid', run: go(() => setTab('agents')), keywords: 'luoi cell' },
-      { id: 'v-artifacts', group: 'view', label: t('shell.palette.artifacts'), hint: 'Ctrl 2', icon: 'fdiff', run: go(() => setTab('artifacts')), keywords: 'san pham artifacts tep file bao cao gop y' },
-      { id: 'v-vault', group: 'view', label: t('shell.palette.vault'), hint: 'Ctrl 3', icon: 'vault', run: go(() => setTab('vault')), keywords: 'note do thi graph bo nho memory obsidian' },
-      { id: 'v-log', group: 'view', label: t('shell.palette.log'), hint: 'Ctrl 4', icon: 'brain', run: go(() => setTab('log')), keywords: 'log memory' }
+      { id: 'v-agents', group: 'view', label: t('shell.palette.agents'), shortcut: 'Ctrl+1', icon: 'grid', run: go(() => setTab('agents')), keywords: 'luoi cell' },
+      { id: 'v-artifacts', group: 'view', label: t('shell.palette.artifacts'), shortcut: 'Ctrl+2', icon: 'fdiff', run: go(() => setTab('artifacts')), keywords: 'san pham artifacts tep file bao cao gop y' },
+      { id: 'v-vault', group: 'view', label: t('shell.palette.vault'), shortcut: 'Ctrl+3', icon: 'vault', run: go(() => setTab('vault')), keywords: 'note do thi graph bo nho memory obsidian' },
+      { id: 'v-log', group: 'view', label: t('shell.palette.log'), shortcut: 'Ctrl+4', icon: 'brain', run: go(() => setTab('log')), keywords: 'log memory' }
     ]
     for (const { plugin, slot } of slotsOf(pluginItems, settingsValue, 'page', active?.id))
       cmds.push({
@@ -118,6 +120,7 @@ function PaletteBody(): React.JSX.Element {
         group: 'action',
         label: t('shell.palette.newAgent'),
         hint: active?.name,
+        shortcut: 'Ctrl+Shift+N',
         icon: 'plus',
         run: go(() => {
           if (!active) return
@@ -129,7 +132,7 @@ function PaletteBody(): React.JSX.Element {
         id: 'a-newproject',
         group: 'action',
         label: t('shell.palette.newProject'),
-        hint: 'Ctrl Shift P',
+        shortcut: 'Ctrl+Shift+P',
         icon: 'folder',
         keywords: 'project du an doi agent team monorepo',
         run: go(() => active && useUi.getState().setNewProject({ wsId: active.id }))
@@ -159,7 +162,7 @@ function PaletteBody(): React.JSX.Element {
         id: 'a-layout',
         group: 'action',
         label: t('shell.palette.toggleLayout'),
-        hint: 'Ctrl Shift G',
+        shortcut: 'Ctrl+Shift+G',
         icon: 'lgrid',
         keywords: 'kieu xep luoi o chinh chia deu layout grid',
         run: go(() => {
@@ -169,10 +172,10 @@ function PaletteBody(): React.JSX.Element {
         })
       },
       { id: 'a-newws', group: 'action', label: t('shell.palette.newWorkspace'), icon: 'folder', run: go(() => void startNewWorkspace()) },
-      { id: 'a-sidebar', group: 'action', label: t('shell.palette.toggleSidebar'), hint: 'Ctrl B', icon: 'side', run: go(toggleSidebar) },
-      { id: 'a-browser', group: 'action', label: t('shell.palette.toggleBrowser'), hint: 'Ctrl Shift B', icon: 'globe', run: go(toggleBrowser) },
-      { id: 'a-settings', group: 'action', label: t('shell.palette.settings'), hint: 'Ctrl ,', icon: 'gear', run: go(() => openSettings()) },
-      { id: 'a-theme', group: 'action', label: t('shell.palette.toggleTheme'), hint: 'Ctrl Shift L', icon: 'sun', run: go(() => void window.stag.theme.toggle()), keywords: 'giao dien theme mau sang toi light dark' },
+      { id: 'a-sidebar', group: 'action', label: t('shell.palette.toggleSidebar'), shortcut: 'Ctrl+B', icon: 'side', run: go(toggleSidebar) },
+      { id: 'a-browser', group: 'action', label: t('shell.palette.toggleBrowser'), shortcut: 'Ctrl+Shift+B', icon: 'globe', run: go(toggleBrowser) },
+      { id: 'a-settings', group: 'action', label: t('shell.palette.settings'), shortcut: 'Ctrl+,', icon: 'gear', run: go(() => openSettings()) },
+      { id: 'a-theme', group: 'action', label: t('shell.palette.toggleTheme'), shortcut: 'Ctrl+Shift+L', icon: 'sun', run: go(() => void window.stag.theme.toggle()), keywords: 'giao dien theme mau sang toi light dark' },
       ...(['dark', 'light', 'system'] as const).map((pref) => ({
         id: `a-theme-${pref}`,
         group: 'action' as Group,
@@ -283,8 +286,10 @@ function PaletteBody(): React.JSX.Element {
                   className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left ${i === sel ? 'bg-panel-3' : ''}`}
                 >
                   <Icon name={c.icon} className={i === sel ? 'text-accent' : 'text-dim'} />
-                  <span className="min-w-0 flex-1 truncate">{c.label}</span>
-                  {c.hint && <span className="shrink-0 text-[12px] text-dim">{c.hint}</span>}
+                  <span className="min-w-0 truncate">{c.label}</span>
+                  {c.hint && <span className="min-w-0 shrink truncate text-[12px] text-muted">{c.hint}</span>}
+                  <span className="flex-1" />
+                  {c.shortcut && <kbd className="shrink-0 rounded border border-line-2 border-b-2 bg-panel-2 px-1 font-mono text-[11px] text-muted">{c.shortcut}</kbd>}
                 </button>
               </div>
             )

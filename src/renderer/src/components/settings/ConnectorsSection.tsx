@@ -58,7 +58,7 @@ import { fmtDateTime, fmtNumber, fmtTime, t, tx, useT } from '../../i18n'
 
 type View = { type: 'list' } | { type: 'detail'; id: string }
 
-const RUNTIME: Record<CliAdapterId, string> = { claude: 'Claude Code', codex: 'Codex' }
+const RUNTIME: Record<CliAdapterId, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' }
 const SOURCE: Record<InheritedServer['source'], string> = {
   'claude.ai': 'claude.ai',
   plugin: 'plugin',
@@ -1007,7 +1007,7 @@ function AddConnectorDialog({ level, onClose, onCreated }: { level: LevelKey; on
               <p className={hint}>{tx('connectors.add.jsonHint', { mcpServers: <code>mcpServers</code>, servers: <code>servers</code> })}</p>
             </>
           )}
-          {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-[12px] whitespace-pre-wrap text-danger">{error}</div>}
+          {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-[12px] whitespace-pre-wrap text-danger-text">{error}</div>}
         </form>
       )}
     </Modal>

@@ -91,7 +91,7 @@ export function PluginsSection(): React.JSX.Element {
         title={
           <span className="inline-flex items-center gap-2">
             {t('plugins.section.title')}
-            <Badge>Alpha</Badge>
+            <Badge>{t('common.badge.alpha')}</Badge>
           </span>
         }
         desc={t('plugins.section.desc')}
@@ -988,7 +988,7 @@ function InstallPluginDialog({ onClose, onInstalled }: { onClose: () => void; on
         <Callout icon="shield" className="mt-4">
           {t('plugins.install.warning')}
         </Callout>
-        {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-[12px] whitespace-pre-wrap text-danger">{error}</div>}
+        {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-[12px] whitespace-pre-wrap text-danger-text">{error}</div>}
       </form>
     </Modal>
   )

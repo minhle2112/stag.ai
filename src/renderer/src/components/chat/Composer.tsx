@@ -386,7 +386,7 @@ export function Composer({
           </div>
         )}
         {error && (
-          <div className="mb-1.5 flex items-start gap-2 rounded-md border border-danger/40 bg-danger/10 px-2.5 py-1.5 text-[12px] text-danger">
+          <div className="mb-1.5 flex items-start gap-2 rounded-md border border-danger/40 bg-danger/10 px-2.5 py-1.5 text-[12px] text-danger-text">
             <span className="min-w-0 flex-1 break-words">{error}</span>
             <button type="button" onClick={() => useChat.getState().clearError(agentId)} aria-label={t('common.close')} className="shrink-0 text-danger/80 hover:text-danger">
               <Icon name="x" size="s" />

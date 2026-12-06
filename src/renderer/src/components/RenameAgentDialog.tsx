@@ -77,7 +77,7 @@ export function RenameAgentDialog({ wsId, agentId, onClose }: { wsId: string; ag
           })}
         </p>
         {live && <div className="mt-3 rounded-md border border-wait/40 bg-wait/10 px-3 py-2 text-[12px] text-wait">{t('agents.rename.live')}</div>}
-        {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-danger">{error}</div>}
+        {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-danger-text">{error}</div>}
       </form>
     </Modal>
   )

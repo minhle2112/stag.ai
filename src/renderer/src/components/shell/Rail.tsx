@@ -1,6 +1,7 @@
 import { pageTab, slotsOf, usePlugins } from '../../store/plugins'
 import { useSettings } from '../../store/settings'
-import { useUi, type MainTab } from '../../store/ui'
+import { useSidebarOpen, useUi, type MainTab } from '../../store/ui'
+import { WorkspaceSwitcher } from '../WorkspaceSwitcher'
 import { useActiveWorkspace } from '../../store/workspaces'
 import { Icon, type IconName } from '../Icon'
 import { ICONS } from '../icons'
@@ -28,9 +29,17 @@ export function Rail(): React.JSX.Element {
   const settingsValue = useSettings((s) => s.value)
   const pages = slotsOf(pluginItems, settingsValue, 'page', active?.id)
   const current = settingsOpen ? null : tab
+  const sidebarOpen = useSidebarOpen()
 
   return (
     <nav className="flex w-12 shrink-0 flex-col items-center gap-1 border-r border-line bg-bg0 py-2">
+      {/* Thanh bên ẩn: nút chọn workspace dời lên đây để vẫn chuyển workspace được. */}
+      {!sidebarOpen && (
+        <>
+          <WorkspaceSwitcher compact />
+          <div className="my-0.5 h-px w-[18px] bg-line-2" />
+        </>
+      )}
       {VIEWS.map((v) => (
         <RailButton key={v.tab} on={current === v.tab} tip={t(v.tip)} onClick={() => setTab(v.tab)}>
           <Icon name={v.icon} size="l" />

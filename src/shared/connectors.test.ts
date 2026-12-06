@@ -67,8 +67,11 @@ describe('bật / tắt theo cấp', () => {
   it('effectiveConnectors', () => {
     expect(effectiveConnectors(s, 'w').servers.map((c) => c.id)).toEqual([])
     expect(effectiveConnectors(s, 'w', 'g').servers.map((c) => c.id)).toEqual(['a', 'b'])
-    expect(effectiveConnectors(s, 'w', 'g').denied).toEqual({ claude: ['docs'], codex: [] })
-    expect(effectiveConnectors(s).denied).toEqual({ claude: [], codex: [] })
+    expect(effectiveConnectors(s, 'w', 'g').denied).toEqual({ claude: ['docs'], codex: [], antigravity: [] })
+    expect(effectiveConnectors(s).denied).toEqual({ claude: [], codex: [], antigravity: [] })
+    // Máy chủ có sẵn của Antigravity (~/.gemini/config/mcp_config.json): khoá `antigravity:<tên>`.
+    const off = { ...s, app: { ...s.app, connectors: { ...s.app.connectors, inherited: { 'antigravity:github': false } } } }
+    expect(effectiveConnectors(off).denied.antigravity).toEqual(['github'])
   })
 })
 

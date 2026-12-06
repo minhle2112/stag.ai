@@ -29,6 +29,8 @@ const en: EnNamespace<typeof vi> = {
 
   // Status bar
   'status.agentsTip': { one: '{count} agent · {running} running · {waiting} waiting for you', other: '{count} agents · {running} running · {waiting} waiting for you' },
+  'status.running': '{count} running',
+  'status.stopped': '{count} stopped',
   'status.waiting': '· {count} waiting for you',
   'status.locksTip': { one: '{count} scope lock held', other: '{count} scope locks held' },
   'status.locksTitle': 'SCOPE LOCKS HELD',
@@ -69,12 +71,16 @@ const en: EnNamespace<typeof vi> = {
 
   // Sidebar
   'side.removeAsk': 'Remove workspace "{name}" from the app?\n\nIts agents will be stopped and removed from the app. No files are deleted on disk (code, vault and agent notes stay as they are).',
-  'side.workspaces': 'WORKSPACES',
+  'side.switchWorkspace': 'Switch workspace · Ctrl+Shift+O',
+  'side.waitingElsewhere': 'An agent is waiting for you in another workspace',
+  'side.findWorkspace': 'Find workspace…',
+  'side.noMatch': 'No match',
+  'side.addProject': 'Project',
+  'side.newAgentHere': 'New agent here',
+  'side.createAgent': 'New agent',
+  'side.splitProjects': 'Split into projects',
   'side.newWorkspace': 'New workspace',
   'side.pickFolder': '+ Pick a project folder to create a workspace',
-  'side.collapseTip': 'Click to collapse',
-  'side.expandTip': 'Click to expand',
-  'side.switchTip': 'Click to switch to this workspace',
   'side.waitingTip': { one: '{count} agent waiting for you', other: '{count} agents waiting for you' },
   'side.actions': 'Actions',
   'side.collapse': 'Collapse',
@@ -83,7 +89,6 @@ const en: EnNamespace<typeof vi> = {
   'side.openFolder': 'Open project folder',
   'side.removeWorkspace': 'Remove workspace from app…',
   'side.noAgents': 'No agents yet',
-  'side.noAgentsHint': 'No agents yet. Click "+ Agent" in the title bar to create one',
   'side.working': 'Working on: {title}',
   'side.lockedScope': 'Locked scope: {scope}',
   'side.noTask': 'No task yet',

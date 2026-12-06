@@ -174,7 +174,7 @@ export function BroadcastDialog(): React.JSX.Element | null {
             <span className="flex-1">{t('agents.broadcast.hint')}</span>
             {tooLong && <span className="text-danger">{t('agents.broadcast.tooLong', { count: MESSAGE_MAX })}</span>}
           </div>
-          {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-danger">{error}</div>}
+          {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-danger-text">{error}</div>}
         </>
       )}
     </Modal>

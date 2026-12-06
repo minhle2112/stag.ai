@@ -3,6 +3,13 @@ import { t } from '@shared/i18n'
 
 /** Mức quyền theo CLI của agent (main đổi sang cờ của từng CLI, xem agents.ts / codex.ts). */
 export function permissionModes(kind: AgentKind): Array<{ id: PermissionMode; label: string; hint: string }> {
+  if (kind === 'antigravity')
+    return [
+      { id: 'default', label: t('agents.perm.antigravity.default'), hint: t('agents.perm.antigravity.defaultHint') },
+      { id: 'acceptEdits', label: t('agents.perm.acceptEdits'), hint: t('agents.perm.antigravity.acceptEditsHint') },
+      { id: 'auto', label: t('agents.perm.auto'), hint: t('agents.perm.antigravity.autoHint') },
+      { id: 'plan', label: t('agents.perm.antigravity.plan'), hint: t('agents.perm.antigravity.planHint') }
+    ]
   if (kind === 'codex')
     return [
       { id: 'default', label: t('agents.perm.codex.default'), hint: t('agents.perm.codex.defaultHint') },

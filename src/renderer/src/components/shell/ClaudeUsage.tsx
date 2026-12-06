@@ -190,7 +190,7 @@ export function ClaudeUsageItem(): React.JSX.Element | null {
             )}
           </>
         ) : (
-          <span className="text-dim">Claude —</span>
+          <span className="text-dim">{state.status === 'signedOut' ? t('usage.item.signIn') : 'Claude —'}</span>
         )}
       </button>
       {open &&

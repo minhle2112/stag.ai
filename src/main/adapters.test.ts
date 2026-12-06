@@ -15,6 +15,11 @@ describe('modelArgs', () => {
     expect(modelArgs('claude', { model: 'opus', effort: 'high' })).toEqual(['--model', 'opus', '--effort', 'high'])
     expect(modelArgs('codex', { model: 'gpt-5.6-terra', effort: 'xhigh' })).toEqual(['-m', 'gpt-5.6-terra', '-c', 'model_reasoning_effort="xhigh"'])
   })
+
+  it('Antigravity: --model / --effort như agy --help', () => {
+    expect(modelArgs('antigravity', { model: '', effort: '' })).toEqual([])
+    expect(modelArgs('antigravity', { model: 'gemini-3-pro', effort: 'max' })).toEqual(['--model', 'gemini-3-pro', '--effort', 'max'])
+  })
 })
 
 describe('codexArgs + tham số người dùng', () => {

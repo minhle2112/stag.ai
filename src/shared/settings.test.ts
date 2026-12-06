@@ -45,6 +45,13 @@ describe('normalizeSettings', () => {
 
   it('file rỗng / hỏng kiểu → mặc định', () => {
     expect(normalizeSettings(undefined)).toEqual(DEFAULT_SETTINGS)
+    // Settings cũ (chưa có Antigravity) → mặc định; giá trị của nó được đọc và lọc như các CLI khác.
+    expect(normalizeSettings({ version: 2, app: { adapters: { claude: {} } } }).app.adapters.antigravity).toEqual(DEFAULT_ADAPTERS.antigravity)
+    expect(normalizeSettings({ version: 2, app: { adapters: { antigravity: { enabled: false, model: 'gemini-3-pro', effort: 'max' } } } }).app.adapters.antigravity).toMatchObject({
+      enabled: false,
+      model: 'gemini-3-pro',
+      effort: 'max'
+    })
     expect(normalizeSettings({ version: 2, app: 'x', workspaces: [1], agents: null })).toEqual(DEFAULT_SETTINGS)
   })
 

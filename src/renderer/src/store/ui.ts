@@ -102,6 +102,9 @@ interface UiState {
   panes: PanePrefs
   /** Bảng lệnh (Ctrl+K). */
   palette: boolean
+  /** Menu chọn workspace (nút ở đầu thanh bên, hoặc ô trên rail khi thanh bên ẩn; Ctrl+Shift+O). */
+  wsMenu: boolean
+  setWsMenu: (open: boolean) => void
   setPalette: (open: boolean) => void
   /** Ô đang phóng to cả vùng lưới, theo workspace (null = không ô nào). */
   maxCell: Record<string, string | null>
@@ -143,6 +146,8 @@ export const useUi = create<UiState>((set, get) => ({
   tab: 'agents',
   panes: readPanes(),
   palette: false,
+  wsMenu: false,
+  setWsMenu: (wsMenu) => set({ wsMenu }),
   setPalette: (palette) => set({ palette }),
   maxCell: {},
   setMaxCell: (wsId, key) => set((s) => ({ maxCell: { ...s.maxCell, [wsId]: key } })),
