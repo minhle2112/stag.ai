@@ -52,7 +52,8 @@ export function codexPermissionArgs(mode: PermissionMode): string[] {
     case 'acceptEdits':
       return ['-s', 'workspace-write', '-a', 'on-request']
     case 'auto':
-      return ['-s', 'workspace-write', '--approve-for-me']
+      // Codex ≥ 0.175 từ chối `-s` đi cùng `--approve-for-me` (cờ này tự dùng sandbox workspace-write).
+      return ['--approve-for-me']
     case 'plan':
       return ['-s', 'read-only', '-a', 'on-request']
     default:

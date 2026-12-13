@@ -71,7 +71,9 @@ describe('codexArgs', () => {
   it('mức quyền', () => {
     expect(codexPermissionArgs('default')).toEqual([])
     expect(codexPermissionArgs('plan')).toEqual(['-s', 'read-only', '-a', 'on-request'])
-    expect(codexArgs({ ...base, permissionMode: 'auto' })).toContain('--approve-for-me')
+    // Codex ≥ 0.175: `-s` không đi cùng `--approve-for-me`.
+    expect(codexPermissionArgs('auto')).toEqual(['--approve-for-me'])
+    expect(codexArgs({ ...base, permissionMode: 'auto' })).not.toContain('-s')
   })
 })
 
