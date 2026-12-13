@@ -7,7 +7,8 @@ import type { ContextSample } from './transcript'
 import { t } from '@shared/i18n'
 
 /**
- * Agent chạy Codex CLI (OpenAI, đã kiểm với 0.162.0). Khác Claude Code:
+ * Agent chạy Codex CLI (OpenAI, đã kiểm với 0.162.0 và 0.177.4; từ 0.175 `-c` bị ghi là deprecated nhưng mọi khoá
+ * app dùng vẫn chạy, ở cả ô CLI lẫn app-server). Khác Claude Code:
  * - Không đặt trước được id phiên: id (thread id) đến qua hook SessionStart, dùng cho `codex resume <id>`.
  * - Luật phiên qua `-c developer_instructions=…` (thêm một tin developer, không thay system prompt).
  * - Hook chỉ có kiểu lệnh (không có http), kế thừa môi trường của phiên → curl.exe gửi stdin về StatusHub
