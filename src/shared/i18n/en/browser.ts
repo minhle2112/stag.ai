@@ -4,13 +4,11 @@ import type vi from '../vi/browser'
 const en: EnNamespace<typeof vi> = {
   // BrowserPane: tab bar
   'tab.new': 'New tab',
-  'tab.newTip': 'New tab · Ctrl+T',
   'tab.close': 'Close tab',
   'tab.drivenBy': '{name} is in control',
   'pane.more': 'More',
   'pane.collapse': 'Shrink pane',
   'pane.expand': 'Expand pane',
-  'pane.close': 'Close · Ctrl+Shift+B',
   'pane.driving': 'is controlling this tab',
   'pane.releaseToKeep': 'Release to keep this width',
   'pane.resizeTip': 'Drag to resize · double-click to reset',
@@ -28,8 +26,6 @@ const en: EnNamespace<typeof vi> = {
   'nav.forward': 'Forward',
   'nav.reload': 'Reload',
   'nav.urlPlaceholder': 'Enter URL',
-  'devtools.closeTip': 'Close DevTools for this tab',
-  'devtools.openTip': 'Tab DevTools · F12',
   'devtools.close': 'Close DevTools',
   'devtools.open': 'Open DevTools',
   'key.count': {

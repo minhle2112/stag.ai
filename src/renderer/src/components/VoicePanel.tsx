@@ -3,7 +3,7 @@ import { isHotkeyDown, isHotkeyUp, VOICE_HOTKEYS } from '@shared/voice'
 import { t as tr, useT } from '../i18n'
 import { useSettings } from '../store/settings'
 import { useUi } from '../store/ui'
-import { beginVoice, cancelVoice, endVoice, insertVoice, undoAiFix, useVoice, useVoiceFor, voiceTargetFor } from '../store/voice'
+import { beginVoice, cancelVoice, endVoice, inDockTerminal, insertVoice, undoAiFix, useVoice, useVoiceFor, voiceTargetFor } from '../store/voice'
 import { useWorkspaces } from '../store/workspaces'
 import { Icon } from './Icon'
 
@@ -35,7 +35,7 @@ export function VoiceHotkeys(): React.JSX.Element | null {
       const ui = useUi.getState()
       // Trang Cài đặt / hộp thoại đang mở: không có ô đích.
       if (ui.settings || ui.modals > 0) return
-      const t = ui.tab === 'agents' ? voiceTargetFor(useWorkspaces.getState().activeId ?? undefined) : null
+      const t = ui.tab === 'agents' || inDockTerminal() ? voiceTargetFor(useWorkspaces.getState().activeId ?? undefined) : null
       if (!t) {
         useVoice.setState({ phase: 'error', target: null, error: tr('voice.run.noTarget'), needsModel: false })
         return

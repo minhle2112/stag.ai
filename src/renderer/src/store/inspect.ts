@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { InspectAction, InspectSnapshot } from '@shared/inspect'
-import { useUi } from './ui'
+import { openPane } from './dock'
 import { useWorkspaces } from './workspaces'
 
 interface InspectStore {
@@ -22,7 +22,7 @@ export const useInspect = create<InspectStore>((set, get) => {
   window.stag.inspect.onChanged((wsId) => void get().load(wsId))
   // Bấm ghim trên trang: mở ngăn, sáng mạch, đánh dấu đã xem.
   window.stag.inspect.onFocus((wsId, _tabId, id) => {
-    if (useWorkspaces.getState().activeId === wsId) useUi.getState().setBrowserOpen(true)
+    if (useWorkspaces.getState().activeId === wsId) openPane(wsId, 'web')
     get().focus(wsId, id)
     void get().act(wsId, { type: 'read', id })
   })

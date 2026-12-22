@@ -9,7 +9,7 @@ Agents are the CLI tools you already have installed and signed in to: Claude Cod
 ## Features
 
 - **Free canvas of cells**
-  - Each agent runs in its own cell: a Claude Code or Codex CLI, a chat-style cell for Claude, or a plain terminal.
+  - Each agent runs in its own cell: a Claude Code or Codex CLI, or a chat-style cell for Claude and Codex.
   - Drag, resize and zoom cells, or maximize one to fill the window.
   - Send one message to several agents at once.
 - **Vault memory per workspace**
@@ -20,9 +20,11 @@ Agents are the CLI tools you already have installed and signed in to: Claude Cod
 - **Scope lock**: before an agent edits files inside another agent's open task, the app asks you.
 - **Context meter and auto-compact**: each session shows how full its context is, and you choose at how many tokens it compacts (per app, workspace or agent).
 - **Agent API**: from chat, an agent can create, message, stop or hand work over to other agents, each step behind a confirm card.
+- **Side panel**
+  - Tabs for changes (git diff), browser, files (search by name or content) and terminals, styled after Claude desktop.
 - **Built-in browser**
-  - A right-hand pane styled after Claude desktop, which agents can drive through `browser_*` tools.
-  - A new tab detects the project's dev server, runs it in a terminal cell and opens the page.
+  - Lives in the side panel; agents can drive it through `browser_*` tools.
+  - A new tab detects the project's dev server, runs it in a terminal tab and opens the page.
   - The choice is saved to `.stag/launch.json`.
   - Agents can do the same with `preview_list`, `preview_start`, `preview_logs` and `preview_stop`.
 - **Artifacts tab**: every file the agents created or edited, with in-app previews for PDF, Word, Excel/CSV, PowerPoint, HTML, images, zip and fonts.

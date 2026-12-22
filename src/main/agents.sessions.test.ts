@@ -28,7 +28,10 @@ let root: string
 let ws: Workspace
 let skills: SkillLibrary
 /** pty giả: `fail` = spawn ném lỗi (CLI không chạy được); onExit của lần spawn gần nhất. */
-let pty: { fail: boolean; onExit: (() => void) | null }
+/** Adapter ngoài giả (kind 'external'). */
+let external: Record<string, unknown> | undefined
+let openTask: unknown
+let pty: { fail: boolean; onExit: (() => void) | null; args: string[] }
 
 const agentsFile = (): string => join(paths.userData, 'agents.json')
 const readStore = async (): Promise<{ agents: Agent[]; firstTasks?: Record<string, unknown>; openSessions?: unknown[] }> =>
@@ -38,20 +41,21 @@ const sessionFiles = async (): Promise<string[]> => (await fs.readdir(join(ws.pa
 function service(): AgentService {
   const svc = new AgentService(
     stub({
-      spawn: (_owner: unknown, _spec: unknown, o: { onExit: () => void }) => {
+      spawn: (_owner: unknown, spec: { args: string[] }, o: { onExit: () => void }) => {
+        pty.args = spec.args
         if (pty.fail) throw new Error('spawn lỗi')
         pty.onExit = o.onExit
         return 'pty-1'
       }
     }),
     stub({ get: (id: string) => (id === ws.id ? ws : undefined), list: () => [ws] }),
-    stub({ openTask: async () => undefined, dropAgentTasks: async () => {} }),
+    stub({ openTask: async () => openTask, dropAgentTasks: async () => {} }),
     stub(),
     stub({ get: () => DEFAULT_SETTINGS }),
     stub(),
     stub(),
     stub({ exe: async () => ({ path: 'cli-exe' }), env: () => ({}), launchArgs: () => [] }),
-    stub(),
+    stub({ get: () => external, exe: async () => 'ext.exe' }),
     stub(),
     stub({ fresh: async () => new Map() }),
     stub(),
@@ -81,7 +85,9 @@ beforeEach(async () => {
   ws = { id: 'w1', name: 'shop', path: join(root, 'shop'), vaultPath: join(root, 'shop', 'mem'), createdAt: '' }
   await fs.mkdir(ws.vaultPath, { recursive: true })
   skills = new SkillLibrary(join(paths.userData, 'skills'), resolve('resources/skill-catalog'), join(paths.userData, 'skill-sessions'))
-  pty = { fail: false, onExit: null }
+  external = undefined
+  openTask = undefined
+  pty = { fail: false, onExit: null, args: [] }
 })
 afterEach(async () => {
   await new Promise((r) => setTimeout(r, 30))
@@ -120,6 +126,91 @@ describe('việc đầu của agent chưa chạy (firstTasks)', () => {
     await fs.writeFile(agentsFile(), JSON.stringify({ agents: [], layouts: {}, firstTasks: { ghost: { from: '', task: 'x', created: true } } }))
     await service().load()
     expect((await readStore()).firstTasks).toEqual({})
+  })
+})
+
+describe('việc người dùng gõ ở ô đang dừng (StartAgentRequest.task)', () => {
+  const open = (svc: AgentService, agentId: string, o: { task?: string; resume?: boolean }) => svc.start(owner, { agentId, resume: false, cols: 80, rows: 24, ...o })
+
+  it('thành tin đầu tiên của phiên mới; bỏ qua khi tiếp tục phiên trước', async () => {
+    const svc = service()
+    await svc.load()
+    for (const kind of ['claude', 'codex'] as const) {
+      const a = await svc.create({ workspaceId: ws.id, kind, name: kind, role: '', permissionMode: 'default' })
+      await open(svc, a.id, { task: '  -- sửa "giỏ hàng"\ndòng 2 ' })
+      expect(pty.args.slice(-2)).toEqual(['--', '-- sửa "giỏ hàng"\ndòng 2'])
+      expect(pty.args.join(' ')).toContain('first message in this session is already their task')
+      pty.onExit?.()
+    }
+    const claude = (await readStore()).agents.find((x) => x.name === 'claude')!
+    await open(svc, claude.id, { task: 'việc khác', resume: true })
+    expect(pty.args.join(' ')).not.toContain('việc khác')
+    pty.onExit?.()
+  })
+
+  it('chỉ có khoảng trắng: phiên mới như thường', async () => {
+    const svc = service()
+    await svc.load()
+    const a = await svc.create({ workspaceId: ws.id, kind: 'claude', name: 'Dev', role: '', permissionMode: 'default' })
+    await open(svc, a.id, { task: ' \n ' })
+    expect(pty.args.at(-1)).toBe('Start a new session.')
+    pty.onExit?.()
+  })
+
+  it('việc quá dài đi qua file cạnh file phiên, phiên đóng thì xoá', async () => {
+    const svc = service()
+    await svc.load()
+    const a = await svc.create({ workspaceId: ws.id, kind: 'claude', name: 'Dev', role: '', permissionMode: 'default' })
+    const long = 'dòng log\n'.repeat(3000).trim()
+    await open(svc, a.id, { task: long })
+    expect(pty.args.at(-1)!.length).toBeLessThan(500)
+    const file = (await sessionFiles()).find((f) => f.endsWith('.task.md'))!
+    expect(pty.args.at(-1)).toContain(file)
+    expect(await fs.readFile(join(ws.path, '.sessions', file), 'utf8')).toBe(long)
+    pty.onExit?.()
+    expect(await sessionFiles()).toEqual([])
+  })
+
+  it('thay việc điền lúc tạo agent (giữ phạm vi); việc agent khác giao thì để dành cho phiên sau', async () => {
+    const svc = service()
+    await svc.load()
+    const a = await svc.create({ workspaceId: ws.id, kind: 'claude', name: 'Dev', role: '', permissionMode: 'default', firstTask: 'Việc cũ', scope: 'src/cart/' })
+    await open(svc, a.id, { task: 'Việc mới' })
+    expect(pty.args.join(' ')).toContain('src/cart/')
+    expect(pty.args.join(' ')).not.toContain('Việc cũ')
+    expect((await readStore()).firstTasks?.[a.id]).toBeUndefined()
+    pty.onExit?.()
+
+    openTask = { title: 'Checkout', scope: 'src/', status: 'open' }
+    const handed = { from: 'Lead', task: 'Bàn giao', created: false, handoff: true }
+    await (svc as unknown as { setFirstTask: (id: string, t: unknown) => Promise<void> }).setFirstTask(a.id, handed)
+    await open(svc, a.id, { task: 'Việc gấp' })
+    expect(pty.args.join(' ')).toContain('agent "Lead" handed it over and it has not been started')
+    expect((await readStore()).firstTasks?.[a.id]).toMatchObject(handed)
+    pty.onExit?.()
+  })
+})
+
+describe('việc gõ sẵn với adapter ngoài', () => {
+  const manifest = { id: 'x', label: 'X', args: [], rules: null, prompt: null }
+  const run = async (m: Record<string, unknown>, task: string) => {
+    external = { manifest: { ...manifest, ...m }, dir: root, env: '', extraArgs: '' }
+    const svc = service()
+    await svc.load()
+    const a = await svc.create({ workspaceId: ws.id, kind: 'external', adapterId: 'x', name: `Ext${Math.random()}`.replace(".", ""), role: '', permissionMode: 'default' })
+    await svc.start(owner, { agentId: a.id, resume: false, cols: 80, rows: 24, task })
+  }
+  it('có luật: việc nằm trong file luật', async () => {
+    await run({ rules: { flag: '--rules' }, prompt: { positional: true } }, 'Sửa\nlỗi')
+    expect(await fs.readFile(join(ws.path, '.sessions', (await sessionFiles()).find((f) => f.endsWith('.rules.md'))!), 'utf8')).toContain('Sửa\nlỗi')
+    expect(pty.args.at(-1)).toBe('Start a new session.')
+    pty.onExit?.()
+  })
+  it('chỉ có lời mở: việc đi thẳng, bỏ xuống dòng; không có cả hai: báo lỗi', async () => {
+    await run({ prompt: { positional: true } }, 'Sửa\n  lỗi')
+    expect(pty.args.at(-1)).toBe('Sửa lỗi')
+    pty.onExit?.()
+    await expect(run({}, 'Sửa lỗi')).rejects.toThrow(/X/)
   })
 })
 

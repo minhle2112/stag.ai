@@ -7,6 +7,7 @@ import { useBoard } from '../store/board'
 import { runSlot, slotsOf, usePlugins } from '../store/plugins'
 import { useSettings } from '../store/settings'
 import { useUi } from '../store/ui'
+import { focusTerminal } from '../terminals'
 import { ProjectMark } from './projects/ProjectMark'
 import { useT } from '../i18n'
 
@@ -75,7 +76,13 @@ export function AgentMenuPanel({
   /** Mở ô rồi mới mở phiên, để terminal đã có kích thước thật. */
   function openAndStart(resume: boolean): void {
     openAgent(ws.id, agent.id)
-    requestAnimationFrame(() => requestAnimationFrame(() => start(ws.id, agent.id, resume)))
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        void start(ws.id, agent.id, resume)
+        // openAgent đặt con trỏ vào ô giao việc, ô đó mất khi phiên mở (ô chat tự lấy con trỏ).
+        if (agent.cell !== 'chat') focusTerminal(agent.id)
+      })
+    )
   }
 
   async function removeAgent(): Promise<void> {

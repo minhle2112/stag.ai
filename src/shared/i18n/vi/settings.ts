@@ -74,7 +74,7 @@ export default {
     'Terminal sáng thì Claude Code dùng theme light-ansi (ghi vào ~/.claude.json, nên cũng đổi khi chạy ngoài app); tắt thì trả lại theme cũ. Agent đang chạy đổi màu khi mở lại phiên.',
   'appearance.shortcuts': 'Phím tắt',
   'appearance.quickToggle': 'Đổi nhanh sáng / tối',
-  'appearance.quickToggleDesc': 'Cũng có ở nút mặt trời trên thanh tiêu đề và trong Ctrl+K.',
+  'appearance.quickToggleDesc': 'Cũng có trong Ctrl+K.',
 
   // Khung trang Cài đặt
   'page.aria': 'Cài đặt',

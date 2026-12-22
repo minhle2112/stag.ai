@@ -14,12 +14,11 @@ import { InspectPanel, pagePins } from './inspect/InspectPanel'
 import { SourceSetupDialog } from './inspect/SourceSetupDialog'
 import { hostMatches, hostOf } from '@shared/credentials'
 import { useCredentials } from '../store/credentials'
-import { t as tt, tx, useT } from '../i18n'
-import { ComputerPane } from './computer/ComputerPane'
+import { tx, useT } from '../i18n'
 
 /**
  * Pane browser của một workspace. Trang thật là WebContentsView do main vẽ đè lên vùng `viewport`;
- * pane chỉ báo vị trí vùng đó và vẽ thanh tab / địa chỉ.
+ * pane chỉ báo vị trí vùng đó và vẽ thanh địa chỉ (tab của trang nằm ở dải tab chung, xem dock/Dock.tsx).
  */
 export function BrowserPane({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const t = useT()
@@ -95,9 +94,6 @@ export function BrowserPane({ workspace }: { workspace: Workspace }): React.JSX.
   }, [wsId, modals, resizing, blank, covered, b])
 
   const driver = active?.owner.kind === 'agent' ? active.owner.agentName : null
-  const toggleBrowser = useUi((s) => s.toggleBrowser)
-  const expanded = useBrowser((s) => s.expanded)
-  const setExpanded = useBrowser((s) => s.setExpanded)
   const [menu, setMenu] = useState(false)
   const [sourceDialog, setSourceDialog] = useState(false)
   const menuBtn = useRef<HTMLSpanElement>(null)
@@ -120,19 +116,6 @@ export function BrowserPane({ workspace }: { workspace: Workspace }): React.JSX.
 
   return (
     <div ref={pane} className="flex h-full flex-col">
-      <div className="flex h-10 shrink-0 items-center gap-1 pr-2 pl-2">
-        <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
-          {state?.tabs.map((t) => (
-            <TabButton key={t.id} tab={t} active={t.id === state.activeTabId} onSelect={() => b.activate(wsId, t.id)} onClose={() => b.closeTab(wsId, t.id)} />
-          ))}
-          <IconButton icon="plus" tip={t('browser.tab.newTip')} onClick={() => b.newTab(wsId)} />
-        </div>
-        <span ref={menuBtn} className="inline-flex">
-          <IconButton icon="more" tip={t('browser.pane.more')} on={menu} onClick={() => setMenu((m) => !m)} />
-        </span>
-        <IconButton icon={expanded ? 'unfocus' : 'focus'} tip={expanded ? t('browser.pane.collapse') : t('browser.pane.expand')} onClick={() => setExpanded(!expanded)} />
-        <IconButton icon="x" tip={t('browser.pane.close')} onClick={toggleBrowser} />
-      </div>
       {menu && (
         <Popover anchor={menuBtn.current} onClose={() => setMenu(false)}>
           <BrowserMenu wsId={wsId} tab={active} onClose={() => setMenu(false)} onSource={() => setSourceDialog(true)} />
@@ -142,6 +125,9 @@ export function BrowserPane({ workspace }: { workspace: Workspace }): React.JSX.
       {sourceDialog && <SourceSetupDialog wsId={wsId} onClose={() => setSourceDialog(false)} />}
       <AddressBar wsId={wsId} tab={active}>
         {web && active && <InspectTools tab={active} pins={onPage} side={side} onSoi={toggleSoi} onSide={() => setSide(wsId, !side)} />}
+        <span ref={menuBtn} className="ml-0.5 inline-flex">
+          <IconButton icon="more" tip={t('browser.pane.more')} on={menu} onClick={() => setMenu((m) => !m)} className="h-7 w-7" />
+        </span>
       </AddressBar>
 
       {driver && (
@@ -217,175 +203,6 @@ function InspectTools({ tab, pins, side, onSoi, onSide }: { tab: BrowserTab; pin
   )
 }
 
-/** Độ rộng tối thiểu (px) của pane browser và của phần agent/kanban bên trái. */
-const PANE_MIN = 320
-const MAIN_MIN = 360
-
-/** Tỉ lệ độ rộng pane khi mép trái của nó ở `x`, đã giới hạn theo px. */
-function ratioAt(row: DOMRect, x: number): number {
-  const max = Math.max(PANE_MIN, row.width - MAIN_MIN)
-  const px = Math.min(max, Math.max(PANE_MIN, row.right - x))
-  return px / row.width
-}
-
-/**
- * Cột bên phải chứa pane browser, kéo mép trái để đổi độ rộng (nhấp đúp = về mặc định).
- * Độ rộng lưu dạng tỉ lệ; CSS `clamp` giữ cả hai bên không nhỏ hơn mức tối thiểu khi cửa sổ co lại.
- * Lúc kéo: ẩn view trang (nó nuốt sự kiện chuột) và phủ một lớp trong suốt toàn cửa sổ.
- * Terminal bên trái tự fit lại nhờ ResizeObserver của từng ô.
- */
-export function BrowserDock({ workspace }: { workspace: Workspace }): React.JSX.Element {
-  const t = useT()
-  const width = useBrowser((s) => s.width)
-  const setWidth = useBrowser((s) => s.setWidth)
-  const resetWidth = useBrowser((s) => s.resetWidth)
-  const setResizing = useBrowser((s) => s.setResizing)
-  const expanded = useBrowser((s) => s.expanded)
-  const setExpanded = useBrowser((s) => s.setExpanded)
-  const dock = useUi((s) => s.dock)
-  const [dragging, setDragging] = useState(false)
-  const aside = useRef<HTMLElement>(null)
-  const normalWidth = `clamp(${PANE_MIN}px, ${(width * 100).toFixed(3)}%, calc(100% - ${MAIN_MIN}px))`
-  /** Phóng to: mép trái của pane = mép trái vùng nội dung (`main`, ngay sau thanh bên). */
-  const [coverLeft, setCoverLeft] = useState(0)
-
-  useLayoutEffect(() => {
-    const main = aside.current?.parentElement?.querySelector<HTMLElement>(':scope > main')
-    if (!expanded || !main) return
-    const measure = (): void => setCoverLeft(main.offsetLeft)
-    measure()
-    // Ẩn / hiện thanh bên làm `main` đổi chỗ.
-    const ro = new ResizeObserver(measure)
-    ro.observe(main)
-    return () => ro.disconnect()
-  }, [expanded])
-
-  // Đổi view (tab chính, Cài đặt) hoặc workspace: thu nhỏ lại, không che trang vừa mở.
-  const view = useUi((s) => `${s.tab}:${s.settings !== null}`)
-  useEffect(() => setExpanded(false), [view, workspace.id, setExpanded])
-
-  // Esc thu nhỏ lại (trừ khi đang gõ trong ô nhập).
-  useEffect(() => {
-    if (!expanded) return
-    const onKey = (e: KeyboardEvent): void => {
-      const typing = e.target instanceof Element && !!e.target.closest('input, textarea, [contenteditable="true"], .xterm')
-      if (e.key === 'Escape' && !typing) setExpanded(false)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [expanded, setExpanded])
-
-  function startDrag(e: React.PointerEvent<HTMLDivElement>): void {
-    const row = aside.current?.parentElement
-    if (e.button !== 0 || !row) return
-    e.preventDefault()
-    e.currentTarget.setPointerCapture(e.pointerId)
-    const rect = row.getBoundingClientRect()
-    let x = e.clientX
-    let moved = false
-    let frame = 0
-    const apply = (): void => {
-      frame = 0
-      setWidth(ratioAt(rect, x))
-    }
-    const move = (ev: PointerEvent): void => {
-      if (ev.clientX === x) return
-      x = ev.clientX
-      moved = true
-      if (!frame) frame = requestAnimationFrame(apply)
-    }
-    const end = (): void => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', end)
-      window.removeEventListener('pointercancel', end)
-      window.removeEventListener('blur', end)
-      cancelAnimationFrame(frame)
-      // Chỉ lưu khi thật sự kéo: nhấp đúp (hai lần nhấn không di chuột) không được làm lệch độ rộng.
-      if (moved) setWidth(ratioAt(rect, x), true)
-      setDragging(false)
-      setResizing(false)
-    }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', end)
-    window.addEventListener('pointercancel', end)
-    window.addEventListener('blur', end)
-    setDragging(true)
-    setResizing(true)
-  }
-
-  return (
-    <>
-    {/* Phóng to: pane phủ cả vùng nội dung (như Claude desktop); ô giữ chỗ giữ nguyên độ rộng cũ để canvas / terminal
-        bên dưới không đổi cỡ. */}
-    {expanded && <div className="shrink-0" style={{ width: normalWidth }} />}
-    <aside
-      ref={aside}
-      className={`shrink-0 bg-bg py-2 pr-2 pl-1.5 ${expanded ? 'absolute inset-y-0 right-0 z-30' : 'relative'}`}
-      style={expanded ? { left: coverLeft } : { width: normalWidth }}
-    >
-      {/* Phần lớn thanh kéo nằm bên trái mép pane: phần nằm trên vùng trang sẽ bị view che. */}
-      {!expanded && (
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          title={t('browser.pane.resizeTip')}
-          onPointerDown={startDrag}
-          onDoubleClick={resetWidth}
-          className="group absolute inset-y-0 -left-[5px] z-20 w-[8px] cursor-col-resize"
-        >
-          <div className={`mx-auto h-full w-[2px] transition-colors ${dragging ? 'bg-accent' : 'bg-transparent group-hover:bg-accent/60'}`} />
-        </div>
-      )}
-      {/* Khung nổi bo góc như pane browser của Claude desktop; view trang được bo góc dưới ở main. */}
-      <div className="h-full overflow-hidden rounded-xl border border-line-2 bg-panel shadow-card">
-        {dock === 'computer' ? <ComputerPane workspace={workspace} /> : <BrowserPane key={workspace.id} workspace={workspace} />}
-      </div>
-      {dragging && <div className="fixed inset-0 z-[60] cursor-col-resize" />}
-    </aside>
-    </>
-  )
-}
-
-function tabLabel(t: BrowserTab): string {
-  if (t.title) return t.title
-  try {
-    const u = new URL(t.url)
-    return u.protocol === 'about:' ? tt('browser.tab.new') : u.host
-  } catch {
-    return tt('browser.tab.new')
-  }
-}
-
-function TabButton({ tab, active, onSelect, onClose }: { tab: BrowserTab; active: boolean; onSelect: () => void; onClose: () => void }): React.JSX.Element {
-  const t = useT()
-  const agent = tab.owner.kind === 'agent' ? tab.owner.agentName : null
-  return (
-    <div
-      onClick={onSelect}
-      onAuxClick={(e) => e.button === 1 && onClose()}
-      data-tip={`${tab.title || tabLabel(tab)}\n${tab.url}${agent ? `\n${t('browser.tab.drivenBy', { name: agent })}` : ''}`}
-      className={`group flex h-7 max-w-[180px] min-w-[72px] shrink-0 cursor-pointer items-center gap-1.5 rounded-md pr-1 pl-2 text-[13px] whitespace-nowrap ${
-        active ? 'bg-panel-3 text-fg' : 'text-muted hover:bg-panel-2 hover:text-fg'
-      }`}
-    >
-      {(tab.loading || tab.dev) && !tab.dev?.error && <span className="h-3 w-3 shrink-0 animate-spin rounded-full border-[1.5px] border-line-2 border-t-accent" />}
-      {agent && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-work" />}
-      <span className="min-w-0 flex-1 truncate">{tabLabel(tab)}</span>
-      <button
-        onClick={(e) => {
-          e.stopPropagation()
-          onClose()
-        }}
-        className={`grid h-5 w-5 shrink-0 place-items-center rounded text-dim hover:bg-line hover:text-fg ${active ? 'opacity-60 group-hover:opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
-        aria-label={t('browser.tab.close')}
-        data-tip={t('browser.tab.close')}
-      >
-        <Icon name="x" size="s" />
-      </button>
-    </div>
-  )
-}
-
 function AddressBar({ wsId, tab, children }: { wsId: string; tab: BrowserTab | undefined; children?: React.ReactNode }): React.JSX.Element {
   const t = useT()
   const [text, setText] = useState('')
@@ -444,17 +261,6 @@ function AddressBar({ wsId, tab, children }: { wsId: string; tab: BrowserTab | u
       />
       {tab && <KeyButton tab={tab} />}
       {children}
-      <button
-        type="button"
-        disabled={!tab || isBlankTab(tab)}
-        onClick={() => tab && b.toggleDevTools(wsId, tab.id)}
-        aria-pressed={!!tab?.devtools}
-        aria-label={tab?.devtools ? t('browser.devtools.closeTip') : t('browser.devtools.openTip')}
-        data-tip={tab?.devtools ? t('browser.devtools.closeTip') : t('browser.devtools.openTip')}
-        className={`grid h-7 w-7 shrink-0 place-items-center rounded-md hover:bg-panel-3 hover:text-fg disabled:opacity-30 ${tab?.devtools ? 'bg-panel-3 text-accent' : 'text-muted'}`}
-      >
-        <Icon name="code" />
-      </button>
     </div>
   )
 }

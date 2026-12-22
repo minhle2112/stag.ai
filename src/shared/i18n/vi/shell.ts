@@ -2,20 +2,10 @@
 export default {
   // Thanh tiêu đề
   'title.search': 'Tìm hoặc chạy lệnh…',
-  'title.waiting': '{count} agent đang chờ bạn',
-  'title.noneWaiting': 'Không có agent nào chờ bạn',
-  'title.toLight': 'Chuyển sang sáng · Ctrl+Shift+L',
-  'title.toDark': 'Chuyển sang tối · Ctrl+Shift+L',
-  'title.sidebar': 'Thanh bên · Ctrl+B',
-  'title.hideBrowser': 'Ẩn trình duyệt · Ctrl+Shift+B',
-  'title.browser': 'Trình duyệt · Ctrl+Shift+B',
-  'title.agentUsing': ' · agent đang dùng',
-  'title.inspectReplies': '{count} trả lời mới trong Soi',
   'title.minimize': 'Thu nhỏ',
   'title.restore': 'Thu về',
   'title.maximize': 'Phóng to',
   'title.close': 'Đóng',
-  'title.noneWaitingMenu': 'Không có agent nào đang chờ bạn.',
 
   // Rail
   'rail.agents': 'Agent · Ctrl+1',
@@ -45,6 +35,7 @@ export default {
   'palette.groupAction': 'Hành động',
   'palette.groupSettings': 'Cài đặt',
   'palette.groupAgent': 'Agent',
+  'palette.groupFile': 'Files',
   'palette.agents': 'Agent',
   'palette.artifacts': 'Sản phẩm',
   'palette.vault': 'Vault (bộ nhớ)',
@@ -56,7 +47,6 @@ export default {
   'palette.toggleLayout': 'Đổi kiểu xếp ô (ô chính ở trên / chia đều)',
   'palette.newWorkspace': 'Workspace mới…',
   'palette.toggleSidebar': 'Bật / tắt thanh bên',
-  'palette.toggleBrowser': 'Bật / tắt trình duyệt',
   'palette.settings': 'Cài đặt',
   'palette.toggleTheme': 'Đổi sáng / tối',
   'palette.theme': 'Giao diện: {mode}',

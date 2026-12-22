@@ -97,10 +97,7 @@ const en: EnNamespace<typeof vi> = {
   'pane.always': 'always',
   'pane.off': 'Computer use is off. Turn it on in Settings → Computer.',
   'pane.openSettings': 'Open Settings',
-  'pane.close': 'Close the Computer pane',
 
-  'title.tip': 'Computer (computer use)',
-  'title.hide': 'Hide the Computer pane',
   'title.driving': '{name} is controlling the computer',
 
   'picker.title': 'Open windows',

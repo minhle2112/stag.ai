@@ -445,9 +445,6 @@ export function TerminalDetail(): React.JSX.Element {
     <>
       <ErrorBar error={error} />
       <Group title={t('adapters.term.title')}>
-        <Row label={t('adapters.detail.showInAdd')} desc={t('adapters.term.showInAddDesc')}>
-          <Switch label={t('adapters.detail.showLabel', { name: 'Terminal' })} checked={term.enabled} onChange={(enabled) => run(save({ adapters: { terminal: { enabled } } }))} />
-        </Row>
         <Row
           label="Shell"
           desc={t('adapters.term.shellDesc')}

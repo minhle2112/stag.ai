@@ -17,6 +17,7 @@ import { ChatCell } from './chat/ChatCell'
 import { Button } from './Modal'
 import { PluginFrame } from './PluginFrame'
 import { RenameAgentDialog } from './RenameAgentDialog'
+import { StoppedPanel, type StartSession } from './StoppedPanel'
 import { SkillAvatar } from './settings/SkillsSection'
 import { AdapterTile } from './ui/AdapterTile'
 import { GridBoard } from './canvas/GridBoard'
@@ -60,7 +61,7 @@ export function AgentGrid({ workspace }: { workspace: Workspace }): React.JSX.El
   // Workspace có project: mỗi tab (Chung / project) một lưới riêng, chỉ ô của agent thuộc tab đó.
   const projects = workspace.projects ?? []
   const project = state ? projects.find((p) => p.id === state.place) : undefined
-  const here = state ? state.agents.filter((a) => placeOf(workspace, a) === state.place).length : 0
+  const here = state ? state.agents.filter((a) => agentKind(a) !== 'terminal' && placeOf(workspace, a) === state.place).length : 0
 
   return (
     <div className="flex h-full flex-col">
@@ -237,6 +238,12 @@ const AgentCell = memo(function AgentCell({ ws, agent }: { ws: Workspace; agent:
   // Ô chat (Claude Code stream-json / Codex app-server, xem shared/chat.ts): hội thoại thay cho terminal.
   const chat = (kind === 'claude' || kind === 'codex') && agent.cell === 'chat'
 
+  const onStart: StartSession = (resume, task) => {
+    void start(ws.id, agent.id, resume, task)
+    // Phiên lên là gõ tiếp được ngay (ô chat tự lấy con trỏ).
+    if (!chat) focusTerminal(agent.id)
+  }
+
   useEffect(() => {
     if (chat) return
     const host = hostRef.current!
@@ -289,7 +296,7 @@ const AgentCell = memo(function AgentCell({ ws, agent }: { ws: Workspace; agent:
 
       {chat ? (
         <div className="relative min-h-0 flex-1 bg-panel" data-cell-body>
-          <ChatCell ws={ws} agent={agent} running={running} starting={starting || pendingAuto} error={error} onStart={(resume) => start(ws.id, agent.id, resume)} />
+          <ChatCell ws={ws} agent={agent} running={running} starting={starting || pendingAuto} error={error} onStart={onStart} />
           <VoicePanel agentId={agent.id} />
         </div>
       ) : (
@@ -297,19 +304,7 @@ const AgentCell = memo(function AgentCell({ ws, agent }: { ws: Workspace; agent:
           <div ref={hostRef} className="h-full w-full overflow-hidden" />
           <VoicePanel agentId={agent.id} />
           {!running && !starting && !pendingAuto && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-panel/95">
-              {error ? (
-                <div className="max-w-md rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-center text-danger-text">{error}</div>
-              ) : (
-                <div className="text-dim">{terminal ? t('agents.grid.terminalClosed') : t('agents.grid.sessionStopped')}</div>
-              )}
-              <div className="flex gap-2">
-                <Button primary onClick={() => start(ws.id, agent.id, false)}>
-                  {terminal ? t('agents.menu.openTerminal') : t('agents.menu.newSession')}
-                </Button>
-                {agent.lastSessionId && <Button onClick={() => start(ws.id, agent.id, true)}>{t('agents.menu.resume')}</Button>}
-              </div>
-            </div>
+            <StoppedPanel ws={ws} agent={agent} error={error} onStart={onStart} />
           )}
         </div>
       )}

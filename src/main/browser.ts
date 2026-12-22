@@ -132,6 +132,8 @@ export class BrowserService {
   private theme: ThemeState | null = null
   /** Ctrl+Shift+L khi trang đang giữ bàn phím: đổi nhanh sáng / tối như ở trang app. */
   themeToggle: (() => void) | null = null
+  /** Phím tắt khung bên bấm trong trang ('d' | 'b' | 'f' | '`') → cửa sổ app. */
+  shortcut: ((key: string) => void) | null = null
 
   /** `pagePreload` = script chế độ Soi chạy trong thế giới cô lập của mỗi trang (trang không đọc được nó). */
   constructor(
@@ -213,7 +215,8 @@ export class BrowserService {
   private async pinScheme(tab: Tab): Promise<void> {
     const s = this.theme
     const wc = tab.view.webContents
-    if (!s || wc.isDestroyed()) return
+    // View đã huỷ thì `webContents` là undefined dù kiểu nói luôn có (hẹn giờ chạy sau khi tab đóng).
+    if (!s || !wc || wc.isDestroyed()) return
     const page = s.windowsDark ? 'dark' : 'light'
     const pin = s.theme !== page
     // Không cần ghim mà debugger chưa gắn: không gắn chỉ để gỡ ghim.
@@ -338,7 +341,14 @@ export class BrowserService {
     // Ctrl+Shift+C khi trang đang giữ bàn phím (ô Browser đang chọn): bật / tắt Soi. Ô khác (terminal) không nhận
     // phím này nên không đụng tới phím chép của terminal.
     wc.on('before-input-event', (e, input) => {
-      if (input.type !== 'keyDown' || !input.control || !input.shift || input.alt || input.meta) return
+      if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return
+      // Phím tắt của khung bên: trang đang giữ con trỏ nên cửa sổ app không nhận được phím.
+      const pane = input.code === 'Backquote' && !input.shift ? '`' : input.shift && /^[dbf]$/i.test(input.key) ? input.key.toLowerCase() : null
+      if (pane && this.shortcut) {
+        e.preventDefault()
+        return this.shortcut(pane)
+      }
+      if (!input.shift) return
       if (input.key.toLowerCase() === 'l' && this.themeToggle) {
         e.preventDefault()
         return this.themeToggle()

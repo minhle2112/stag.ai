@@ -90,6 +90,7 @@ const en: EnNamespace<typeof vi> = {
   'agent.notFound': 'The agent does not exist',
   'agent.workspaceGone': "The agent's workspace is no longer in the app",
   'agent.hubNotReady': "The app's status server is not ready yet",
+  'agent.noTaskInput': 'Adapter {name} cannot take a typed task. Leave the box empty, start a new session and type the task in the terminal.',
   'agent.noProjectDir': 'Project folder {path} not found. Create the folder again, or delete this project.',
   'agent.adapterRemoved': 'Adapter "{id}" of this agent was removed. Reinstall it in Settings → Adapters.',
   'agent.unsupported': 'This agent type is not supported yet',
@@ -110,6 +111,10 @@ const en: EnNamespace<typeof vi> = {
   'agent.cloneTerminal': 'Terminal cells cannot be duplicated',
   'agent.noteExists': 'The vault already has a note {note}. Rename that note first, or choose another name. Nothing was changed.',
   'agent.renameFailed': 'Could not rename note {note}: {message}. Nothing was changed.',
+  // Export conversation
+  'export.you': 'You',
+  'export.empty': 'No conversation to export yet',
+
   'memory.skipOff': 'turned off in this workspace',
   'memory.skipNoIndex': 'the vault has no _INDEX.md',
   'memory.skipError': 'error: {message}'

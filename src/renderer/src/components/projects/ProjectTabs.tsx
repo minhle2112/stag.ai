@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { CHUNG, joinRoot, placeOf, projectNameProblem } from '@shared/projects'
-import type { Project, Workspace } from '@shared/types'
+import { agentKind, type Project, type Workspace } from '@shared/types'
 import { useAgents } from '../../store/agents'
 import { useBoard } from '../../store/board'
 import { useUi } from '../../store/ui'
@@ -24,7 +24,7 @@ export function ProjectTabs({ ws }: { ws: Workspace }): React.JSX.Element | null
   if (!projects.length || !state) return null
   const place = state.place
   const tabs: Array<{ id: string; project: Project | null }> = [{ id: CHUNG, project: null }, ...projects.map((p) => ({ id: p.id, project: p }))]
-  const agentsAt = (id: string) => state.agents.filter((a) => placeOf(ws, a) === id)
+  const agentsAt = (id: string) => state.agents.filter((a) => agentKind(a) !== 'terminal' && placeOf(ws, a) === id)
   const waitingAt = (id: string): number =>
     agentsAt(id).filter((a) => state.running[a.id] && statuses?.some((st) => st.agentId === a.id && st.activity === 'waiting')).length
   const current = projects.find((p) => p.id === place) ?? null
@@ -122,14 +122,14 @@ function ProjectBar({ ws, project: p }: { ws: Workspace; project: Project }): Re
 
   return (
     <div className="relative flex h-8 shrink-0 items-center gap-2.5 border-b border-line bg-bg pr-2 pl-3 text-[12px] whitespace-nowrap text-muted">
-      <button type="button" className="flex shrink-0 items-center gap-1.5 hover:text-fg" data-tip={t('projects.bar.openFolder', { path: dir })} onClick={() => void window.stag.openFolder(dir)}>
+      <button type="button" className="flex min-w-0 items-center gap-1.5 hover:text-fg" data-tip={t('projects.bar.openFolder', { path: dir })} onClick={() => void window.stag.openFolder(dir)}>
         <Icon name="folder" size="s" />
-        <span className="font-mono text-[11.5px] text-fg">{p.folder}</span>
+        <span className="truncate font-mono text-[11.5px] text-fg">{p.folder}</span>
       </button>
       {SEP}
-      <button type="button" className="flex shrink-0 items-center gap-1.5 text-accent-text hover:underline" data-tip={t('projects.bar.openNote')} onClick={() => openInVault(ws.id, p.note)}>
+      <button type="button" className="flex min-w-0 items-center gap-1.5 text-accent-text hover:underline" data-tip={t('projects.bar.openNote')} onClick={() => openInVault(ws.id, p.note)}>
         <Icon name="file" size="s" />
-        <span>{p.note.replace(/\/[^/]*$/, '')}</span>
+        <span className="truncate">{p.note.replace(/\/[^/]*$/, '')}</span>
       </button>
       {SEP}
       <button type="button" className="min-w-0 flex-1 truncate text-left text-dim hover:text-fg" data-tip={t('projects.bar.editGoal')} onClick={() => setEdit('goal')}>

@@ -1,4 +1,5 @@
-import { promises as fs } from 'node:fs'
+import { createReadStream, promises as fs } from 'node:fs'
+import { createInterface } from 'node:readline'
 
 /**
  * Đọc phiên của agent khác cho tool agent_log (Agent API): transcript JSONL của Claude Code hoặc rollout của Codex,
@@ -15,6 +16,8 @@ export interface LogEntry {
 export interface LogOptions {
   /** Có lấy dòng gọi tool (tên tool + file / lệnh) không. Lỗi tool luôn lấy. */
   tools: boolean
+  /** Giữ nguyên cả lượt dài (xuất hội thoại); mặc định cắt cho gọn. */
+  full?: boolean
 }
 
 /** Mỗi lượt cắt tới chừng này ký tự. */
@@ -25,6 +28,8 @@ const clip = (s: string, max: number): string => {
   const t = s.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t
 }
+
+const whole = (s: string): string => s.replace(/\r\n/g, '\n').trim()
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 
@@ -55,6 +60,7 @@ interface ClaudeLine {
   isCompactSummary?: unknown
   timestamp?: unknown
   message?: { role?: unknown; content?: unknown }
+  attachment?: { type?: unknown; commandMode?: unknown; isMeta?: unknown; prompt?: unknown }
 }
 
 /** Một dòng transcript Claude Code → các lượt (phiên chính; bỏ subagent, tóm tắt compact, dòng meta). */
@@ -66,17 +72,21 @@ export function parseClaudeLog(line: string, o: LogOptions): LogEntry[] {
     return []
   }
   if (!e || typeof e !== 'object' || e.isSidechain === true || e.isMeta === true || e.isCompactSummary === true) return []
-  if (e.type !== 'user' && e.type !== 'assistant') return []
+  // Tin người dùng gửi lúc agent đang làm: Claude Code ghi thành attachment, không có dòng 'user' nào.
+  const a = e.type === 'attachment' ? e.attachment : undefined
+  const queued = a?.type === 'queued_command' && a.commandMode === 'prompt' && a.isMeta !== true
+  if (e.type !== 'user' && e.type !== 'assistant' && !queued) return []
+  const fromUser = e.type !== 'assistant'
   const at = str(e.timestamp)
-  const content = e.message?.content
+  const content = queued ? a.prompt : e.message?.content
   const blocks: Array<Record<string, unknown>> =
     typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? (content as Array<Record<string, unknown>>) : []
   const out: LogEntry[] = []
   for (const b of blocks) {
     if (!b || typeof b !== 'object') continue
     if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
-      if (e.type === 'user' && SYNTHETIC_USER.test(b.text)) continue
-      out.push({ at, who: e.type === 'user' ? 'user' : 'agent', text: clip(b.text, ENTRY_MAX) })
+      if (fromUser && SYNTHETIC_USER.test(b.text)) continue
+      out.push({ at, who: fromUser ? 'user' : 'agent', text: o.full ? whole(b.text) : clip(b.text, ENTRY_MAX) })
     } else if (b.type === 'tool_use' && o.tools) {
       out.push({ at, who: 'tool', text: toolSummary(str(b.name), b.input) })
     } else if (b.type === 'tool_result' && b.is_error === true) {
@@ -112,7 +122,7 @@ export function parseCodexLog(line: string, o: LogOptions): LogEntry[] {
     const texts = (Array.isArray(p.content) ? p.content : [])
       .map((c) => str((c as { text?: unknown })?.text))
       .filter((t) => t.trim() && !(p.role === 'user' && CODEX_INJECTED.test(t)))
-    return texts.map((t) => ({ at, who: p.role === 'user' ? 'user' : 'agent', text: clip(t, ENTRY_MAX) }))
+    return texts.map((t) => ({ at, who: p.role === 'user' ? 'user' : 'agent', text: o.full ? whole(t) : clip(t, ENTRY_MAX) }))
   }
   if ((p.type === 'function_call' || p.type === 'custom_tool_call' || p.type === 'local_shell_call') && o.tools) {
     let input: unknown = p.input ?? p.action
@@ -142,6 +152,37 @@ export async function readTailLines(file: string, maxBytes = 8 * 1024 * 1024): P
   } finally {
     await handle.close()
   }
+}
+
+/** Không phải lời người dùng: lời mở app gõ thay (xem agents.ts), dòng Claude Code ghi khi bị ngắt. */
+const NOT_SPOKEN = /^(Start a new session\.$|\[Request interrupted by user)/
+const FROM_AGENT = /^\[stag\.ai\] (?:Message|Handoff) from agent "([^"]+)"[^\n]*:\n\n([\s\S]*)$/
+
+/**
+ * Cả hội thoại của một phiên thành Markdown (chỉ lời nói, bỏ tool): mỗi người nói một đề mục. null = chưa có lời nào.
+ * `original`: lời thật của người dùng khi app đã gõ thay bằng câu khác (việc dài đi qua file); null = giữ nguyên.
+ */
+export async function conversationMarkdown(
+  file: string,
+  parse: typeof parseClaudeLog,
+  names: { agent: string; user: string },
+  original?: (text: string) => Promise<string | null>
+): Promise<string | null> {
+  const out: string[] = []
+  let speaker = ''
+  // Đọc từng dòng: transcript có thể rất lớn (ảnh, đầu ra tool), chỉ giữ lại phần chữ.
+  for await (const line of createInterface({ input: createReadStream(file, 'utf8'), crlfDelay: Infinity })) {
+    for (const e of parse(line, { tools: false, full: true })) {
+      if ((e.who !== 'user' && e.who !== 'agent') || (e.who === 'user' && NOT_SPOKEN.test(e.text))) continue
+      const other = e.who === 'user' ? FROM_AGENT.exec(e.text) : null
+      const who = e.who === 'agent' ? names.agent : (other?.[1] ?? names.user)
+      if (who !== speaker) out.push(`## ${who}`)
+      speaker = who
+      const real = e.who === 'user' && !other ? await original?.(e.text) : null
+      out.push(other ? other[2].trim() : real ? whole(real) : e.text)
+    }
+  }
+  return out.length ? `# ${names.agent}\n\n${out.join('\n\n')}\n` : null
 }
 
 /** Chuỗi bí mật thường gặp: cả chuỗi khớp bị thay. */
@@ -180,12 +221,20 @@ export function secretParts(values: string[]): string[] {
   return [...out]
 }
 
-/** Che bí mật: giá trị thật trong kho bí mật của app (`known`) + mẫu thường gặp. */
-export function redact(text: string, known: string[] = []): string {
+/** Giá trị trông như mật khẩu / khoá, không phải số, tên biến hay lời gọi hàm. Dấu chấm cuối là của câu văn. */
+const looksSecret = (v: string): boolean => v.length >= 8 && /[a-z]/i.test(v) && /\d/.test(v) && !/[(.$]/.test(v.replace(/\.+$/, ''))
+
+/**
+ * Che bí mật: giá trị thật trong kho bí mật của app (`known`) + mẫu thường gặp. `keepCode` (bản xuất cho người dùng):
+ * mẫu `key=value` chỉ che giá trị trông như bí mật, để `maxTokens: 128000` hay `password: string` trong mã không bị hỏng.
+ */
+export function redact(text: string, known: string[] = [], o: { keepCode?: boolean } = {}): string {
   let t = text
   for (const v of known) if (v && v.length >= 6) t = t.split(v).join('[redacted]')
   for (const re of SECRET_TOKENS) t = t.replace(re, '[redacted]')
-  for (const re of SECRET_VALUES) t = t.replace(re, (_m, prefix: string) => `${prefix}[redacted]`)
+  const [bearer, keyValue] = SECRET_VALUES
+  t = t.replace(bearer, (_m, prefix: string) => `${prefix}[redacted]`)
+  t = t.replace(keyValue, (m, prefix: string) => (o.keepCode && !looksSecret(m.slice(prefix.length)) ? m : `${prefix}[redacted]`))
   return t
 }
 

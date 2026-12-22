@@ -4,7 +4,7 @@ import type { InstalledPlugin, PluginSlot } from '@shared/plugins'
 import { pluginOn } from '@shared/settings'
 import type { Settings } from '@shared/types'
 import { fetchThenListen } from './sync'
-import { useUi } from './ui'
+import { openPane } from './dock'
 
 /** Plugin đã cài + trạng thái worker (main báo lại mỗi khi đổi). */
 export const usePlugins = create<{ items: InstalledPlugin[]; loaded: boolean; set: (l: InstalledPlugin[]) => void }>((set) => {
@@ -47,7 +47,7 @@ export async function openPluginUrl(url: string, target: 'browser' | 'external' 
   if (!/^https?:\/\/\S+$/i.test(url)) throw new Error(t('plugins.err.badUrlShort', { url }))
   if (target !== 'external' && workspaceId) {
     await window.stag.browser.newTab(workspaceId, url)
-    useUi.getState().setBrowserOpen(true)
+    openPane(workspaceId, 'web')
   } else window.open(url)
 }
 

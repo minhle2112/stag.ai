@@ -26,6 +26,9 @@ import workspace from './workspace'
 import app from './app'
 import usage from './usage'
 import computer from './computer'
+import dock from './dock'
+import files from './files'
+import panel from './panel'
 
 export const en = {
   common,
@@ -55,5 +58,8 @@ export const en = {
   workspace,
   app,
   usage,
-  computer
+  computer,
+  dock,
+  files,
+  panel
 }

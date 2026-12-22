@@ -18,6 +18,7 @@ import { useAgents } from '../../store/agents'
 import { useUi } from '../../store/ui'
 import { t, tx, useT } from '../../i18n'
 import { CodeView } from './CodeView'
+import { openPane } from '../../store/dock'
 import { anchorMode, DocView, renderBlock, type DocMark, type RenderedBlock } from './DocView'
 import { cleanError, DocxView, FontView, HtmlView, Note, OtherView, PdfView, PptxView, SheetView, ZipView, type PinMark } from './previewers'
 import type { TaskEntry } from './products'
@@ -329,7 +330,7 @@ export function ArtifactDetail({
   const runInBrowser = (): void => {
     const abs = `${ws.path.replace(/\\/g, '/').replace(/\/+$/, '')}/${gone ? rel : a.rel}`
     const url = `file:///${abs.split('/').map((seg, i) => (i === 0 && /^[A-Za-z]:$/.test(seg) ? seg : encodeURIComponent(seg))).join('/')}`
-    void act(() => window.stag.browser.newTab(ws.id, url).then(() => useUi.getState().setBrowserOpen(true)))
+    void act(() => window.stag.browser.newTab(ws.id, url).then(() => openPane(ws.id, 'web')))
   }
 
   let view: React.ReactNode

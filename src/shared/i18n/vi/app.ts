@@ -96,6 +96,7 @@ export default {
   'agent.notFound': 'Agent không tồn tại',
   'agent.workspaceGone': 'Workspace của agent không còn trong app',
   'agent.hubNotReady': 'Máy chủ trạng thái của app chưa sẵn sàng',
+  'agent.noTaskInput': 'Adapter {name} không nhận được việc gõ sẵn. Để trống ô rồi mở phiên mới, gõ việc trong terminal.',
   'agent.noProjectDir': 'Không thấy thư mục project {path}. Tạo lại thư mục, hoặc xoá project này.',
   'agent.adapterRemoved': 'Adapter "{id}" của agent này đã bị gỡ. Cài lại ở Cài đặt → Adapter.',
   'agent.unsupported': 'Loại agent này chưa được hỗ trợ',
@@ -116,6 +117,10 @@ export default {
   'agent.cloneTerminal': 'Ô terminal không nhân bản được',
   'agent.noteExists': 'Trong vault đã có note {note}. Đổi tên note đó trước, hoặc chọn tên khác. Chưa đổi gì cả.',
   'agent.renameFailed': 'Không đổi tên được note {note}: {message}. Chưa đổi gì cả.',
+  // Xuất hội thoại
+  'export.you': 'Bạn',
+  'export.empty': 'Chưa có hội thoại nào để xuất',
+
   'memory.skipOff': 'đang tắt ở workspace này',
   'memory.skipNoIndex': 'vault không có _INDEX.md',
   'memory.skipError': 'lỗi: {message}'

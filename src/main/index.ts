@@ -648,6 +648,11 @@ app.whenReady().then(async () => {
   theme.start()
   registerThemeIpc(theme)
   browser.themeToggle = () => void theme.toggle()
+  browser.shortcut = (key) => {
+    // Trả con trỏ về cửa sổ app: khung sắp đổi sang tab khác hoặc đóng.
+    mainWindow()?.webContents.focus()
+    send(IPC.browserShortcut, key)
+  }
   await step('app.startup.step.adapters', () => external.load())
   await step('app.startup.step.secrets', () => secrets.load())
   await step('app.startup.step.passwords', () => credentialStore.load())

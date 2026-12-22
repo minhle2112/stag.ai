@@ -1,7 +1,7 @@
 // Chuỗi giao diện tiếng Việt (nguồn), namespace `browserSettings` (Cài đặt → Trình duyệt). Tham số dạng {tên}.
 export default {
   title: 'Trình duyệt',
-  desc: 'Trình duyệt trong app (nút Browser trên thanh trên) và việc agent dùng nó. Thay đổi được lưu ngay. Cấp workspace / agent chỉ đổi việc bật / tắt tool trình duyệt của agent.',
+  desc: 'Trình duyệt trong app (tab Browser ở khung bên phải) và việc agent dùng nó. Thay đổi được lưu ngay. Cấp workspace / agent chỉ đổi việc bật / tắt tool trình duyệt của agent.',
   on: 'bật',
   off: 'tắt',
   remove: 'Bỏ',

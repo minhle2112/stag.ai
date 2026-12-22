@@ -3,7 +3,7 @@ import type vi from '../vi/browserSettings'
 
 const en: EnNamespace<typeof vi> = {
   title: 'Browser',
-  desc: 'The in-app browser (Browser button in the top bar) and how agents use it. Changes are saved right away. At workspace / agent level you can only turn the browser tools on or off for agents.',
+  desc: 'The in-app browser (Browser tab in the right panel) and how agents use it. Changes are saved right away. At workspace / agent level you can only turn the browser tools on or off for agents.',
   on: 'on',
   off: 'off',
   remove: 'Remove',

@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react'
 import { AgentGrid } from './components/AgentGrid'
 import { ArtifactsView } from './components/ArtifactsView'
-import { BrowserAskDialog, BrowserDock } from './components/BrowserPane'
-import { agentKind, type AgentKind } from '@shared/types'
+import { BrowserAskDialog } from './components/BrowserPane'
+import { Dock } from './components/dock/Dock'
+import { useInfoColumn } from './components/dock/dockWidth'
+import { InfoPanel } from './components/dock/InfoPanel'
+import { agentKind } from '@shared/types'
 import { BroadcastDialog } from './components/BroadcastDialog'
 import { CreateAgentDialog } from './components/CreateAgentDialog'
 import { LogView } from './components/LogView'
@@ -32,12 +35,16 @@ import { setTerminalFontSize } from './terminals'
 import { startThemeBus } from './store/theme'
 import { startComputerBus } from './store/computer'
 import { CliWindowPicker } from './components/computer/WindowPicker'
-import { useBrowserOpen, useSidebarOpen, useUi, type MainTab } from './store/ui'
+import { closePane, dockNow, toggleType, type PaneType } from './store/dock'
+import { useDockOpen, useSidebarOpen, useUi, type MainTab } from './store/ui'
 import { useActiveWorkspace, useWorkspaces } from './store/workspaces'
 import { useT } from './i18n'
 
 /** Ctrl+1…4 → màn hình tương ứng ở thanh icon bên trái. */
 const VIEW_KEYS: Record<string, MainTab> = { '1': 'agents', '2': 'artifacts', '3': 'vault', '4': 'log' }
+
+/** Phím tắt của khung bên (kiểu Claude Desktop): bấm lại khi đang xem đúng tab đó thì đóng khung. */
+const PANE_KEYS: Record<string, PaneType> = { d: 'changes', b: 'web', f: 'files' }
 
 export function App(): React.JSX.Element {
   const t = useT()
@@ -48,7 +55,8 @@ export function App(): React.JSX.Element {
   const [visited, setVisited] = useState<string[]>([])
   const settingsOpen = useUi((s) => s.settings !== null)
   const sidebarOpen = useSidebarOpen()
-  const browserOpen = useBrowserOpen()
+  const dockOpen = useDockOpen()
+  const info = useInfoColumn().on
   const terminalFontSize = useSettings((s) => s.value.app.general.terminalFontSize)
   const settingsValue = useSettings((s) => s.value)
   const pluginItems = usePlugins((s) => s.items)
@@ -75,6 +83,16 @@ export function App(): React.JSX.Element {
     []
   )
 
+  // Phím tắt bấm lúc con trỏ ở trong trang của Browser (view riêng, không tới cửa sổ này): main chuyển sang.
+  useEffect(
+    () =>
+      window.stag.browser.onShortcut((key) => {
+        const type = key === '`' ? 'term' : PANE_KEYS[key]
+        if (type) toggleType(type)
+      }),
+    []
+  )
+
   // Phím tắt toàn app. Bắt ở pha capture để terminal đang focus không nuốt mất; Ctrl+K / Ctrl+B là phím của
   // readline (xoá tới cuối dòng / lùi một ký tự) nên khi con trỏ đang ở terminal thì để terminal dùng.
   useEffect(() => {
@@ -84,7 +102,10 @@ export function App(): React.JSX.Element {
       const inTerminal = !!(document.activeElement as HTMLElement | null)?.closest?.('.xterm')
       const key = e.key.toLowerCase()
       let handled = true
-      if (e.shiftKey && key === 'n') {
+      // Theo vị trí phím (cạnh số 1): bàn phím Đức là ^, Mỹ là `.
+      if (e.code === 'Backquote' && !e.shiftKey) toggleType('term')
+      else if (e.shiftKey && PANE_KEYS[key]) toggleType(PANE_KEYS[key])
+      else if (e.shiftKey && key === 'n') {
         // Ctrl+Shift+N: tạo agent mới ở workspace đang xem.
         const wsId = useWorkspaces.getState().activeId
         if (!wsId) handled = false
@@ -104,7 +125,10 @@ export function App(): React.JSX.Element {
         const wsId = useWorkspaces.getState().activeId
         const w = wsId ? useAgents.getState().byWs[wsId] : undefined
         const sel = w?.focused
-        if (wsId && sel && !ui.settings && ui.tab === 'agents' && w.agents.some((a) => a.id === sel)) {
+        // Con trỏ ở khung bên: đóng tab đang xem của khung, không đụng tới lưới.
+        const pane = wsId && document.activeElement?.closest('[data-dock]') ? dockNow(wsId).active : null
+        if (wsId && pane) void closePane(wsId, pane)
+        else if (wsId && sel && !ui.settings && ui.tab === 'agents' && w.agents.some((a) => a.id === sel)) {
           if (ui.maxCell[wsId] === sel) ui.setMaxCell(wsId, null)
           useAgents.getState().hide(wsId, sel)
         }
@@ -112,8 +136,7 @@ export function App(): React.JSX.Element {
         if (ui.settings) ui.closeSettings()
         else ui.openSettings()
       } else if (!e.shiftKey && VIEW_KEYS[e.key]) ui.setTab(VIEW_KEYS[e.key])
-      else if (e.shiftKey && key === 'b') ui.toggleBrowser()
-      else if (e.shiftKey && key === 'f') {
+      else if (e.shiftKey && key === 'm') {
         // Phóng to ô đang chọn của workspace đang xem ra cả vùng lưới (bấm lần nữa để thu lại).
         const wsId = useWorkspaces.getState().activeId
         const sel = wsId ? useAgents.getState().byWs[wsId]?.focused : null
@@ -201,7 +224,8 @@ export function App(): React.JSX.Element {
           {settingsOpen && <SettingsPage />}
         </main>
 
-        {browserOpen && active && <BrowserDock workspace={active} />}
+        {info && active && <InfoPanel ws={active} />}
+        {dockOpen && active && <Dock workspace={active} info={info} />}
       </div>
 
       <StatusBar />
@@ -225,7 +249,7 @@ export function App(): React.JSX.Element {
   )
 }
 
-/** Hộp thoại tạo agent, mở từ nút "+ Agent" trên thanh tiêu đề, Ctrl+K hoặc Ctrl+Shift+N. */
+/** Hộp thoại tạo agent, mở từ dòng "+ Agent" ở thanh bên, Ctrl+K hoặc Ctrl+Shift+N. */
 function NewAgentDialog(): React.JSX.Element | null {
   const target = useUi((s) => s.newAgent)
   const setNewAgent = useUi((s) => s.setNewAgent)
@@ -237,11 +261,10 @@ function NewAgentDialog(): React.JSX.Element | null {
   if (!target) return null
   const project = ws?.projects?.find((p) => p.id === place)
   const taken = new Set((agents ?? []).map((a) => a.name.toLowerCase()))
-  const suggestName = (kind: AgentKind): string => {
-    const base = kind === 'terminal' ? 'Terminal' : 'Agent'
-    let n = (agents ?? []).filter((a) => (agentKind(a) === 'terminal') === (kind === 'terminal')).length + 1
-    while (taken.has(`${base.toLowerCase()} ${n}`)) n++
-    return `${base} ${n}`
+  const suggestName = (): string => {
+    let n = (agents ?? []).filter((a) => agentKind(a) !== 'terminal').length + 1
+    while (taken.has(`agent ${n}`)) n++
+    return `Agent ${n}`
   }
   return (
     <CreateAgentDialog

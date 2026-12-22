@@ -229,7 +229,10 @@ md.renderer.rules.link_open = (tokens, idx, opts, envAny, self) => {
       t.attrSet('data-target', target)
       if (heading) t.attrSet('data-heading', heading)
       t.attrSet('title', rel === null ? tr('vault.ghostTitle') : (rel ?? target))
-    } else t.attrSet('class', 'md-link-other')
+    } else {
+      t.attrSet('class', 'md-link-other')
+      if (target) t.attrSet('data-file', target)
+    }
   } else t.attrSet('class', 'md-link-other')
   return self.renderToken(tokens, idx, opts)
 }

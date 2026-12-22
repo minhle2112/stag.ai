@@ -337,6 +337,10 @@ export interface StartAgentRequest {
   agentId: string
   /** true = tiếp tục phiên trước (lastSessionId), false = phiên mới. */
   resume: boolean
+  /** Phiên mới: việc người dùng gõ ở ô đang dừng, thành tin đầu tiên của phiên (bỏ qua khi resume). */
+  task?: string
+  /** Ảnh đi cùng `task` (chỉ ô chat). */
+  images?: import('./chat').ChatImage[]
   cols: number
   rows: number
 }

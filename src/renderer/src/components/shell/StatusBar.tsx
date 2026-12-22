@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { scopeLocks } from '@shared/scope'
-import { useAgents } from '../../store/agents'
+import { agentKind } from '@shared/types'
+import { openAgent, useAgents } from '../../store/agents'
 import { useBoard } from '../../store/board'
 import { useUi } from '../../store/ui'
 import { useActiveWorkspace } from '../../store/workspaces'
@@ -17,10 +18,12 @@ export function StatusBar(): React.JSX.Element {
   const board = useBoard((s) => (ws ? s.byWs[ws.id] : undefined))
   const agents = useAgents((s) => (ws ? s.byWs[ws.id] : undefined))
   const openSettings = useUi((s) => s.openSettings)
-  const waiting = useWaitingAgents().filter((w) => w.wsId === ws?.id).length
+  const waits = useWaitingAgents().filter((w) => w.wsId === ws?.id)
+  const waiting = waits.length
   const locks = board && ws ? scopeLocks(board.tasks, ws.path).filter((l) => l.entries.length > 0) : []
-  const running = agents ? Object.keys(agents.running).length : 0
-  const total = agents?.agents.length ?? 0
+  const team = (agents?.agents ?? []).filter((a) => agentKind(a) !== 'terminal')
+  const running = team.filter((a) => agents?.running[a.id]).length
+  const total = team.length
   const [lockOpen, setLockOpen] = useState(false)
 
   return (
@@ -30,7 +33,11 @@ export function StatusBar(): React.JSX.Element {
           <span className={`sdot ${waiting ? 'wa' : running ? 'ok' : 'off'}`} />
           {t('shell.status.running', { count: running })}
           {total - running > 0 && ` · ${t('shell.status.stopped', { count: total - running })}`}
-          {waiting > 0 && <span className="text-wait">{t('shell.status.waiting', { count: waiting })}</span>}
+          {waiting > 0 && (
+            <button type="button" onClick={() => openAgent(waits[0].wsId, waits[0].agentId)} className="text-wait hover:underline">
+              {t('shell.status.waiting', { count: waiting })}
+            </button>
+          )}
         </span>
       )}
       <ClaudeUsageItem />

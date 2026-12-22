@@ -3,7 +3,9 @@ import { emptyGrid } from '@shared/grid'
 import { CHUNG, placeOf } from '@shared/projects'
 import { agentKind, type Agent, type AgentCell, type AgentRun, type CreateAgentRequest, type GridLayout, type GridMode } from '@shared/types'
 import { addCell, cells, findCell, leaves, reconcile, removeCell, setMode, swapCells, widgetKey } from '../layout'
-import { bindPty, disposeTerminal, focusTerminal, onAgentExit, startTerminalBus, terminalSize } from '../terminals'
+import { bindPty, disposeTerminal, focusTerminal, onAgentExit, startTerminalBus, terminalSize, terminalText } from '../terminals'
+import { dockNow, openPane, paneType } from './dock'
+import { drafts, draftText, focusStopped, setDraftImages, setDraftText, type Attached } from './drafts'
 import { coalesce } from './sync'
 import { useUi } from './ui'
 import { useWorkspaces } from './workspaces'
@@ -84,9 +86,12 @@ interface AgentsState {
   load: (wsId: string) => Promise<void>
   /** Tạo agent ở chỗ đang xem (hoặc `req.projectId`); ô mới vào cuối lưới. */
   create: (req: CreateAgentRequest) => Promise<Agent>
+  /** Terminal mới ở chỗ đang xem (sống ở khung bên, không có ô trên lưới); trả về id. */
+  createTerminal: (wsId: string) => Promise<string>
   /** Agent mới do main tạo (tạo project, nhân bản): thêm vào danh sách và mở ô ở chỗ của nó; `show` = chuyển sang chỗ đó. */
   adopt: (wsId: string, agents: Agent[], opts?: { open?: boolean; show?: boolean }) => void
-  start: (wsId: string, agentId: string, resume: boolean) => Promise<void>
+  /** `task`: việc người dùng gõ ở ô đang dừng, thành tin đầu tiên của phiên mới. */
+  start: (wsId: string, agentId: string, resume: boolean, task?: string) => Promise<void>
   stop: (agentId: string) => Promise<void>
   remove: (wsId: string, agentId: string) => Promise<void>
   /** Project vừa bị xoá ở main: bỏ agent của nó khỏi danh sách (main đã dừng phiên) và lưới ô của nó. */
@@ -116,6 +121,20 @@ interface AgentsState {
   moveAgent: (wsId: string, agentId: string, index: number) => void
 }
 
+/** Phiên thoát trong chừng này sau khi mở coi như mở không thành: trả lại việc đã gõ, hiện lời CLI in ra. */
+const EARLY_EXIT_MS = 15_000
+
+/** Lần mở phiên gần nhất của agent (việc + ảnh đã gửi); `stopped` = người dùng tự dừng. */
+const launches = new Map<string, { at: number; task?: string; images: Attached[]; stopped?: boolean }>()
+
+/** Trả việc của lần mở vừa hỏng về bản nháp (trừ khi người dùng đã gõ chữ khác). */
+function giveBack(agentId: string): void {
+  const l = launches.get(agentId)
+  if (!l?.task || draftText(agentId)) return
+  setDraftText(agentId, l.task)
+  if (l.images.length) setDraftImages(agentId, l.images)
+}
+
 function errMsg(e: unknown): string {
   return String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 }
@@ -139,11 +158,26 @@ export const useAgents = create<AgentsState>((set, get) => {
   /** Thêm ô agent vào cuối lưới của chỗ nó (không đổi tab). */
   const placeCell = (wsId: string, agent: Agent): void => {
     const w = get().byWs[wsId]
-    if (!w) return
+    if (!w || agentKind(agent) === 'terminal') return
     const place = agentPlace(wsId, agent)
     const cur = layoutAt(w, place)
     if (leaves(cur).includes(agent.id)) return
     putLayout(wsId, place, addCell(cur, { type: 'leaf', agentId: agent.id }))
+  }
+
+  /**
+   * Terminal agent khác vừa tạo / mở (Agent API): chạy shell ngay, không chờ ai nhìn thấy (agent gõ lệnh vào liền sau đó),
+   * và hiện ở khung bên nếu khung đang đóng hoặc đang xem terminal. Đang xem thứ khác (trang web, file) hay đang gõ trong
+   * khung thì chỉ thêm tab. Không bao giờ giành con trỏ.
+   */
+  const openTerminalFor = (wsId: string, agentId: string): void => {
+    void get().start(wsId, agentId, false)
+    if (useWorkspaces.getState().activeId !== wsId) return
+    if (useUi.getState().dockOpen()) {
+      const { active } = dockNow(wsId)
+      if ((active && paneType(active) !== 'term') || document.activeElement?.closest('[data-dock]')) return
+    }
+    openPane(wsId, `term:${agentId}`, true)
   }
 
   startTerminalBus()
@@ -157,6 +191,7 @@ export const useAgents = create<AgentsState>((set, get) => {
     const agents = w.agents.some((a) => a.id === agent.id) ? w.agents : [...w.agents, agent]
     patch(wsId, () => ({ agents }))
     if (!open) return
+    if (agentKind(agent) === 'terminal') return openTerminalFor(wsId, agent.id)
     placeCell(wsId, agent)
     patch(wsId, (cur) => ({ autoStart: { ...cur.autoStart, [agent.id]: true } }))
   })
@@ -174,6 +209,7 @@ export const useAgents = create<AgentsState>((set, get) => {
     if (e.type === 'open') {
       const agent = w.agents.find((a) => a.id === e.agentId)
       if (!agent) return
+      if (agentKind(agent) === 'terminal') return openTerminalFor(e.workspaceId, agent.id)
       const fresh = !w.running[e.agentId] && !w.starting[e.agentId]
       placeCell(e.workspaceId, agent)
       if (fresh) patch(e.workspaceId, (cur) => ({ autoStart: { ...cur.autoStart, [e.agentId]: true } }))
@@ -182,9 +218,30 @@ export const useAgents = create<AgentsState>((set, get) => {
     // removed: như remove() nhưng main đã xoá xong.
     forget(e.workspaceId, [e.agentId])
   })
+  /** Phiên vừa thoát: thoát ngay sau khi mở thì trả lại việc đã gõ. true = tự thoát sớm (không phải người dùng dừng). */
+  const earlyExit = (agentId: string): boolean => {
+    const l = launches.get(agentId)
+    if (!l) return false
+    const early = Date.now() - l.at < EARLY_EXIT_MS
+    if (early) giveBack(agentId)
+    launches.delete(agentId)
+    return early && !l.stopped
+  }
+  /** Màn hình "đang dừng" che terminal: hiện mấy dòng cuối CLI in ra để biết vì sao phiên không lên. */
+  const showExit = (agentId: string): void => {
+    const last = terminalText(agentId, 60)
+      .split('\n')
+      .map((x) => x.trimEnd())
+      .filter((x) => x.trim())
+      .slice(-6)
+      .join('\n')
+    for (const [wsId, w] of Object.entries(get().byWs))
+      if (last && w.agents.some((a) => a.id === agentId) && !w.running[agentId] && !w.starting[agentId]) patch(wsId, (cur) => ({ errors: { ...cur.errors, [agentId]: last } }))
+  }
   // Ô chat không có pty nên không có sự kiện thoát của pty: tiến trình thoát thì main báo phase 'off'.
   window.stag.chat.onEvent((e) => {
     if (e.type !== 'state' || e.state.phase !== 'off') return
+    earlyExit(e.agentId)
     for (const [wsId, w] of Object.entries(get().byWs)) {
       if (w.running[e.agentId]?.mode === 'chat') {
         patch(wsId, (cur) => {
@@ -195,7 +252,10 @@ export const useAgents = create<AgentsState>((set, get) => {
       }
     }
   })
-  onAgentExit((agentId) => {
+  onAgentExit((agentId, _ptyId, code) => {
+    const isTerminal = Object.values(get().byWs).some((w) => w.agents.some((a) => a.id === agentId && agentKind(a) === 'terminal'))
+    // Chờ xterm vẽ xong phần CLI vừa in.
+    if (earlyExit(agentId) && code !== 0 && !isTerminal) setTimeout(() => showExit(agentId), 200)
     for (const [wsId, w] of Object.entries(get().byWs)) {
       if (w.running[agentId]) {
         patch(wsId, (cur) => {
@@ -267,8 +327,8 @@ export const useAgents = create<AgentsState>((set, get) => {
         running[r.agentId] = r
       }
       const ws = wsOf(wsId)
-      const idsAt = (place: string): string[] => snap.agents.filter((a) => placeOf(ws, a) === place).map((a) => a.id)
-      // Lưới từng chỗ chỉ giữ ô của agent thuộc chỗ đó.
+      // Lưới từng chỗ chỉ giữ ô của agent thuộc chỗ đó. Terminal sống ở khung bên: ô terminal của bản cũ được gỡ khỏi lưới.
+      const idsAt = (place: string): string[] => snap.agents.filter((a) => agentKind(a) !== 'terminal' && placeOf(ws, a) === place).map((a) => a.id)
       const all: Record<string, GridLayout> = { [CHUNG]: reconcile(snap.layout, idsAt(CHUNG)) }
       if (all[CHUNG] !== snap.layout) persist(wsId, CHUNG, all[CHUNG])
       for (const p of ws?.projects ?? []) {
@@ -301,6 +361,17 @@ export const useAgents = create<AgentsState>((set, get) => {
       return agent
     },
 
+    async createTerminal(wsId) {
+      const cur = get().byWs[wsId]
+      const taken = new Set((cur?.agents ?? []).map((a) => a.name.toLowerCase()))
+      let n = 1
+      while (taken.has(`terminal ${n}`)) n++
+      const projectId = cur && cur.place !== CHUNG ? cur.place : undefined
+      const agent = await window.stag.agent.create({ workspaceId: wsId, kind: 'terminal', name: `Terminal ${n}`, role: '', permissionMode: 'default', ...(projectId ? { projectId } : {}) })
+      patch(wsId, (c) => ({ agents: c.agents.some((a) => a.id === agent.id) ? c.agents : [...c.agents, agent] }))
+      return agent.id
+    },
+
     adopt(wsId, list, opts = {}) {
       const w = get().byWs[wsId]
       if (!w) return
@@ -316,7 +387,7 @@ export const useAgents = create<AgentsState>((set, get) => {
       }
     },
 
-    async start(wsId, agentId, resume) {
+    async start(wsId, agentId, resume, task) {
       const w = get().byWs[wsId]
       if (!w || w.running[agentId] || w.starting[agentId]) return
       patch(wsId, (cur) => {
@@ -326,8 +397,14 @@ export const useAgents = create<AgentsState>((set, get) => {
         delete errors[agentId]
         return { starting: { ...cur.starting, [agentId]: true }, autoStart, errors }
       })
+      // Việc (và ảnh, ở ô chat) đã gửi đi thì bỏ khỏi bản nháp; phiên không mở được thì trả lại trước khi ô hiện lại.
+      const chat = w.agents.find((a) => a.id === agentId)?.cell === 'chat'
+      const images = task && chat ? (drafts.get(agentId)?.images ?? []) : []
+      launches.set(agentId, { at: Date.now(), task, images })
+      if (task) setDraftText(agentId, '')
+      if (images.length) setDraftImages(agentId, [])
       try {
-        const run = await window.stag.agent.start({ agentId, resume, ...terminalSize(agentId) })
+        const run = await window.stag.agent.start({ agentId, resume, ...(task ? { task } : {}), ...(images.length ? { images: images.map((i) => i.image) } : {}), ...terminalSize(agentId) })
         const agent = get().byWs[wsId]?.agents.find((a) => a.id === agentId)
         // Phiên thoát ngay (adapter sai, CLI lỗi lúc mở) trước khi nhận được kết quả mở: không để ô kẹt "đang chạy".
         const alive = run.mode === 'chat' || bindPty(agentId, run.ptyId, agent ? agentKind(agent) : 'terminal')
@@ -337,6 +414,8 @@ export const useAgents = create<AgentsState>((set, get) => {
           agents: cur.agents.map((a) => (a.id === agentId && run.lastSessionId ? { ...a, lastSessionId: run.lastSessionId } : a))
         }))
       } catch (e) {
+        giveBack(agentId)
+        launches.delete(agentId)
         patch(wsId, (cur) => ({ errors: { ...cur.errors, [agentId]: errMsg(e) } }))
       } finally {
         patch(wsId, (cur) => {
@@ -353,6 +432,8 @@ export const useAgents = create<AgentsState>((set, get) => {
     },
 
     async stop(agentId) {
+      const l = launches.get(agentId)
+      if (l) l.stopped = true
       await window.stag.agent.stop(agentId)
     },
 
@@ -392,6 +473,7 @@ export const useAgents = create<AgentsState>((set, get) => {
       const w0 = get().byWs[wsId]
       const agent = w0?.agents.find((a) => a.id === agentId)
       if (!w0 || !agent) return
+      if (agentKind(agent) === 'terminal') return openPane(wsId, `term:${agentId}`)
       // Agent ở tab khác: chuyển sang tab đó trước.
       const place = agentPlace(wsId, agent)
       if (place !== w0.place) get().setPlace(wsId, place)
@@ -490,10 +572,10 @@ export const useAgents = create<AgentsState>((set, get) => {
   }
 })
 
-/** Mở agent cho người dùng xem: chuyển workspace + tab Agents (+ tab project của agent), hiện ô và đặt con trỏ vào terminal. */
+/** Mở agent cho người dùng xem: chuyển workspace + tab Agents (+ tab project của agent), hiện ô và đặt con trỏ vào terminal (đang dừng: vào ô giao việc). */
 export function openAgent(wsId: string, agentId: string): void {
   useWorkspaces.getState().setActive(wsId)
   useUi.getState().setTab('agents')
   useAgents.getState().show(wsId, agentId)
-  setTimeout(() => focusTerminal(agentId), 0)
+  setTimeout(() => focusStopped(agentId) || focusTerminal(agentId), 0)
 }

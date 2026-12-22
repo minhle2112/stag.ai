@@ -2,23 +2,31 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { agentKind } from '@shared/types'
 import { openAgent, useAgents } from '../../store/agents'
 import { useBoard } from '../../store/board'
-import { pageTab, slotsOf, usePlugins } from '../../store/plugins'
+import { openFile, openType, type PaneType } from '../../store/dock'
+import { pageTab, slotsOf, usePlugins, widgetsOf } from '../../store/plugins'
 import { useSettings } from '../../store/settings'
 import { useUi, type SettingsSection } from '../../store/ui'
 import { startNewWorkspace } from '../../store/workspaceFlow'
 import { useActiveWorkspace, useWorkspaces } from '../../store/workspaces'
 import { statusView } from '../../status'
+import { indexFiles, rankFiles, type IndexedFile } from '../dock/fileSearch'
+import { PANE_TYPES, useKeyLabel } from '../dock/paneTypes'
 import { Icon, type IconName } from '../Icon'
 import { useLocale, useT } from '../../i18n'
+import { computerToolsOn } from '@shared/settings'
 import type { PlainKey } from '@shared/i18n'
 
-type Group = 'view' | 'action' | 'settings' | 'agent'
+type Group = 'view' | 'action' | 'settings' | 'agent' | 'file'
 const GROUP_LABEL: Record<Group, PlainKey> = {
   view: 'shell.palette.groupView',
   action: 'shell.palette.groupAction',
   settings: 'shell.palette.groupSettings',
-  agent: 'shell.palette.groupAgent'
+  agent: 'shell.palette.groupAgent',
+  file: 'shell.palette.groupFile'
 }
+
+/** Số file hiện dưới các lệnh khớp. */
+const MAX_FILES = 8
 
 interface Cmd {
   id: string
@@ -40,6 +48,15 @@ const norm = (s: string): string =>
     .replace(/[̀-ͯ]/g, '')
     .replace(/đ/gi, 'd') // i18n-ignore: bỏ dấu khi tìm
     .toLowerCase()
+
+/** Chữ thêm để tìm các tab của khung bên (không dấu). */
+const PANE_WORDS: Record<PaneType, string> = {
+  changes: 'thay doi changes diff git',
+  web: 'trinh duyet browser web',
+  files: 'file tep thu muc folder explorer',
+  term: 'terminal shell dong lenh',
+  computer: 'may tinh computer'
+}
 
 const SETTINGS: Array<[SettingsSection, PlainKey]> = [
   ['general', 'settings.nav.general'],
@@ -73,7 +90,7 @@ function PaletteBody(): React.JSX.Element {
   const openSettings = useUi((s) => s.openSettings)
   const setNewAgent = useUi((s) => s.setNewAgent)
   const toggleSidebar = useUi((s) => s.toggleSidebar)
-  const toggleBrowser = useUi((s) => s.toggleBrowser)
+  const keyLabel = useKeyLabel()
   const active = useActiveWorkspace()
   const workspaces = useWorkspaces((s) => s.items)
   const setActive = useWorkspaces((s) => s.setActive)
@@ -94,11 +111,35 @@ function PaletteBody(): React.JSX.Element {
 
   const close = (): void => setPalette(false)
 
+  // Danh sách file của workspace: đọc một lần cho mỗi lần mở bảng, khi bắt đầu gõ tên.
+  // null = đang đọc.
+  const [files, setFiles] = useState<IndexedFile[] | null>(null)
+  const asked = useRef<string | null>(null)
+  const alive = useRef(false)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
+  const wsId = active?.id
+  const fileQuery = /^\s*[@>]/.test(q) || q.trim().length < 2 ? '' : q.trim()
+  useEffect(() => {
+    if (!fileQuery || !wsId || asked.current === wsId) return
+    asked.current = wsId
+    setFiles(null)
+    window.stag.files
+      .all(wsId, '')
+      .then((r) => alive.current && asked.current === wsId && setFiles(indexFiles(r.files)))
+      .catch(() => alive.current && asked.current === wsId && setFiles([]))
+  }, [fileQuery, wsId])
+
   const all = useMemo<Cmd[]>(() => {
     const go = (fn: () => void) => (): void => {
       setPalette(false)
       fn()
     }
+    const computer = computerToolsOn(settingsValue, active?.id ?? null, null) || Object.values(settingsValue.agents).some((o) => o.computer?.agentTools)
     const cmds: Cmd[] = [
       { id: 'v-agents', group: 'view', label: t('shell.palette.agents'), shortcut: 'Ctrl+1', icon: 'grid', run: go(() => setTab('agents')), keywords: 'luoi cell' },
       { id: 'v-artifacts', group: 'view', label: t('shell.palette.artifacts'), shortcut: 'Ctrl+2', icon: 'fdiff', run: go(() => setTab('artifacts')), keywords: 'san pham artifacts tep file bao cao gop y' },
@@ -113,6 +154,18 @@ function PaletteBody(): React.JSX.Element {
         hint: 'plugin',
         icon: 'plug',
         run: go(() => setTab(pageTab(plugin.manifest.id, slot.id)))
+      })
+    for (const { id, plugin, slot } of active ? widgetsOf(pluginItems, settingsValue, active.id) : [])
+      cmds.push({
+        id: `wdg-${id}`,
+        group: 'action',
+        label: `${plugin.manifest.displayName} · ${slot.displayName}`,
+        hint: 'widget',
+        icon: 'plug',
+        run: go(() => {
+          setTab('agents')
+          useAgents.getState().openWidget(active!.id, id)
+        })
       })
     cmds.push(
       {
@@ -173,7 +226,15 @@ function PaletteBody(): React.JSX.Element {
       },
       { id: 'a-newws', group: 'action', label: t('shell.palette.newWorkspace'), icon: 'folder', run: go(() => void startNewWorkspace()) },
       { id: 'a-sidebar', group: 'action', label: t('shell.palette.toggleSidebar'), shortcut: 'Ctrl+B', icon: 'side', run: go(toggleSidebar) },
-      { id: 'a-browser', group: 'action', label: t('shell.palette.toggleBrowser'), shortcut: 'Ctrl+Shift+B', icon: 'globe', run: go(toggleBrowser) },
+      ...PANE_TYPES.filter((p) => p.type !== 'computer' || computer).map((p) => ({
+        id: `a-pane-${p.type}`,
+        group: 'action' as Group,
+        label: t(p.label),
+        ...(p.keys ? { shortcut: keyLabel(p.keys) } : {}),
+        icon: p.icon,
+        keywords: PANE_WORDS[p.type],
+        run: go(() => active && void openType(active.id, p.type))
+      })),
       { id: 'a-settings', group: 'action', label: t('shell.palette.settings'), shortcut: 'Ctrl+,', icon: 'gear', run: go(() => openSettings()) },
       { id: 'a-theme', group: 'action', label: t('shell.palette.toggleTheme'), shortcut: 'Ctrl+Shift+L', icon: 'sun', run: go(() => void window.stag.theme.toggle()), keywords: 'giao dien theme mau sang toi light dark' },
       ...(['dark', 'light', 'system'] as const).map((pref) => ({
@@ -200,12 +261,13 @@ function PaletteBody(): React.JSX.Element {
       if (!st) continue
       for (const a of st.agents) {
         const view = statusView(!!st.running[a.id], !!st.starting[a.id], boards[w.id]?.statuses.find((x) => x.agentId === a.id), agentKind(a))
+        const terminal = agentKind(a) === 'terminal'
         cmds.push({
           id: `ag-${a.id}`,
           group: 'agent',
-          label: `@${a.name}`,
+          label: terminal ? a.name : `@${a.name}`,
           hint: `${workspaces.length > 1 ? `${w.name} · ` : ''}${w.projects?.length ? `${w.projects.find((p) => p.id === a.projectId)?.name ?? t('common.name.rootProject')} · ` : ''}${view.label}`,
-          icon: 'bot',
+          icon: terminal ? 'term' : 'bot',
           run: go(() => {
             setActive(w.id)
             openAgent(w.id, a.id)
@@ -216,9 +278,9 @@ function PaletteBody(): React.JSX.Element {
     }
     return cmds
     // eslint-disable-next-line react-hooks/exhaustive-deps -- locale: nhãn đổi theo ngôn ngữ
-  }, [active, workspaces, agentsByWs, boards, pluginItems, settingsValue, setPalette, setTab, setNewAgent, setActive, openSettings, toggleSidebar, toggleBrowser, locale])
+  }, [active, workspaces, agentsByWs, boards, pluginItems, settingsValue, setPalette, setTab, setNewAgent, setActive, openSettings, toggleSidebar, keyLabel('`'), locale])
 
-  const shown = useMemo(() => {
+  const commands = useMemo(() => {
     let text = q.trim()
     let only: Group | null = null
     if (text.startsWith('@')) {
@@ -231,6 +293,25 @@ function PaletteBody(): React.JSX.Element {
     const needle = norm(text.trim())
     return all.filter((c) => (!only || c.group === only) && (!needle || norm(`${c.label} ${c.keywords ?? ''} ${c.hint ?? ''}`).includes(needle)))
   }, [all, q])
+
+  // File luôn đứng sau các lệnh khớp: danh sách file tới trễ thì dòng đang chọn không nhảy.
+  const shown = useMemo<Cmd[]>(() => {
+    if (!fileQuery || !wsId || !files || asked.current !== wsId) return commands
+    return [
+      ...commands,
+      ...rankFiles(files, fileQuery, MAX_FILES).map(({ file }) => ({
+        id: `f-${file.rel}`,
+        group: 'file' as Group,
+        label: file.shown.slice(file.name),
+        hint: file.shown.slice(0, Math.max(0, file.name - 1)),
+        icon: 'file' as IconName,
+        run: () => {
+          setPalette(false)
+          openFile(wsId, file.rel)
+        }
+      }))
+    ]
+  }, [commands, files, fileQuery, wsId, setPalette])
 
   useEffect(() => setSel(0), [q])
   useEffect(() => {
@@ -271,7 +352,7 @@ function PaletteBody(): React.JSX.Element {
           className="w-full border-0 border-b border-line bg-transparent px-3.5 py-3 text-[15px] text-fg outline-none select-text placeholder:text-dim"
         />
         <div ref={listRef} className="max-h-[400px] overflow-y-auto p-1.5">
-          {shown.length === 0 && <div className="px-3 py-6 text-center text-[12px] text-dim">{t('shell.palette.empty')}</div>}
+          {shown.length === 0 && !(fileQuery && wsId && !files) && <div className="px-3 py-6 text-center text-[12px] text-dim">{t('shell.palette.empty')}</div>}
           {shown.map((c, i) => {
             const head = c.group !== lastGroup
             lastGroup = c.group

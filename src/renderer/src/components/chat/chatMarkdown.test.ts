@@ -39,12 +39,35 @@ describe('renderChatMarkdown', () => {
   })
 
   it('link http(s) có data-href, không có href; link khác chỉ là chữ', () => {
-    const html = renderChatMarkdown('[a](https://x.dev/p) [b](src/a.ts) [c](javascript:alert(1))')
+    const html = renderChatMarkdown('[a](https://x.dev/p) [b](khac) [c](javascript:alert(1))')
     expect(html).toContain('data-href="https://x.dev/p"')
     expect(html).not.toMatch(/\shref="/)
     // markdown-it không tạo link cho javascript: — chỉ còn là chữ thường.
     expect(html).not.toContain('data-href="javascript')
     expect(html).toContain('md-link-other')
+  })
+
+  it('code trong dòng trông như đường dẫn thì bấm được', () => {
+    const html = renderChatMarkdown('`src/a/b.ts:12` và `and/or`')
+    expect(html).toContain('data-path="src/a/b.ts:12"><code>src/a/b.ts:12</code></a>')
+    expect(html).toContain('<code>and/or</code>')
+    expect(html.match(/data-path/g)).toHaveLength(1)
+  })
+
+  it('link tới file có data-path (đã giải mã), code bên trong không lồng thêm link', () => {
+    const html = renderChatMarkdown('[`src/a b.ts`](<src/a b.ts#L3>) [x](docs/ghi%20chu.md)')
+    expect(html).toContain('data-path="src/a b.ts#L3"')
+    expect(html).toContain('data-path="docs/ghi chu.md"')
+    expect(html.match(/<a /g)).toHaveLength(2)
+    expect(html).not.toContain('data-href')
+  })
+
+  it('đường dẫn không thoát được khỏi thuộc tính', () => {
+    for (const s of ['`a"onclick="x"/b.ts`', "`a' x='/b.ts`", '`<img src=x>/b.ts`', '[a](a%22%20onclick=%22x/b.ts)', '[a](%3Cimg%3E/b.ts)', '`a&quot;/b.ts`']) {
+      const html = renderChatMarkdown(s)
+      expect(html, s).not.toMatch(/<img|"\s*onclick|<a [^>]*\sx=/)
+    }
+    expect(renderChatMarkdown('`a&b/c.ts`')).toContain('data-path="a&amp;b/c.ts"')
   })
 
   it('link trần được nhận, "index.ts" không bị biến thành link', () => {

@@ -1,4 +1,4 @@
-import { Terminal } from '@xterm/xterm'
+import { Terminal, type ILink } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { composerFor } from './store/chat'
 import { useWindowPicker } from './store/computer'
@@ -6,6 +6,7 @@ import { TERMINAL_PALETTES, type Theme } from '@shared/theme'
 import type { AgentKind } from '@shared/types'
 import { t } from '@shared/i18n'
 import { isSoftNewlineKey, SOFT_NEWLINE, wantsSoftNewline } from './terminalKeys'
+import { existing, findPaths, findUrls, homeOf, joinCells, openPath, openRel, resolvePath, type TermCell } from './pathLinks'
 
 /**
  * Terminal của từng agent sống ngoài React: khi ô gắn lại (đóng / mở ô, đổi workspace), phần tử DOM của terminal
@@ -23,6 +24,8 @@ interface Entry {
   resizeTimer: ReturnType<typeof setTimeout> | null
   /** Ô Claude / Codex: Shift+Enter xuống dòng thay vì gửi tin (xem terminalKeys.ts). */
   softNewline: boolean
+  /** Link trong terminal (đường dẫn file, http): Ctrl+bấm để mở. */
+  links: TerminalLinks
 }
 
 /** Chờ người dùng ngừng kéo (pane browser, khe giữa các ô) rồi mới báo kích thước cho tiến trình. */
@@ -36,7 +39,7 @@ const pending = new Map<string, string[]>()
 const PENDING_MAX = 256_000
 /** Tiến trình đã thoát trước khi kịp gắn với agent (thoát ngay lúc mở): ptyId → mã thoát. */
 const exitedEarly = new Map<string, number>()
-const exitListeners = new Set<(agentId: string, ptyId: string) => void>()
+const exitListeners = new Set<(agentId: string, ptyId: string, code: number) => void>()
 let busStarted = false
 
 /** Màu terminal hiện tại (store/theme.ts đặt): đủ 16 màu ANSI, sáng hoặc tối. */
@@ -78,11 +81,11 @@ export function startTerminalBus(): void {
       e.input = null
       e.term.write(`\r\n\x1b[90m[${t('agents.term.closed', { code: String(exitCode) })}]\x1b[0m\r\n`)
     }
-    exitListeners.forEach((fn) => fn(agentId, ptyId))
+    exitListeners.forEach((fn) => fn(agentId, ptyId, exitCode))
   })
 }
 
-export function onAgentExit(fn: (agentId: string, ptyId: string) => void): () => void {
+export function onAgentExit(fn: (agentId: string, ptyId: string, code: number) => void): () => void {
   exitListeners.add(fn)
   return () => exitListeners.delete(fn)
 }
@@ -123,16 +126,188 @@ function entry(agentId: string): Entry {
       theme: TERMINAL_PALETTES[palette],
       // Chữ mờ của Claude Code là SGR 2 (xterm vẽ bằng màu chữ nhạt đi một nửa) → trên nền trắng chỉ ~3:1. xterm tự đẩy
       // màu chữ lên cho đủ 4.5:1 với nền (cả hai chế độ).
-      minimumContrastRatio: 4.5
+      minimumContrastRatio: 4.5,
+      // Link OSC 8 (chương trình tự gắn): cũng Ctrl+bấm. Mặc định xterm hỏi bằng confirm() rồi mở ở lần bấm thường.
+      // Chữ hiện ra có thể khác địa chỉ thật: rê chuột thì hiện địa chỉ.
+      linkHandler: { allowNonHttpProtocols: true, activate: (ev, uri) => withCtrl(ev) && openUri(agentId, uri), hover: (_ev, uri) => (el.title = uri), leave: () => el.removeAttribute('title') }
     })
     const fit = new FitAddon()
     term.loadAddon(fit)
-    const created: Entry = { term, fit, el, opened: false, ptyId: null, input: null, sent: null, resizeTimer: null, softNewline: false }
+    const created: Entry = { term, fit, el, opened: false, ptyId: null, input: null, sent: null, resizeTimer: null, softNewline: false, links: terminalLinks(term, agentId) }
     term.attachCustomKeyEventHandler((ev) => clipboardKey(term, ev) && newlineKey(created, ev) && windowKey(created, agentId, ev))
     entries.set(agentId, created)
     e = created
   }
   return e
+}
+
+// ---------- link ----------
+
+interface TerminalLinks {
+  /** Gọi một lần sau term.open. */
+  opened: () => void
+  dispose: () => void
+}
+
+/** Một dòng bị bẻ thành nhiều hàng: ghép tối đa chừng này hàng mỗi phía. */
+const WRAP_MAX = 10
+
+const withCtrl = (ev: MouseEvent | KeyboardEvent): boolean => ev.ctrlKey || ev.metaKey
+
+/** Link OSC 8: http(s) mở ở trình duyệt hệ thống, file:// mở ở tab Files; kiểu khác bỏ qua. */
+function openUri(agentId: string, uri: string): void {
+  if (/^https?:\/\//i.test(uri)) {
+    window.open(uri)
+    return
+  }
+  if (!/^file:/i.test(uri)) return
+  // file:///C:/a%20b.ts hoặc file://<tên máy>/C:/a.ts.
+  const path = uri.replace(/^file:\/\/[^/]*\/(?=[a-z]:)/i, '').replace(/^file:\/\//i, '')
+  let text = path
+  try {
+    text = decodeURIComponent(path)
+  } catch {
+    // Giữ nguyên chữ.
+  }
+  void Promise.resolve(homeOf(agentId)).then((home) => home && openPath(home.wsId, agentId, text))
+}
+
+/** Chữ của cả dòng chứa hàng `y` (từ 0), kể cả khi bị bẻ thành nhiều hàng. */
+function wrappedLine(term: Terminal, y: number): { text: string; at: ReturnType<typeof joinCells>['at']; top: number } | null {
+  const buf = term.buffer.active
+  if (!buf.getLine(y)) return null
+  let top = y
+  while (top > 0 && y - top < WRAP_MAX && buf.getLine(top)?.isWrapped) top--
+  let end = y
+  while (end - y < WRAP_MAX && buf.getLine(end + 1)?.isWrapped) end++
+  const rows: TermCell[][] = []
+  const cell = buf.getNullCell()
+  for (let i = top; i <= end; i++) {
+    const line = buf.getLine(i)
+    const row: TermCell[] = []
+    // Hàng của buffer có thể còn dài hơn số cột hiện tại sau khi thu hẹp ô.
+    for (let x = 0; line && x < Math.min(line.length, term.cols); x++) {
+      const c = line.getCell(x, cell)
+      row.push({ chars: c?.getChars() ?? '', width: c?.getWidth() ?? 1 })
+    }
+    rows.push(row)
+  }
+  return { ...joinCells(rows), top }
+}
+
+/**
+ * Rê chuột: gạch chân đường dẫn có thật trong workspace và link http(s); Ctrl+bấm mở. Bấm thường giữ nguyên (chọn chữ,
+ * TUI dùng chuột); con trỏ hình bàn tay chỉ hiện khi giữ Ctrl.
+ */
+function terminalLinks(term: Terminal, agentId: string): TerminalLinks {
+  let seq = 0
+  let hovered: ILink | null = null
+  let screen: HTMLElement | null = null
+
+  const pointer = (on: boolean): void => {
+    if (hovered?.decorations) hovered.decorations.pointerCursor = on
+  }
+  const onKey = (ev: KeyboardEvent): void => pointer(withCtrl(ev))
+  const hover = (link: ILink | null): void => {
+    if (link && !hovered) {
+      window.addEventListener('keydown', onKey, true)
+      window.addEventListener('keyup', onKey, true)
+    } else if (!link && hovered) {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('keyup', onKey, true)
+    }
+    hovered = link
+  }
+  // TUI đang nhận chuột: Ctrl+bấm vào link là của app, không gửi thêm cú bấm vào phiên. xterm nghe chuột cho phiên ở phần
+  // tử ngoài, cho link ở chính phần tử này, nên chặn ở đây vẫn mở được link.
+  const onDown = (ev: MouseEvent): void => {
+    if (!hovered || !withCtrl(ev) || term.modes.mouseTrackingMode === 'none') return
+    ev.preventDefault()
+    ev.stopPropagation()
+  }
+
+  const link = (text: string, range: ILink['range'], open: () => void): ILink => {
+    const l: ILink = {
+      text,
+      range,
+      decorations: { underline: true, pointerCursor: false },
+      activate: (ev) => {
+        if (withCtrl(ev)) open()
+      },
+      hover: (ev) => {
+        hover(l)
+        // xterm gắn `decorations` sống sau khi gọi hover.
+        queueMicrotask(() => hovered === l && pointer(withCtrl(ev)))
+      },
+      leave: () => {
+        if (hovered === l) hover(null)
+      },
+      dispose: () => {
+        if (hovered === l) hover(null)
+      }
+    }
+    return l
+  }
+
+  const provider = term.registerLinkProvider({
+    provideLinks: (bufferLine, callback) => {
+      const n = ++seq
+      const row = wrappedLine(term, bufferLine - 1)
+      if (!row?.text.trim()) return callback(undefined)
+      const { text, at, top } = row
+      const range = (start: number, end: number): ILink['range'] => ({
+        start: { x: at[start].x + 1, y: top + at[start].y + 1 },
+        end: { x: at[end - 1].x + at[end - 1].w, y: top + at[end - 1].y + 1 }
+      })
+      const here = (r: ILink['range']): boolean => r.start.y <= bufferLine && r.end.y >= bufferLine
+      const urls = findUrls(text)
+        .map((u) => link(u.url, range(u.start, u.end), () => void window.open(u.url)))
+        .filter((l) => here(l.range))
+      const done = (paths: ILink[]): void => {
+        // Đã có lần hỏi mới hơn (chuột sang hàng khác, màn hình vẽ lại): trả lời muộn sẽ gắn nhầm hàng.
+        if (n === seq) callback(urls.length || paths.length ? [...urls, ...paths] : undefined)
+      }
+
+      const home = homeOf(agentId)
+      const withHome = (h: Awaited<typeof home>): void => {
+        if (!h) return done([])
+        const hits = findPaths(text, h.root)
+          .filter((p) => here(range(p.start, p.end)))
+          .map((p) => ({ ...p, rels: resolvePath(p.path, h.root, h.folder) }))
+          .filter((p) => p.rels.length)
+        if (!hits.length) return done([])
+        const withFiles = (files: Set<string>): void => {
+          const taken: Array<{ start: number; end: number }> = []
+          const out: ILink[] = []
+          for (const p of hits) {
+            const rel = p.rels.find((x) => files.has(x))
+            if (!rel || taken.some((x) => p.start < x.end && x.start < p.end)) continue
+            taken.push(p)
+            out.push(link(text.slice(p.start, p.end), range(p.start, p.end), () => void openRel(h.wsId, rel, p.line)))
+          }
+          done(out)
+        }
+        const files = existing(h.wsId, [...new Set(hits.flatMap((p) => p.rels))])
+        if (files instanceof Set) withFiles(files)
+        else void files.then(withFiles)
+      }
+      if (home instanceof Promise) void home.then(withHome)
+      else withHome(home)
+    }
+  })
+
+  return {
+    opened: () => {
+      screen = term.element?.querySelector<HTMLElement>('.xterm-screen') ?? null
+      screen?.addEventListener('mousedown', onDown)
+    },
+    dispose: () => {
+      seq++
+      hover(null)
+      screen?.removeEventListener('mousedown', onDown)
+      provider.dispose()
+    }
+  }
 }
 
 /**
@@ -192,6 +367,7 @@ export function attachTerminal(agentId: string, host: HTMLElement): () => void {
   if (!e.opened) {
     e.term.open(e.el)
     e.opened = true
+    e.links.opened()
   }
   fitTerminal(agentId)
   return () => {
@@ -254,7 +430,7 @@ export function bindPty(agentId: string, ptyId: string, kind: AgentKind): boolea
     exitedEarly.delete(ptyId)
     e.ptyId = null
     e.term.write(`\r\n\x1b[90m[${t('agents.term.closed', { code: String(code) })}]\x1b[0m\r\n`)
-    exitListeners.forEach((fn) => fn(agentId, ptyId))
+    exitListeners.forEach((fn) => fn(agentId, ptyId, code))
     return false
   }
   e.ptyId = ptyId
@@ -315,6 +491,7 @@ export function disposeTerminal(agentId: string): void {
   if (!e) return
   if (e.resizeTimer) clearTimeout(e.resizeTimer)
   e.input?.dispose()
+  e.links.dispose()
   if (e.ptyId) agentByPty.delete(e.ptyId)
   e.term.dispose()
   e.el.remove()

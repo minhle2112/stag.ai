@@ -110,6 +110,16 @@ export const IPC = {
   artifactThumb: 'artifact:thumb',
   artifactOpen: 'artifact:open',
   artifactReveal: 'artifact:reveal',
+  /** Khung bên (shared/files.ts): cây file, tìm theo tên / nội dung, thay đổi git. */
+  filesDir: 'files:dir',
+  filesAll: 'files:all',
+  filesSearch: 'files:search',
+  filesChanges: 'files:changes',
+  filesDiff: 'files:diff',
+  /** Hội thoại của phiên gần nhất của agent thành Markdown: chép vào clipboard / lưu file. */
+  agentExport: 'agent:export',
+  /** main → renderer: phím tắt của app bấm lúc con trỏ đang ở trong trang của Browser (Ctrl+Shift+D/B/F, Ctrl+`). */
+  browserShortcut: 'browser:shortcut',
   /** main → renderer: danh sách artifact của một workspace vừa đổi (kèm workspaceId). */
   artifactsChanged: 'artifact:changed',
   /** Tab Sản phẩm: sản phẩm agent nộp (artifact_publish), phiên bản, góp ý. */

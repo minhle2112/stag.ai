@@ -4,20 +4,10 @@ import type vi from '../vi/shell'
 const en: EnNamespace<typeof vi> = {
   // Title bar
   'title.search': 'Search or run a command…',
-  'title.waiting': { one: '{count} agent is waiting for you', other: '{count} agents are waiting for you' },
-  'title.noneWaiting': 'No agent is waiting for you',
-  'title.toLight': 'Switch to light · Ctrl+Shift+L',
-  'title.toDark': 'Switch to dark · Ctrl+Shift+L',
-  'title.sidebar': 'Sidebar · Ctrl+B',
-  'title.hideBrowser': 'Hide browser · Ctrl+Shift+B',
-  'title.browser': 'Browser · Ctrl+Shift+B',
-  'title.agentUsing': ' · an agent is using it',
-  'title.inspectReplies': { one: '{count} new reply in Inspect', other: '{count} new replies in Inspect' },
   'title.minimize': 'Minimize',
   'title.restore': 'Restore',
   'title.maximize': 'Maximize',
   'title.close': 'Close',
-  'title.noneWaitingMenu': 'No agent is waiting for you.',
 
   // Rail
   'rail.agents': 'Agents · Ctrl+1',
@@ -47,6 +37,7 @@ const en: EnNamespace<typeof vi> = {
   'palette.groupAction': 'Actions',
   'palette.groupSettings': 'Settings',
   'palette.groupAgent': 'Agents',
+  'palette.groupFile': 'Files',
   'palette.agents': 'Agents',
   'palette.artifacts': 'Artifacts',
   'palette.vault': 'Vault (memory)',
@@ -58,7 +49,6 @@ const en: EnNamespace<typeof vi> = {
   'palette.toggleLayout': 'Switch cell layout (main on top / even split)',
   'palette.newWorkspace': 'New workspace…',
   'palette.toggleSidebar': 'Toggle sidebar',
-  'palette.toggleBrowser': 'Toggle browser',
   'palette.settings': 'Settings',
   'palette.toggleTheme': 'Toggle light / dark',
   'palette.theme': 'Appearance: {mode}',

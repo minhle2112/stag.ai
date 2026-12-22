@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { promises as fs, rmSync } from 'node:fs'
+import { mkdirSync, promises as fs, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { app, BrowserWindow, shell, type WebContents } from 'electron'
@@ -11,6 +11,9 @@ import {
   agentMessage,
   checkCreateInput,
   firstTaskOpening,
+  TASK_ARG_MAX,
+  taskPrompt,
+  userTaskOpening,
   userFirstTaskOpening,
   handoffBody,
   handoffMessage,
@@ -79,7 +82,7 @@ import type { CredentialService } from './credentials'
 import { createStagMcp, describeAgent, type AdapterInfo, type AgentInfo, type AgentLogInput, type ExtraTool, type ProjectInfo } from './mcp'
 import type { ProjectService } from './projects'
 import { outputSince, terminalInput, terminalTail, TERMINAL_QUIET_MS, TERMINAL_WAIT_DEFAULT, TERMINAL_WAIT_MAX, type TerminalReadInput, type TerminalSendInput } from './terminalApi'
-import { formatEntries, parseClaudeLog, parseCodexLog, readTailLines, redact, secretParts } from './sessionLog'
+import { conversationMarkdown, formatEntries, parseClaudeLog, parseCodexLog, readTailLines, redact, secretParts } from './sessionLog'
 import { archiveName, memoryRules, oneLine, sizeKb, type MemoryKeeper } from './workLog'
 import { browserToolsOn, computerToolsOn } from '@shared/settings'
 import { COMPUTER_SERVER, createComputerMcp } from './computer/mcp'
@@ -590,6 +593,8 @@ export class AgentService {
     // `claude -p` bỏ qua hộp thoại "tin cậy thư mục": ô chat chỉ chạy ở thư mục người dùng đã tin ở ô CLI.
     if (chatMode && kind === 'claude' && !(await isClaudeFolderTrusted(cwd, homedir(), this.claudeEnv())))
       throw new Error(t('app.agent.untrusted'))
+    // CLI ngoài không khai cách nhận luật lẫn lời mở: không có đường đưa việc vào, báo thay vì lặng lẽ bỏ.
+    if (ext && !ext.manifest.rules && !ext.manifest.prompt && !req.resume && req.task?.trim()) throw new Error(t('app.agent.noTaskInput', { name: ext.manifest.label }))
     const exe = ext ? await this.external.exe(ext) : (await this.adapters.exe(kind as CliAdapterId)).path
     // Connector (MCP) bật cho agent này; thiếu bí mật → báo lỗi ngay, trước khi ghi gì.
     const all = effectiveConnectors(this.settings.get(), agent.workspaceId, agent.id)
@@ -603,7 +608,12 @@ export class AgentService {
     // Adapter ngoài không có cách tiếp tục phiên (chưa biết id phiên của CLI đó).
     const resume = req.resume && !!agent.lastSessionId && !ext
     const open = await this.board.openTask(ws, agent.id)
-    const first = resume ? undefined : this.data.firstTasks?.[agent.id]
+    const stored = resume ? undefined : this.data.firstTasks?.[agent.id]
+    // Việc người dùng vừa gõ ở ô đang dừng: đi trước việc đã đặt sẵn. Việc họ điền lúc tạo agent (chưa chạy được) thì được
+    // thay bằng việc này; việc agent khác giao thì giữ lại cho phiên sau.
+    const typed = resume || typeof req.task !== 'string' ? '' : req.task.trim()
+    const first = typed ? undefined : stored
+    const used = stored && (!typed || stored.user) ? stored : undefined
     // Claude Code: id phiên của app = id phiên Claude (đặt trước được). Codex tự sinh thread id (biết qua
     // hook SessionStart, lưu vào lastSessionId để resume), nên phiên của app luôn có id riêng.
     const sessionId = resume && kind === 'claude' ? agent.lastSessionId! : randomUUID()
@@ -649,15 +659,22 @@ export class AgentService {
           : structured
             ? 'call memory_read("_INDEX") (stag tool)'
             : 'find and read the related notes in the vault with memory_search / memory_query',
-      OPENING: first
-        ? first.user
-          ? userFirstTaskOpening(first.task, first.scope)
-          : first.handoff
-            ? handoffOpening(first.from, first.task)
-            : firstTaskOpening(first.from, first.task, first.created)
-        : open
-          ? `You have unfinished work: "${open.title}" (scope: ${open.scope}). Greet briefly, mention it and ask the user whether to continue. If continuing, no need to call task_start again; if not, call task_done with a summary of what was done, then ask what they want help with in this workspace.`
-          : 'Greet briefly and ask the user what they want you to help with in this workspace. Do nothing else until the user answers.',
+      OPENING: typed
+        ? userTaskOpening({
+            inline: ext?.manifest.rules ? typed : undefined,
+            scope: stored?.user ? stored.scope : undefined,
+            open,
+            handedBy: stored?.handoff ? stored.from : undefined
+          })
+        : first
+          ? first.user
+            ? userFirstTaskOpening(first.task, first.scope)
+            : first.handoff
+              ? handoffOpening(first.from, first.task) + (open ? '' : ' If the handoff says its task card is open: that card has been closed since, so call task_start again with the same title and scope.')
+              : firstTaskOpening(first.from, first.task, first.created)
+          : open
+            ? `You have unfinished work: "${open.title}" (scope: ${open.scope}). Greet briefly, mention it and ask the user whether to continue. If continuing, no need to call task_start again; if not, call task_done with a summary of what was done, then ask what they want help with in this workspace.`
+            : 'Greet briefly and ask the user what they want you to help with in this workspace. Do nothing else until the user answers.',
       AGENT_API: agentApiRules(resolveAgentApi(this.settings.get(), ws.id, agent.id)),
       MEMORY_RULES: memoryRules(memCfg, noteSize ?? { kb: 0, archive: archiveName(agent.name) }),
       MEMORY_TOOLS: memoryToolRules(memCfg.agentTools),
@@ -688,7 +705,23 @@ export class AgentService {
 
     const rules = await readTemplate('agent/rules.md', vars)
     const skillText = skillInstructions(sessionSkills.skills)
-    const opening = 'Start a new session.'
+    let opening = 'Start a new session.'
+    // Tên file có id phiên nên không trùng file nào khác (luật quyền đọc bên dưới dựa vào đó).
+    let taskRule: string[] = []
+    let longTask: string | undefined
+    if (typed && !ext?.manifest.rules) {
+      // Ô chat gửi qua stdin nên không giới hạn độ dài; ô CLI đi qua dòng lệnh.
+      const long = !chatMode && typed.length > TASK_ARG_MAX
+      const taskFile = sessionFile.replace(/\.md$/, '.task.md')
+      if (long) {
+        await fs.writeFile(taskFile, typed, 'utf8')
+        longTask = typed
+        // Agent của project chạy trong thư mục con, `.sessions/` nằm ngoài: Claude không phải hỏi quyền đọc đúng file này.
+        taskRule = [`Read(//**/${sessionId}.task.md)`]
+      }
+      // Adapter ngoài có thể chạy qua cmd.exe (.cmd): xuống dòng cắt mất phần sau.
+      opening = chatMode ? typed : taskPrompt(ext && !long ? typed.replace(/\s*\r?\n\s*/g, ' ') : typed, long ? taskFile : undefined)
+    }
     let command = exe
     let args: string[] | string
     let statusEnv: Record<string, string> = {}
@@ -752,7 +785,7 @@ export class AgentService {
       // Không đặt tên `computer-use`: Claude Code giữ tên đó (và workspace, claude-in-chrome…) và bỏ qua máy chủ.
       const cuOn = !!this.computer && computerToolsOn(this.settings.get(), ws.id, agent.id)
       const extra = { ...claudeSettingsExtra(conn), ...claudeSkillSettings(sk) }
-      if (cuOn) extra.allow = [...extra.allow, 'mcp__computer']
+      extra.allow = [...extra.allow, ...(cuOn ? ['mcp__computer'] : []), ...taskRule]
       const own = await this.hub.writeSessionConfigs(
         sessionFile.replace(/\.md$/, ''),
         { ...claudeServers(conn.servers, connCmds), ...(cuOn ? { [COMPUTER_SERVER]: this.hub.computerServer() } : {}) },
@@ -836,7 +869,7 @@ export class AgentService {
         }
         chat.start(history, sessionId, resume)
         // Phiên mới: lời mở đi như lượt đầu tiên (tiếp tục phiên thì agent đứng chờ người dùng gõ).
-        if (!resume) chat.send(opening, { origin: 'app' })
+        if (!resume) chat.send(opening, { origin: typed ? 'user' : 'app', ...(typed && req.images?.length ? { images: req.images } : {}) })
       } else {
         ptyId = this.ptys.spawn(
           owner,
@@ -875,8 +908,9 @@ export class AgentService {
     if (chat) this.chats.set(agent.id, chat)
     this.running.set(agent.id, run)
     this.startingFiles.delete(agent.id)
+    if (!resume) this.keepLongTask(agent.id, sessionId, longTask)
     // Việc đầu đã thành lời mở: dùng một lần (việc khác đặt vào trong lúc đang mở thì giữ cho lần sau).
-    if (first && this.data.firstTasks?.[agent.id] === first) delete this.data.firstTasks[agent.id]
+    if (used && this.data.firstTasks?.[agent.id] === used) delete this.data.firstTasks[agent.id]
     // Phiên mới: chờ hook đầu tiên (lời mở đầu). Tiếp tục phiên: Claude Code đứng chờ người dùng gõ.
     if (resume) this.board.setActivity(agent, 'waiting', { reason: 'turn' })
     else this.board.setActivity(agent, 'starting')
@@ -884,6 +918,27 @@ export class AgentService {
     await this.save()
     this.pluginHooks.onSession?.('agent.session.started', agent)
     return { ...publicRun(run), ...(agent.lastSessionId ? { lastSessionId: agent.lastSessionId } : {}) }
+  }
+
+  /** Bản giữ của việc dài (`userData/tasks/<agent>/<phiên>.md`) cho exportChat: file trong .sessions/ mất khi phiên đóng. */
+  private longTaskDir(agentId: string): string {
+    return join(app.getPath('userData'), 'tasks', agentId)
+  }
+
+  /** Bỏ bản giữ của phiên trước (phiên mới đã mở, hoặc agent bị xoá), rồi ghi bản của phiên này nếu có. */
+  private keepLongTask(agentId: string, sessionId = '', task?: string): void {
+    // Id lạ (sửa tay agents.json) có thể trỏ ra ngoài thư mục tasks: không xoá theo nó.
+    if (!SESSION_ID_RE.test(agentId)) return
+    const dir = this.longTaskDir(agentId)
+    try {
+      rmSync(dir, { recursive: true, force: true })
+      if (!task) return
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, `${sessionId}.md`), task, 'utf8')
+    } catch (e) {
+      // Chỉ ảnh hưởng bản xuất hội thoại: không làm hỏng việc mở phiên / xoá agent.
+      console.error('[agents] long task copy', (e as Error).message)
+    }
   }
 
   /** Agent đã bị xoá khỏi app (sau một await trong lúc mở phiên). */
@@ -2020,6 +2075,25 @@ export class AgentService {
     return `${head}\n---\n${redact(lines.join('\n'), this.secretValues()) || '(no turns)'}\n---`
   }
 
+  /** Hội thoại phiên gần nhất của agent thành Markdown, đã che bí mật (chép / lưu file từ menu của ô). */
+  async exportChat(agentId: string): Promise<{ name: string; text: string }> {
+    const agent = this.data.agents.find((a) => a.id === agentId)
+    if (!agent) throw new Error(t('app.agent.notFound'))
+    const ws = this.workspaces.get(agent.workspaceId)
+    if (!ws) throw new Error(t('app.agent.workspaceGone'))
+    const kind = agentKind(agent)
+    const file = kind === 'claude' || kind === 'codex' ? await this.sessionLogFile(agent, ws) : null
+    const names = { agent: agent.name, user: t('app.export.you') }
+    // Việc dài: transcript chỉ có câu trỏ tới file đã xoá → lấy lại từ bản giữ.
+    const original = async (said: string): Promise<string | null> => {
+      const id = longTaskSession(said)
+      return id && readText(join(this.longTaskDir(agent.id), `${id}.md`))
+    }
+    const text = file && (await conversationMarkdown(file, kind === 'codex' ? parseCodexLog : parseClaudeLog, names, original))
+    if (!text) throw new Error(t('app.export.empty'))
+    return { name: agent.name, text: redact(text, this.secretValues(), { keepCode: true }) }
+  }
+
   /**
    * Việc để gắn sản phẩm agent vừa nộp: việc đang mở của agent; không có thì việc gần nhất của phiên đang chạy (agent
    * nộp ngay sau task_done); không có nữa → null (publish báo agent gọi task_start).
@@ -2212,6 +2286,7 @@ export class AgentService {
     this.mail.forget(agentId)
     if (this.data.firstTasks) delete this.data.firstTasks[agentId]
     this.chats.delete(agentId)
+    this.keepLongTask(agentId)
     this.requests.dropTarget(agentId)
     this.credentials?.forgetAgent(agentId)
     await this.save()
@@ -2225,6 +2300,7 @@ export class AgentService {
       this.mail.forget(a.id)
       if (this.data.firstTasks) delete this.data.firstTasks[a.id]
       this.chats.delete(a.id)
+      this.keepLongTask(a.id)
     }
     this.data.agents = this.data.agents.filter((a) => a.workspaceId !== workspaceId)
     // Lưới ô của Chung (`<ws>`) và của từng project (`<ws>#<project>`).
@@ -2433,9 +2509,18 @@ function layoutKey(workspaceId: string, projectId?: string | null): string {
 /** Id phiên ghi trong agents.json (openSessions): chỉ dọn tên file hợp lệ trong .sessions/, không theo đường dẫn lạ. */
 const SESSION_ID_RE = /^[A-Za-z0-9-]{1,80}$/
 
+const [POINTER_HEAD, POINTER_TAIL] = taskPrompt('', '\0').split('\0')
+
+/** Tin là câu "việc nằm trong file" của app (taskPrompt) → id phiên trong tên file. Đường dẫn trong tin không bao giờ được mở. */
+function longTaskSession(text: string): string | null {
+  if (!text.startsWith(POINTER_HEAD) || !text.endsWith(POINTER_TAIL)) return null
+  const id = /[\\/]\.sessions[\\/]([^\\/\n]+)\.task\.md$/.exec(text.slice(POINTER_HEAD.length, -POINTER_TAIL.length))?.[1]
+  return id && SESSION_ID_RE.test(id) ? id : null
+}
+
 /** File phiên trong .sessions/: file phiên + luật phiên (adapter ngoài) + cấu hình MCP / settings riêng (connector). */
 function removeSessionFiles(sessionFile: string): void {
-  for (const ext of ['.md', '.rules.md', '.mcp.json', '.settings.json']) removeQuietly(sessionFile.replace(/\.md$/, ext))
+  for (const ext of ['.md', '.rules.md', '.task.md', '.mcp.json', '.settings.json']) removeQuietly(sessionFile.replace(/\.md$/, ext))
 }
 
 /**

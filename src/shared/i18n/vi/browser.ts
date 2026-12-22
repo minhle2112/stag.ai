@@ -2,13 +2,11 @@
 export default {
   // BrowserPane: thanh tab
   'tab.new': 'Tab mới',
-  'tab.newTip': 'Tab mới · Ctrl+T',
   'tab.close': 'Đóng tab',
   'tab.drivenBy': '{name} đang điều khiển',
   'pane.more': 'Thêm',
   'pane.collapse': 'Thu nhỏ pane',
   'pane.expand': 'Phóng to pane',
-  'pane.close': 'Đóng · Ctrl+Shift+B',
   'pane.driving': 'đang điều khiển tab này',
   'pane.releaseToKeep': 'Thả chuột để giữ độ rộng này',
   'pane.resizeTip': 'Kéo để đổi độ rộng · nhấp đúp để về mặc định',
@@ -26,8 +24,6 @@ export default {
   'nav.forward': 'Tới',
   'nav.reload': 'Tải lại',
   'nav.urlPlaceholder': 'Nhập URL',
-  'devtools.closeTip': 'Đóng DevTools của tab này',
-  'devtools.openTip': 'DevTools của tab · F12',
   'devtools.close': 'Đóng DevTools',
   'devtools.open': 'Mở DevTools',
   'key.count': '{count} mật khẩu cho {host} trong kho (agent dùng qua credential_fill)',

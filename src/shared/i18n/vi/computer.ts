@@ -99,11 +99,8 @@ export default {
   'pane.always': 'luôn cho',
   'pane.off': 'Computer use đang tắt. Bật trong Cài đặt → Máy tính.',
   'pane.openSettings': 'Mở Cài đặt',
-  'pane.close': 'Đóng ô Máy tính',
 
   // Thanh tiêu đề
-  'title.tip': 'Máy tính (computer use)',
-  'title.hide': 'Ẩn ô Máy tính',
   'title.driving': '{name} đang điều khiển máy',
 
   // Bảng @ cửa sổ

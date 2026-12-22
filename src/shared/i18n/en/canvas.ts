@@ -11,21 +11,7 @@ const en: EnNamespace<typeof vi> = {
   'dropSwap': 'Swap with {name}',
   'maximized': 'Maximized',
   'restore': 'Restore',
-  'restoreTip': 'Esc / Ctrl+Shift+F',
-  // Title bar
-  'layoutMainTip': 'Main cell on top — click for an even split (Ctrl+Shift+G)',
-  'layoutEvenTip': 'Even split — click to put one cell on top (Ctrl+Shift+G)',
-  'addAgent': 'Agent',
-  'addAgentTip': 'New agent (Ctrl+Shift+N)',
-  'addMoreTip': 'New terminal, widgets…',
-  'broadcastTip': 'Broadcast to several agents',
-  'newAgent': 'New agent',
-  'newTerminal': 'New terminal',
-  'widgetOpenTip': 'Already open — click to go to its cell',
-  'widgetPlaceTip': 'Open at the end of the grid',
-  'widgetOpen': 'open',
-  'widgets': 'Widgets',
-  'noWidgets': 'No widgets yet — install plugins in Settings → Plugins.'
+  'restoreTip': 'Esc / Ctrl+Shift+M'
 }
 
 export default en

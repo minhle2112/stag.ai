@@ -1,9 +1,10 @@
-import { memo, useMemo, useState } from 'react'
+import { memo, useContext, useMemo, useState } from 'react'
 import type { ChatBlock } from '@shared/chat'
 import { Icon } from '../Icon'
 import { jsonEqual } from './chatLogic'
 import { Markdown } from './Markdown'
 import { useLocale, useT } from '../../i18n'
+import { openFilePath, PathScope } from '../../pathLinks'
 import { clipLines, describeTool, stepName, stepResult, type AskQuestion, type DiffRow, type TodoItem, type ToolDetail } from './toolSummary'
 
 type ToolBlock = Extract<ChatBlock, { type: 'tool' }>
@@ -12,6 +13,32 @@ const MONO_BOX = 'rounded bg-bg0 px-2 py-1.5 font-mono text-[12px] leading-[1.5]
 const OUTPUT_LINES = 12
 const DIFF_ROWS = 40
 const WRITE_LINES = 15
+
+/** Đường dẫn file bấm được: mở ở tab Files. Ngoài hội thoại (không biết workspace) chỉ là chữ. */
+export function PathLink({ path, line, className = '' }: { path: string; line?: number; className?: string }): React.JSX.Element {
+  const scope = useContext(PathScope)
+  if (!scope || !path) return <span className={`font-mono ${className}`}>{path}</span>
+  return (
+    <button type="button" onClick={() => void openFilePath(scope.wsId, scope.agentId, path, line)} className={`text-left font-mono break-all select-text hover:underline ${className}`}>
+      {path}
+    </button>
+  )
+}
+
+/** Dòng đầu của đoạn đã đọc ("L12–61"). */
+const rangeLine = (range: string): number | undefined => Number(/L(\d+)/.exec(range)?.[1]) || undefined
+
+/** File của tool Read / Edit / Write; null = tool khác, hoặc sửa nhiều file một lúc (Codex). */
+function fileOf(d: ToolDetail): { path: string; line?: number } | null {
+  if (d.kind === 'read') return d.path ? { path: d.path, line: rangeLine(d.range) } : null
+  if ((d.kind === 'edit' || d.kind === 'write') && d.path && filesOf(d).length === 1) return { path: d.path }
+  return null
+}
+
+/** ApplyPatch của Codex gộp nhiều file vào một chuỗi "a, b" (xem toolSummary.ts). */
+function filesOf(d: { path: string; edits?: number }): string[] {
+  return (d.edits ?? 1) > 1 ? d.path.split(', ') : [d.path]
+}
 
 /** Gập / mở thêm cho khối dài. */
 function MoreButton({ open, hidden, onClick }: { open: boolean; hidden: number; onClick: () => void }): React.JSX.Element {
@@ -147,7 +174,7 @@ export function ToolDetailView({
       return (
         <div className="flex flex-col gap-1.5">
           <Field label="File">
-            <span className="font-mono">{detail.path}</span>
+            <PathLink path={detail.path} line={rangeLine(detail.range)} />
             {detail.range && <span className="ml-2 font-mono text-dim">{detail.range}</span>}
           </Field>
           {out}
@@ -157,7 +184,12 @@ export function ToolDetailView({
       return (
         <div className="flex flex-col gap-1.5">
           <Field label="File">
-            <span className="font-mono">{detail.path}</span>
+            {filesOf(detail).map((p, i) => (
+              <span key={p}>
+                {i > 0 && ', '}
+                <PathLink path={p} />
+              </span>
+            ))}
             {detail.replaceAll && <span className="ml-2 text-dim">{t('chat.tool.replaceAll')}</span>}
             {detail.edits > 1 && <span className="ml-2 text-dim">{t('chat.tool.edits', { count: detail.edits })}</span>}
           </Field>
@@ -169,7 +201,7 @@ export function ToolDetailView({
       return (
         <div className="flex flex-col gap-1.5">
           <Field label="File">
-            <span className="font-mono">{detail.path}</span>
+            <PathLink path={detail.path} />
             <span className="ml-2 text-dim">{t('chat.tool.lines', { count: detail.lines })}</span>
           </Field>
           <DiffBox rows={detail.content.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n').map((s): DiffRow => ({ t: '+', s }))} max={WRITE_LINES} />
@@ -262,6 +294,8 @@ export const StepRow = memo(
     // eslint-disable-next-line react-hooks/exhaustive-deps
     const view = useMemo(() => describeTool(block.name, block.input, { root }), [block.name, block.input, root, locale])
     const [open, setOpen] = useState(false)
+    const scope = useContext(PathScope)
+    const file = scope && fileOf(view.detail)
     const failed = block.state === 'error' || block.state === 'denied'
     const result = stepResult(block.name, block.state, block.output)
     const stats = view.stats && !failed && block.state !== 'running' ? view.stats : null
@@ -280,7 +314,21 @@ export const StepRow = memo(
             {stepName(block.name)}
           </span>
           <span className="min-w-0 flex-1 truncate font-mono text-muted" data-tip={view.summary.length > 60 ? view.summary : undefined}>
-            {view.summary || '…'}
+            {file ? (
+              // Nằm trong nút của cả dòng nên chỉ là span; bàn phím: mở dòng ra rồi tới đường dẫn bên trong.
+              <span
+                className="hover:text-fg hover:underline"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  // Không mở được (đã xoá, ngoài workspace): bung dòng như bấm chỗ khác.
+                  void openFilePath(scope.wsId, scope.agentId, file.path, file.line).then((ok) => ok || setOpen((o) => !o))
+                }}
+              >
+                {view.summary}
+              </span>
+            ) : (
+              view.summary || '…'
+            )}
           </span>
           {block.state === 'running' ? (
             <span className="sdot in" data-tip={t('chat.running')} />

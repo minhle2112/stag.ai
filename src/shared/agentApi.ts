@@ -357,6 +357,36 @@ export function firstTaskOpening(fromName: string, task: string, created = true)
   )
 }
 
+/**
+ * Lời mở (trong luật phiên) khi người dùng mở phiên mới bằng một việc gõ sẵn. Việc đó là tin đầu tiên của phiên; `inline` =
+ * CLI không nhận được nguyên văn qua dòng lệnh (adapter ngoài) nên việc nằm ngay trong luật. `open` = việc còn dở;
+ * `handedBy` = việc đó do agent này giao mà chưa làm (bản bàn giao để dành cho phiên sau).
+ */
+export function userTaskOpening(o: { inline?: string; scope?: string; open?: { title: string; scope: string }; handedBy?: string }): string {
+  return [
+    o.inline !== undefined
+      ? `The user started this session with this task:\n\n${o.inline}\n\n`
+      : "The user's first message in this session is already their task, not a greeting. ",
+    'After the recall, say in one sentence what you are about to do, then start on it right away without waiting for an answer (a question just gets its answer). ',
+    'Call task_start as soon as the task and scope are clear. If something essential is missing, ask the user.',
+    o.scope ? ` The user set this planned scope (folder / glob): ${o.scope}. Use it as the scope when you call task_start; work outside it only after asking.` : '',
+    o.open
+      ? ` You also have an unfinished task: "${o.open.title}" (scope: ${o.open.scope}). If the user's message continues it, keep it open and do not call task_start again (task_update if the title or scope changes); if not, close it with task_done (${o.handedBy ? `agent "${o.handedBy}" handed it over and it has not been started: say "not started, postponed"; stag.ai gives you the handoff again in your next session` : 'what was done, what is left'}) before you call task_start.`
+      : ''
+  ].join('')
+}
+
+/** Dài hơn chừng này thì việc đi qua file: dòng lệnh Windows tối đa 32.767 ký tự, luật phiên đã chiếm hơn nửa. */
+export const TASK_ARG_MAX = 4000
+
+/** Tin đầu tiên của phiên CLI. `file` = file chứa việc quá dài (đã ghi). */
+export function taskPrompt(task: string, file?: string): string {
+  if (file) return `My task is too long for the command line, so it is in this file: ${file}\nRead the whole file, then start on it.`
+  // Một từ trùng tên lệnh con của CLI ("update", "doctor"…) bị chạy như lệnh, kể cả sau `--`: thêm khoảng trắng để không trùng.
+  // Bắt đầu và kết thúc bằng `"`: node-pty tưởng đã bọc nháy sẵn nên cắt việc thành nhiều tham số; khoảng trắng cuối chặn luôn.
+  return /\s/.test(task) && !/^".*"$/s.test(task) ? task : `${task} `
+}
+
 /** Lời mở của phiên đầu tiên khi người dùng tự điền "Việc đầu tiên" / "Phạm vi" ở hộp thoại Tạo agent. */
 export function userFirstTaskOpening(task: string, scope?: string): string {
   const scopeLine = scope ? `The user set this planned scope (folder / glob): ${scope}. Use it as the scope when you call task_start; work outside it only after asking.

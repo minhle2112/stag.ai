@@ -1,0 +1,25 @@
+// Chuỗi giao diện tiếng Việt (nguồn), namespace `files` (tab Files của khung bên: cây file, xem file, tìm). Tham số dạng {tên}.
+export default {
+  'empty': 'File đang mở hiện ở đây',
+  'filter': 'Lọc, hoặc ? để tìm chữ',
+  'clear': 'Xoá',
+  'collapse': 'Thu gọn thư mục',
+  'showTree': 'Hiện cây file',
+  'hideTree': 'Ẩn cây file',
+  'resize': 'Đổi độ rộng',
+  'more': 'Khác',
+  'openDefault': 'Mở bằng app mặc định',
+  'reveal': 'Hiện trong Explorer',
+  'copyPath': 'Chép đường dẫn',
+  'source': 'Mã nguồn',
+  'preview': 'Bản hiển thị',
+  'deleted': 'File đã bị xoá',
+  'binary': 'File nhị phân',
+  'cut': 'Chỉ hiện phần đầu',
+  'cutLine': 'Dòng {line} nằm ngoài phần đang hiện',
+  'noMatch': 'Không có kết quả',
+  'noFiles': 'Thư mục trống',
+  'readFailed': 'Không đọc được',
+  'openFailed': 'Không mở được',
+  'firstOnly': '{count} kết quả đầu'
+} as const

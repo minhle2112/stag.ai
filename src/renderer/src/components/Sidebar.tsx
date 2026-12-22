@@ -94,6 +94,8 @@ function WorkspaceBody({ ws }: { ws: Workspace }): React.JSX.Element | null {
 
   if (!state) return null
   const hasProjects = !!ws.projects?.length
+  // Terminal sống ở khung bên phải, không nằm trong danh sách agent.
+  const team = state.agents.filter((x) => agentKind(x) !== 'terminal')
 
   return (
     <div
@@ -101,7 +103,7 @@ function WorkspaceBody({ ws }: { ws: Workspace }): React.JSX.Element | null {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrop(null)
       }}
     >
-      {groupsOf(ws, state.agents).map((g) => {
+      {groupsOf(ws, team).map((g) => {
         const ids = g.agents.map((a) => a.id)
         const closed = g.head && collapsed.includes(`${ws.id}:${g.place}`)
         return (
@@ -133,7 +135,7 @@ function WorkspaceBody({ ws }: { ws: Workspace }): React.JSX.Element | null {
         )
       })}
 
-      {!state.agents.length && !hasProjects && (
+      {!team.length && !hasProjects && (
         <div className="flex flex-col items-center gap-2.5 px-3 pt-10 pb-2 text-center text-[12px] text-dim">
           <Icon name="bot" size="l" />
           {t('shell.side.noAgents')}
@@ -150,8 +152,29 @@ function WorkspaceBody({ ws }: { ws: Workspace }): React.JSX.Element | null {
         </div>
       )}
 
+      {!hasProjects && team.length > 0 && <AddAgentRow wsId={ws.id} />}
       {!hasProjects && !ws.projectHintOff ? <MonorepoHint ws={ws} /> : <AddProjectRow wsId={ws.id} />}
     </div>
+  )
+}
+
+/** Dòng mờ "+ Agent" ở cuối danh sách (workspace có project: nút "+" của từng nhóm). */
+function AddAgentRow({ wsId }: { wsId: string }): React.JSX.Element {
+  const t = useT()
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        useUi.getState().setTab('agents')
+        useUi.getState().setNewAgent({ wsId })
+      }}
+      data-tip={`${t('shell.side.createAgent')} · Ctrl+Shift+N`}
+      data-tip-side="right"
+      className="mt-1 flex h-[30px] w-full items-center gap-2 rounded-md px-2 text-left text-dim hover:bg-panel-2 hover:text-fg"
+    >
+      <Icon name="plus" size="s" />
+      Agent
+    </button>
   )
 }
 

@@ -123,7 +123,8 @@ export function codexArgs(o: CodexLaunch): string[] {
     ...codexConfigArgs(o)
   )
   args.push(...codexPermissionArgs(o.permissionMode), ...(o.userArgs ?? []))
-  if (!o.resumeId && o.prompt) args.push(o.prompt)
+  // `--`: việc người dùng gõ có thể bắt đầu bằng "-" hoặc trùng tên lệnh con ("review").
+  if (!o.resumeId && o.prompt) args.push('--', o.prompt)
   return args
 }
 

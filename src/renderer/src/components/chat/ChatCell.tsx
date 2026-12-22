@@ -5,7 +5,7 @@ import { useChat } from '../../store/chat'
 import { useCompactFor, useSettings } from '../../store/settings'
 import { useUi } from '../../store/ui'
 import { Icon } from '../Icon'
-import { Button } from '../Modal'
+import { StoppedDock, StoppedPanel, type StartSession } from '../StoppedPanel'
 import { ChatList } from './ChatList'
 import { Composer } from './Composer'
 import { ctxLimit } from '../../status'
@@ -20,8 +20,8 @@ export interface ChatCellProps {
   starting: boolean
   /** Lỗi mở phiên. */
   error?: string
-  /** Nút "Phiên mới" / "Tiếp tục phiên trước". */
-  onStart: (resume: boolean) => void
+  /** Phiên mới (có thể kèm việc) / tiếp tục phiên trước. */
+  onStart: StartSession
 }
 
 const EMPTY_QUEUE: string[] = []
@@ -93,22 +93,8 @@ export function ChatCell({ ws, agent, running, starting, error, onStart }: ChatC
         />
       )}
 
-      {/* Có lịch sử mà phiên đã dừng: thanh nhỏ phía trên ô soạn tin (ô soạn tin bị vô hiệu). */}
-      {stopped && !empty && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line bg-panel-2 px-3 py-2">
-          {error ? (
-            <div className="min-w-0 flex-1 rounded-md border border-danger/40 bg-danger/10 px-2.5 py-1.5 text-danger-text">{error}</div>
-          ) : (
-            <span className="min-w-0 flex-1 text-dim @max-[420px]/chat:basis-full">{t('agents.grid.sessionStopped')}</span>
-          )}
-          <div className="flex min-w-0 max-w-full flex-wrap gap-2">
-            <Button primary onClick={() => onStart(false)}>
-              {t('agents.menu.newSession')}
-            </Button>
-            {agent.lastSessionId && <Button onClick={() => onStart(true)}>{t('agents.menu.resume')}</Button>}
-          </div>
-        </div>
-      )}
+      {/* Có lịch sử mà phiên đã dừng: ô giao việc thay ô soạn tin, dưới hội thoại cũ. */}
+      {stopped && !empty && <StoppedDock ws={ws} agent={agent} error={error} onStart={onStart} />}
       {starting && !empty && (
         <div className="flex shrink-0 items-center gap-2 border-t border-line bg-panel-2 px-3 py-1.5 text-[12px] text-dim">
           <Spinner />
@@ -116,7 +102,7 @@ export function ChatCell({ ws, agent, running, starting, error, onStart }: ChatC
         </div>
       )}
 
-      {!(stopped && empty) && (
+      {!stopped && (
         <Composer
           agentId={agent.id}
           agentName={agent.name}
@@ -135,22 +121,8 @@ export function ChatCell({ ws, agent, running, starting, error, onStart }: ChatC
         />
       )}
 
-      {/* Chưa có phiên và chưa có lịch sử: giống ô terminal — lời nhắc ở giữa + Phiên mới / Tiếp tục. */}
-      {stopped && empty && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-panel px-4">
-          {error ? (
-            <div className="max-w-md rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-center text-danger-text">{error}</div>
-          ) : (
-            <div className="text-dim">{t('agents.grid.sessionStopped')}</div>
-          )}
-          <div className="flex flex-wrap justify-center gap-2">
-            <Button primary onClick={() => onStart(false)}>
-              {t('agents.menu.newSession')}
-            </Button>
-            {agent.lastSessionId && <Button onClick={() => onStart(true)}>{t('agents.menu.resume')}</Button>}
-          </div>
-        </div>
-      )}
+      {/* Chưa có hội thoại nào: giống ô CLI. */}
+      {stopped && empty && <StoppedPanel ws={ws} agent={agent} error={error} onStart={onStart} />}
     </div>
   )
 }

@@ -25,7 +25,7 @@ describe('codexArgs', () => {
   it('phiên mới: lời mở ở cuối, luật phiên + MCP + hook qua -c', () => {
     const args = codexArgs({ ...base, prompt: 'Start a new session.' })
     expect(args[0]).toBe('--no-daemon')
-    expect(args.at(-1)).toBe('Start a new session.')
+    expect(args.slice(-2)).toEqual(['--', 'Start a new session.'])
     expect(args).toContain('--dangerously-bypass-hook-trust')
     const c = configs(args)
     expect(c).toContain('developer_instructions="R"')

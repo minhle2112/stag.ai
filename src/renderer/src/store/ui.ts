@@ -5,7 +5,7 @@ import type { AdapterId, AgentKind } from '@shared/types'
 export type MainTab = 'agents' | 'artifacts' | 'vault' | 'log' | `plugin:${string}`
 
 /**
- * Thanh bên và pane trình duyệt nhớ bật / tắt riêng cho hai nhóm màn hình: "main" (Agent: cần thấy agent)
+ * Thanh bên và khung bên phải (`browser` trong dữ liệu đã lưu) nhớ bật / tắt riêng cho hai nhóm màn hình: "main" (Agent: cần thấy agent)
  * và "other" (Artifacts, Vault, Nhật ký, Cài đặt…: ưu tiên chỗ cho nội dung).
  */
 export type ViewClass = 'main' | 'other'
@@ -100,7 +100,7 @@ interface UiState {
   openSettings: (section?: SettingsSection, focus?: SettingsFocus) => void
   closeSettings: () => void
   tab: MainTab
-  /** Bật / tắt thanh bên và pane trình duyệt theo nhóm màn hình đang xem. */
+  /** Bật / tắt thanh bên và khung bên phải theo nhóm màn hình đang xem. */
   panes: PanePrefs
   /** Bảng lệnh (Ctrl+K). */
   palette: boolean
@@ -129,13 +129,9 @@ interface UiState {
   setDeleteProject: (target: { wsId: string; projectId: string } | null) => void
   setTab: (tab: MainTab) => void
   toggleSidebar: () => void
-  toggleBrowser: () => void
-  /** Mở / đóng pane trình duyệt ở nhóm màn hình đang xem. */
-  setBrowserOpen: (open: boolean) => void
-  /** Pane bên phải đang hiện gì: trình duyệt hay ô Máy tính (computer use). Cùng một khung dock. */
-  dock: 'browser' | 'computer'
-  /** Nút Máy tính trên thanh tiêu đề: mở dock ở ô Máy tính, hoặc đóng nếu đang hiện ô đó. */
-  toggleComputer: () => void
+  /** Khung bên phải (store/dock.ts giữ các tab) đang mở ở nhóm màn hình đang xem? */
+  dockOpen: () => boolean
+  setDockOpen: (open: boolean) => void
   modalOpened: () => void
   modalClosed: () => void
 }
@@ -174,26 +170,17 @@ export const useUi = create<UiState>((set, get) => ({
     writePanes(next)
     set({ panes: next })
   },
-  toggleBrowser: () => {
-    const { tab, settings, panes, dock } = get()
-    const open = panes.browser[viewClassOf(tab, settings !== null)]
-    get().setBrowserOpen(!open || dock !== 'browser')
+  dockOpen: () => {
+    const { tab, settings, panes } = get()
+    return panes.browser[viewClassOf(tab, settings !== null)]
   },
-  setBrowserOpen: (open) => {
+  setDockOpen: (open) => {
     const { tab, settings, panes } = get()
     const k = viewClassOf(tab, settings !== null)
+    if (panes.browser[k] === open) return
     const next = { ...panes, browser: { ...panes.browser, [k]: open } }
     writePanes(next)
-    set(open ? { panes: next, dock: 'browser' } : { panes: next })
-  },
-  dock: 'browser',
-  toggleComputer: () => {
-    const { tab, settings, panes, dock } = get()
-    const k = viewClassOf(tab, settings !== null)
-    const open = !(panes.browser[k] && dock === 'computer')
-    const next = { ...panes, browser: { ...panes.browser, [k]: open } }
-    writePanes(next)
-    set(open ? { panes: next, dock: 'computer' } : { panes: next })
+    set({ panes: next })
   },
   modalOpened: () => set((s) => ({ modals: s.modals + 1 })),
   modalClosed: () => set((s) => ({ modals: Math.max(0, s.modals - 1) }))
@@ -204,7 +191,7 @@ export function useSidebarOpen(): boolean {
   return useUi((s) => s.panes.sidebar[viewClassOf(s.tab, s.settings !== null)])
 }
 
-/** Pane trình duyệt đang bật ở màn hình hiện tại? */
-export function useBrowserOpen(): boolean {
+/** Khung bên phải đang mở ở màn hình hiện tại? */
+export function useDockOpen(): boolean {
   return useUi((s) => s.panes.browser[viewClassOf(s.tab, s.settings !== null)])
 }

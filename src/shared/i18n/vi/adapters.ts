@@ -170,7 +170,6 @@ export default {
   'adv.lineSkipped': '{error} — dòng này bị bỏ qua.',
   'adv.envExample': 'TEN_BIEN=giá trị',
   'term.title': 'Ô Terminal',
-  'term.showInAddDesc': 'Tắt thì không tạo ô Terminal mới được; ô đã có vẫn mở bình thường.',
   'term.shellDesc': 'Áp dụng cho ô Terminal mở sau khi đổi. Ô agent Claude / Codex không bị ảnh hưởng.',
   'term.shellMissing': 'Shell đã chọn không còn trên máy, ô Terminal sẽ dùng Windows PowerShell.',
   'term.shellLabel': 'Shell cho ô Terminal',

@@ -27,7 +27,7 @@ describe('codexArgs + tham số người dùng', () => {
 
   it('đứng trước lời mở (lời mở phải là tham số cuối)', () => {
     const args = codexArgs({ ...base, prompt: 'Start', userArgs: ['-m', 'gpt-5.6-terra'] })
-    expect(args.slice(-3)).toEqual(['-m', 'gpt-5.6-terra', 'Start'])
+    expect(args.slice(-4)).toEqual(['-m', 'gpt-5.6-terra', '--', 'Start'])
   })
 
   it('resume: vẫn có tham số người dùng, không có lời mở', () => {

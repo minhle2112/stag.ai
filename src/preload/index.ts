@@ -7,6 +7,7 @@ import { CU_IPC, type ComputerAttach, type ComputerCommand, type ComputerState, 
 import type { ThemeState } from '@shared/theme'
 import type { Locale } from '@shared/i18n/types'
 import type { ArtifactComment, ArtifactsSnapshot, CommentAnchor, DocBlock } from '@shared/artifacts'
+import type { ChangedFile, Changes, DirEntry, FileDiff, FileList, TextHits } from '@shared/files'
 import type { InspectAction, InspectActionResult, InspectSnapshot, SourceKind, SourceSetup } from '@shared/inspect'
 import type { CredentialInput, CredentialLogEntry, CredentialNotice, CredentialPatch, CredentialsState, CredentialView, ImportKind, ImportPreview, TotpPreview } from '@shared/credentials'
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
@@ -137,6 +138,8 @@ const api = {
     setCell: (agentId: string, cell: AgentCell): Promise<Agent> => ipcRenderer.invoke(IPC.agentSetCell, agentId, cell),
     start: (req: StartAgentRequest): Promise<AgentRun> => ipcRenderer.invoke(IPC.agentStart, req),
     stop: (agentId: string): Promise<void> => ipcRenderer.invoke(IPC.agentStop, agentId),
+    /** Hội thoại phiên gần nhất thành Markdown. 'copy' = vào clipboard, 'file' = hỏi chỗ lưu. false = người dùng huỷ. */
+    exportChat: (agentId: string, to: 'copy' | 'file'): Promise<boolean> => ipcRenderer.invoke(IPC.agentExport, agentId, to),
     remove: (agentId: string): Promise<void> => ipcRenderer.invoke(IPC.agentRemove, agentId),
     /** Lưu lưới ô của tab Chung (`projectId` vắng) hoặc của một project. */
     saveLayout: (workspaceId: string, layout: GridLayout, projectId?: string | null): Promise<void> =>
@@ -220,6 +223,12 @@ const api = {
       const fn = (_e: IpcRendererEvent, workspaceId: string, tabId: string): void => cb(workspaceId, tabId)
       ipcRenderer.on(IPC.browserReveal, fn)
       return () => ipcRenderer.removeListener(IPC.browserReveal, fn)
+    },
+    /** Phím tắt của app bấm lúc đang ở trong trang: 'd' | 'b' | 'f' | '`'. */
+    onShortcut(cb: (key: string) => void): () => void {
+      const fn = (_e: IpcRendererEvent, key: string): void => cb(key)
+      ipcRenderer.on(IPC.browserShortcut, fn)
+      return () => ipcRenderer.removeListener(IPC.browserShortcut, fn)
     },
     onAsk(cb: (ask: BrowserPermissionAsk) => void): () => void {
       const fn = (_e: IpcRendererEvent, ask: BrowserPermissionAsk): void => cb(ask)
@@ -325,6 +334,15 @@ const api = {
       ipcRenderer.on(IPC.artifactsChanged, fn)
       return () => ipcRenderer.removeListener(IPC.artifactsChanged, fn)
     }
+  },
+  /** Khung bên: Files và Changes (xem shared/files.ts; mọi đường dẫn tính từ gốc workspace). */
+  files: {
+    dir: (workspaceId: string, dir: string): Promise<DirEntry[]> => ipcRenderer.invoke(IPC.filesDir, workspaceId, dir),
+    all: (workspaceId: string, base: string): Promise<FileList> => ipcRenderer.invoke(IPC.filesAll, workspaceId, base),
+    /** Tìm chữ (không phân biệt hoa thường, không phải regex) trong nội dung file dưới `base`. */
+    search: (workspaceId: string, base: string, query: string): Promise<TextHits> => ipcRenderer.invoke(IPC.filesSearch, workspaceId, base, query),
+    changes: (workspaceId: string, base: string): Promise<Changes> => ipcRenderer.invoke(IPC.filesChanges, workspaceId, base),
+    diff: (workspaceId: string, file: Pick<ChangedFile, 'rel' | 'from' | 'status'>): Promise<FileDiff> => ipcRenderer.invoke(IPC.filesDiff, workspaceId, file)
   },
   /** Tab Sản phẩm: thứ agent nộp (artifact_publish), phiên bản, góp ý. */
   products: {

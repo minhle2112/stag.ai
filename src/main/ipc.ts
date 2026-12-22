@@ -22,8 +22,11 @@ import type { AgentService } from './agents'
 import type { ExternalAdapterStore } from './externalAdapters'
 import { artifactPath, isRunnableFile, type ArtifactLog } from './artifacts'
 import { artifactThumb } from './artifactThumb'
+import { allFiles, changes, diff, listDir, searchText } from './files'
+import { today } from './fsutil'
 import type { ArtifactStore } from './artifactStore'
 import type { CommentAnchor } from '@shared/artifacts'
+import type { ChangeStatus } from '@shared/files'
 import type { Board } from './board'
 import type { BrowserService } from './browser'
 import type { DevServerService } from './devServer'
@@ -120,6 +123,19 @@ export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents
   ipcMain.handle(IPC.chatInterrupt, (_e, agentId: string) => agents.chatInterrupt(agentId))
   ipcMain.handle(IPC.chatPermission, (_e, a: ChatPermissionAnswer) => agents.chatPermission(a))
   ipcMain.handle(IPC.agentStop, (_e, agentId: string) => agents.stop(agentId))
+  ipcMain.handle(IPC.agentExport, async (e, agentId: unknown, to: unknown) => {
+    const { name, text } = await agents.exportChat(String(agentId))
+    if (to !== 'file') {
+      await clipboard.writeText(text)
+      return true
+    }
+    const win = BrowserWindow.fromWebContents(e.sender)
+    const opts = { defaultPath: join(app.getPath('documents'), `${name.replace(/[\\/:*?"<>|]/g, '-')} ${today()}.md`), filters: [{ name: 'Markdown', extensions: ['md'] }] }
+    const r = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
+    if (r.canceled || !r.filePath) return false
+    await writeFile(r.filePath, text, 'utf8')
+    return true
+  })
   ipcMain.handle(IPC.agentRemove, async (_e, agentId: string) => {
     await agents.remove(agentId)
     await settings.forget('agent', [agentId])
@@ -178,6 +194,18 @@ export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents
     if (err) throw new Error(err)
   })
   ipcMain.handle(IPC.artifactReveal, async (_e, workspaceId: string, rel: string) => shell.showItemInFolder(await artifactPath(ws(workspaceId), rel)))
+  // Khung bên: Files, Changes (đường dẫn tính từ gốc workspace, files.ts chặn đường dẫn ra ngoài).
+  const relArg = (v: unknown): string => {
+    if (typeof v !== 'string') throw new Error(t('app.error.outsideProject'))
+    return v
+  }
+  ipcMain.handle(IPC.filesDir, (_e, workspaceId: string, dir: unknown) => listDir(ws(workspaceId), relArg(dir)))
+  ipcMain.handle(IPC.filesAll, (_e, workspaceId: string, base: unknown) => allFiles(ws(workspaceId), relArg(base)))
+  ipcMain.handle(IPC.filesSearch, (_e, workspaceId: string, base: unknown, query: unknown) => searchText(ws(workspaceId), relArg(base), typeof query === 'string' ? query : ''))
+  ipcMain.handle(IPC.filesChanges, (_e, workspaceId: string, base: unknown) => changes(ws(workspaceId), relArg(base)))
+  ipcMain.handle(IPC.filesDiff, (_e, workspaceId: string, file: { rel?: unknown; from?: unknown; status?: unknown } | null) =>
+    diff(ws(workspaceId), { rel: relArg(file?.rel), from: typeof file?.from === 'string' ? file.from : undefined, status: String(file?.status) as ChangeStatus })
+  )
   // Tab Sản phẩm.
   ipcMain.handle(IPC.productList, (_e, workspaceId: string) => products.snapshot(ws(workspaceId)))
   ipcMain.handle(IPC.productBlocks, (_e, workspaceId: string, id: string, v: number) => products.blocks(ws(workspaceId), id, v))

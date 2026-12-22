@@ -46,6 +46,17 @@ describe('parseClaudeLog', () => {
   })
 })
 
+describe('tin gửi lúc agent đang làm (queued_command)', () => {
+  const queued = (o: object): string => j({ type: 'attachment', timestamp: T, attachment: { type: 'queued_command', commandMode: 'prompt', ...o } })
+  it('là lời người dùng, dạng chuỗi hoặc khối; bỏ tin hệ thống', () => {
+    const o = { tools: false }
+    expect(parseClaudeLog(queued({ prompt: 'Đổi sang màu xanh', humanTurn: true }), o)).toEqual([{ at: T, who: 'user', text: 'Đổi sang màu xanh' }])
+    expect(parseClaudeLog(queued({ prompt: [{ type: 'text', text: 'Xem ảnh' }, { type: 'image', source: {} }] }), o)).toEqual([{ at: T, who: 'user', text: 'Xem ảnh' }])
+    for (const skip of [{ prompt: 'x', isMeta: true }, { prompt: '<task-notification>x' }, { prompt: 'x', commandMode: 'task-notification' }, { type: 'file', prompt: 'x' }, {}]) expect(parseClaudeLog(queued(skip), o)).toEqual([])
+    expect(parseClaudeLog(j({ type: 'attachment' }), o)).toEqual([])
+  })
+})
+
 describe('parseCodexLog', () => {
   it('tin user / assistant (bỏ tin Codex tự chèn và developer), tool call khi xin', () => {
     const msg = (role: string, text: string): string =>
@@ -79,6 +90,18 @@ describe('toolSummary / redact', () => {
     expect(t).toContain('Bearer [redacted]')
     expect(t).toContain('API_KEY=[redacted]')
     expect(t).toContain('max_tokens: 4096')
+  })
+})
+
+describe('redact keepCode (bản xuất hội thoại)', () => {
+  it('giữ mã và chữ thường, vẫn che giá trị trông như bí mật', () => {
+    const code = 'maxTokens: 128000\npassword: string;\nconst token = getToken2(user)\nsecret = process.env.SECRET_1\npwd=$HOME/dir12345'
+    expect(redact(code, [], { keepCode: true })).toBe(code)
+    expect(redact('DB_PASSWORD=abc12345 token: "x9y8z7w6v5" password: abc12345. Bearer abc.def.ghijklmnop sk-ant-api03-abcdefghijklmnopqrstuv kho-bi-mat', ['kho-bi-mat'], { keepCode: true })).toBe(
+      'DB_PASSWORD=[redacted] token: "[redacted]" password: [redacted] Bearer [redacted] [redacted] [redacted]'
+    )
+    // agent_log / terminal: che rộng như trước.
+    expect(redact('maxTokens: 128000')).toBe('maxTokens: [redacted]')
   })
 })
 

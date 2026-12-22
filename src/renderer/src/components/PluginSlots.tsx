@@ -31,27 +31,6 @@ export function SidebarPluginLinks(): React.JSX.Element | null {
   )
 }
 
-/** Nút plugin trên thanh trên cùng (slot `globalToolbarButton`). */
-export function ToolbarPluginButtons(): React.JSX.Element {
-  const items = usePlugins((s) => s.items)
-  const settings = useSettings((s) => s.value)
-  const ws = useActiveWorkspace()
-  return (
-    <>
-      {slotsOf(items, settings, 'globalToolbarButton', ws?.id).map(({ plugin, slot }) => (
-        <button
-          key={`${plugin.manifest.id}:${slot.id}`}
-          onClick={() => void runSlot(plugin, slot, ws?.id)}
-          data-tip={`${plugin.manifest.displayName} (plugin)`}
-          className="no-drag h-6 shrink-0 rounded-md px-2 text-[12px] whitespace-nowrap text-muted hover:bg-panel-3 hover:text-fg"
-        >
-          {slot.displayName}
-        </button>
-      ))}
-    </>
-  )
-}
-
 /** Lời nhắn của plugin ở góc dưới bên trái (kết quả bấm nút). */
 export function PluginToast(): React.JSX.Element | null {
   const { text, bad, hide } = usePluginToast()

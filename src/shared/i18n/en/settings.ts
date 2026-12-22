@@ -77,7 +77,7 @@ const en: EnNamespace<typeof vi> = {
     'A light terminal makes Claude Code use the light-ansi theme (written to ~/.claude.json, so it also changes outside the app); turning this off restores your old theme. Running agents change color when their session is reopened.',
   'appearance.shortcuts': 'Shortcuts',
   'appearance.quickToggle': 'Quick light / dark toggle',
-  'appearance.quickToggleDesc': 'Also on the sun button in the title bar and in Ctrl+K.',
+  'appearance.quickToggleDesc': 'Also in Ctrl+K.',
 
   // Settings page frame
   'page.aria': 'Settings',

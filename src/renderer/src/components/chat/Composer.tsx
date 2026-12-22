@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChatImage, ChatItem, ChatState } from '@shared/chat'
 import type { ComputerAttach, ComputerWindow } from '@shared/computer'
+import { drafts, type Attached, type WinChip } from '../../store/drafts'
 import { filterWindows, PickerOffNote, useOpenWindows, WindowList } from '../computer/WindowPicker'
 import { registerComposer, useChat, type ComposerHandle } from '../../store/chat'
 import { useSettings } from '../../store/settings'
@@ -23,21 +24,6 @@ import {
 } from './chatLogic'
 
 type AskItem = Extract<ChatItem, { kind: 'ask' }>
-
-interface Attached {
-  id: string
-  /** data: URL để hiện thumbnail. */
-  url: string
-  image: ChatImage
-}
-
-/** Cửa sổ Windows chọn bằng `@` (computer use): gửi kèm dòng ngữ cảnh + ảnh cửa sổ. */
-interface WinChip {
-  id: string
-  win: ComputerWindow
-  /** Kết quả gắn (main đã cấp app cho phiên, chụp ảnh); vắng = đang chụp. */
-  attach?: ComputerAttach
-}
 
 export interface ComposerProps {
   agentId: string
@@ -65,11 +51,6 @@ export interface ComposerProps {
   /** ChatCell nhận hàm đưa con trỏ vào ô soạn tin (bấm vào chỗ trống của hội thoại). */
   focusRef?: React.MutableRefObject<(() => void) | null>
 }
-
-/**
- * Bản nháp đang gõ theo agent: ô chat bị gỡ khi chuyển tab project (canvas mỗi tab một bản), gắn lại thì lấy về.
- */
-const drafts = new Map<string, { text: string; images: Attached[]; wins?: WinChip[] }>()
 
 /**
  * Ô soạn tin: một hộp bo tròn — trên là chip tin xếp hàng + ảnh đã dán, giữa là ô nhập (Enter gửi, Shift+Enter xuống

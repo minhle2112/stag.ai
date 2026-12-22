@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useContext, useEffect, useMemo, useState } from 'react'
 import type { ChatBlock, ChatItem } from '@shared/chat'
 import { Icon } from '../Icon'
 import { Button } from '../Modal'
@@ -9,6 +9,7 @@ import { Markdown } from './Markdown'
 import { DiffBox, DiffStat, StepRow } from './ToolCard'
 import { describeTool, fileChanges, firstLine, mergeFileChanges, shortenPath, stepName, type DiffRow } from './toolSummary'
 import { t as tr, useLocale, useT } from '../../i18n'
+import { openFilePath, PathScope } from '../../pathLinks'
 
 type Of<K extends ChatItem['kind']> = Extract<ChatItem, { kind: K }>
 type ToolBlock = Extract<ChatBlock, { type: 'tool' }>
@@ -244,12 +245,16 @@ function FileCard({ path, rows, add, del, root, wsId }: { path: string; rows: Di
   const t = useT()
   const [all, setAll] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const agentId = useContext(PathScope)?.agentId ?? null
   const changed = useMemo(() => rows.filter((r) => r.t === '+' || r.t === '-'), [rows])
   const mini = changed.slice(0, MINI_DIFF_ROWS)
   const name = shortenPath(path, root)
   const open = (): void => {
     setErr(null)
-    window.stag.artifacts.open(wsId, path).catch((e: unknown) => setErr(e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(e)))
+    openFilePath(wsId, agentId, path)
+      // Không hiện được ở tab Files (đã xoá, ngoài dự án): để main mở, hoặc báo lý do.
+      .then((ok) => (ok ? undefined : window.stag.artifacts.open(wsId, path)))
+      .catch((e: unknown) => setErr(e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(e)))
   }
   // Main báo file ngoài dự án (câu theo ngôn ngữ giao diện).
   const errLabel = err && /ngoài dự án|outside (the|this) project/i.test(err) ? t('chat.file.outside') : t('chat.file.openFailed') // i18n-ignore: khớp lỗi tiếng Việt của main
@@ -257,9 +262,9 @@ function FileCard({ path, rows, add, del, root, wsId }: { path: string; rows: Di
     <div className="border-t border-line first:border-t-0">
       <div className="flex min-w-0 items-center gap-2 px-2.5 py-1.5">
         <Icon name="file" size="s" className="shrink-0 text-dim" />
-        <span className="min-w-0 truncate font-mono text-[12px] text-fg" data-tip={name !== path ? path : undefined}>
+        <button type="button" onClick={open} className="min-w-0 truncate font-mono text-[12px] text-fg hover:underline" data-tip={name !== path ? path : undefined}>
           {name}
-        </span>
+        </button>
         <DiffStat add={add} del={del} />
         <span className="flex-1" />
         {err && (
@@ -363,8 +368,18 @@ export interface RowCtx {
   primaryAsk: string | null
 }
 
-/** Một dòng của hội thoại (đã gom bằng buildRows). */
-export function ChatRow({ row, ctx }: { row: ViewRow; ctx: RowCtx }): React.JSX.Element | null {
+/** Một dòng của hội thoại (đã gom bằng buildRows), kèm chỗ mở đường dẫn file bấm trong đó. */
+export function ChatRow({ row, ctx }: { row: ViewRow; ctx: RowCtx }): React.JSX.Element {
+  const { wsId, agentId } = ctx
+  const scope = useMemo(() => ({ wsId, agentId }), [wsId, agentId])
+  return (
+    <PathScope.Provider value={scope}>
+      <RowBody row={row} ctx={ctx} />
+    </PathScope.Provider>
+  )
+}
+
+function RowBody({ row, ctx }: { row: ViewRow; ctx: RowCtx }): React.JSX.Element | null {
   const t = useT()
   switch (row.type) {
     case 'user':

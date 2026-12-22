@@ -172,7 +172,6 @@ const en: EnNamespace<typeof vi> = {
   'adv.lineSkipped': '{error} — this line is skipped.',
   'adv.envExample': 'VAR_NAME=value',
   'term.title': 'Terminal cell',
-  'term.showInAddDesc': 'When off, new Terminal cells can\'t be created; existing ones still open normally.',
   'term.shellDesc': 'Applies to Terminal cells opened after the change. Claude / Codex agent cells are not affected.',
   'term.shellMissing': 'The chosen shell is no longer on this computer; Terminal cells will use Windows PowerShell.',
   'term.shellLabel': 'Shell for Terminal cells',

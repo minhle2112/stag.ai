@@ -9,6 +9,7 @@ export function IconButton({
   badge,
   dot,
   size = 'm',
+  disabled,
   className = ''
 }: {
   icon: IconName
@@ -19,16 +20,18 @@ export function IconButton({
   /** Chấm xanh lá (vd. agent đang điều khiển trình duyệt). */
   dot?: boolean
   size?: 's' | 'm' | 'l'
+  disabled?: boolean
   className?: string
 }): React.JSX.Element {
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
       data-tip={tip}
       aria-label={tip}
       aria-pressed={on === undefined ? undefined : on}
-      className={`no-drag relative inline-grid h-6 w-6 shrink-0 place-items-center rounded-md hover:bg-panel-3 hover:text-fg ${on ? 'text-accent' : 'text-muted'} ${className}`}
+      className={`no-drag relative inline-grid h-6 w-6 shrink-0 place-items-center rounded-md ${disabled ? 'opacity-40' : 'hover:bg-panel-3 hover:text-fg'} ${on ? 'text-accent' : 'text-muted'} ${className}`}
     >
       <Icon name={icon} size={size} />
       {!!badge && (

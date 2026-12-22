@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import type { BrowserPermissionAsk, BrowserState } from '@shared/types'
 import { useSettings } from './settings'
 import { latestWins } from './sync'
-import { useUi } from './ui'
+import { openPane } from './dock'
 import { useWorkspaces } from './workspaces'
 
 /** Độ rộng mặc định của pane: tỉ lệ so với vùng nội dung (bên phải thanh bên). */
@@ -57,7 +57,7 @@ export const useBrowser = create<BrowserStore>((set, get) => {
   })
   // Agent vừa mở trang trong workspace đang xem → mở pane để người dùng thấy.
   window.stag.browser.onReveal((wsId) => {
-    if (useWorkspaces.getState().activeId === wsId) useUi.getState().setBrowserOpen(true)
+    if (useWorkspaces.getState().activeId === wsId) openPane(wsId, 'web')
   })
   window.stag.browser.onAsk((ask) => set((s) => ({ asks: [...s.asks, ask] })))
   // App tự trả lời (hết giờ, Cài đặt đổi, xoá workspace) → bỏ hộp thoại.

@@ -5,7 +5,6 @@ import { useComputer, startComputerBus } from '../../store/computer'
 import { useSettings } from '../../store/settings'
 import { useUi } from '../../store/ui'
 import { Icon } from '../Icon'
-import { IconButton } from '../shell/IconButton'
 import { TierChip } from './ComputerAskBody'
 import { useT } from '../../i18n'
 
@@ -20,7 +19,6 @@ export function ComputerPane({ workspace }: { workspace: Workspace }): React.JSX
   const state = useComputer((s) => s.state)
   const settings = useSettings((s) => s.value)
   const openSettings = useUi((s) => s.openSettings)
-  const toggle = useUi((s) => s.toggleComputer)
   const logRef = useRef<HTMLDivElement>(null)
   useEffect(() => startComputerBus(), [])
   useEffect(() => {
@@ -44,7 +42,6 @@ export function ComputerPane({ workspace }: { workspace: Workspace }): React.JSX
           </span>
         )}
         <span className="flex-1" />
-        <IconButton icon="x" tip={t('computer.pane.close')} onClick={toggle} />
       </div>
 
       {!on && (

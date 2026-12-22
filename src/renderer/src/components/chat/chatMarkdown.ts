@@ -9,6 +9,7 @@ import type { StateCore } from 'markdown-it'
 import { ICONS } from '../icons'
 import { escapeHtml, highlightLines, splitLines } from '../artifacts/code'
 import { t as tr } from '@shared/i18n'
+import { parsePath } from '../../pathLinks'
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: false })
 // Không tự biến "stag.ai" / "index.ts" thành link: chỉ link có http(s):// hoặc email.
@@ -61,7 +62,36 @@ export function codeBlockHtml(code: string, info: string): string {
 md.renderer.rules.fence = (tokens, idx) => codeBlockHtml(tokens[idx].content, tokens[idx].info)
 md.renderer.rules.code_block = (tokens, idx) => codeBlockHtml(tokens[idx].content, '')
 
-// Link: bỏ href (không để trình duyệt tự điều hướng); chỉ http(s) / mailto mới có `data-href` để app mở.
+/** `code` nằm trong một link: không bọc thêm link nữa (thẻ a lồng nhau làm vỡ HTML). */
+md.core.ruler.push('chat_code_in_link', (state) => {
+  for (const block of state.tokens) {
+    let depth = 0
+    for (const x of block.children ?? []) {
+      if (x.type === 'link_open') depth++
+      else if (x.type === 'link_close') depth--
+      else if (x.type === 'code_inline' && depth > 0) x.meta = { inLink: true }
+    }
+  }
+})
+
+// Code trong dòng trông như đường dẫn file (`src/a.ts:12`): bấm được, Markdown.tsx mở theo `data-path`. File có thật hay
+// không chỉ kiểm tra lúc bấm.
+md.renderer.rules.code_inline = (tokens, idx) => {
+  const t = tokens[idx]
+  const html = `<code>${md.utils.escapeHtml(t.content)}</code>`
+  if ((t.meta as { inLink?: boolean } | null)?.inLink || !parsePath(t.content)) return html
+  return `<a class="text-inherit!" role="link" tabindex="0" data-path="${md.utils.escapeHtml(t.content)}">${html}</a>`
+}
+
+const decodeHref = (href: string): string => {
+  try {
+    return decodeURIComponent(href)
+  } catch {
+    return href
+  }
+}
+
+// Link: bỏ href (không để trình duyệt tự điều hướng). http(s) / mailto có `data-href`, đường dẫn file có `data-path` để app mở.
 md.renderer.rules.link_open = (tokens, idx, opts, _env, self) => {
   const t = tokens[idx]
   const href = String(t.attrGet('href') ?? '')
@@ -70,6 +100,12 @@ md.renderer.rules.link_open = (tokens, idx, opts, _env, self) => {
     t.attrSet('class', 'md-ext')
     t.attrSet('data-href', href)
     t.attrSet('data-tip', href)
+    t.attrSet('role', 'link')
+    t.attrSet('tabindex', '0')
+  } else if (parsePath(decodeHref(href))) {
+    t.attrSet('data-path', decodeHref(href))
+    t.attrSet('role', 'link')
+    t.attrSet('tabindex', '0')
   } else {
     t.attrSet('class', 'md-link-other')
   }

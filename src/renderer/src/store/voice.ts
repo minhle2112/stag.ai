@@ -5,6 +5,7 @@ import { t as tr } from '../i18n'
 import { MicCapture } from '../voice/capture'
 import { pasteIntoTerminal, terminalText } from '../terminals'
 import { useAgents } from './agents'
+import { dockNow } from './dock'
 import { useSettings } from './settings'
 import { fetchThenListen } from './sync'
 import { useWorkspaces } from './workspaces'
@@ -392,14 +393,19 @@ useVoice.subscribe((v, old) => {
     }, 3500)
 })
 
+/** Con trỏ đang ở terminal của khung bên. */
+export const inDockTerminal = (): boolean => !!document.activeElement?.closest('[data-dock] .xterm')
+
 /** Ô đang nhận giọng nói (để ô hiện khung). */
 export function useVoiceFor(agentId: string): boolean {
   return useVoice((s) => s.phase !== 'idle' && s.target?.agentId === agentId)
 }
 
-/** Ô đích của phím tắt: ô agent đang chọn của workspace đang mở (null = không có). */
+/** Ô đích của phím tắt: terminal đang gõ ở khung bên, không thì ô agent đang chọn của workspace đang mở (null = không có). */
 export function voiceTargetFor(wsId: string | undefined): VoiceTarget | null {
   if (!wsId) return null
+  const term = inDockTerminal() ? dockNow(wsId).active : null
+  if (term?.startsWith('term:')) return { wsId, agentId: term.slice(5) }
   const w = useAgents.getState().byWs[wsId]
   const id = w?.focused
   if (!id || !w.agents.some((a) => a.id === id)) return null

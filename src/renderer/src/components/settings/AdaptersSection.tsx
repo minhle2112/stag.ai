@@ -224,8 +224,6 @@ function AdapterList({ status, open }: { status: StatusMap; open: (v: View) => v
             badge={<Badge>{t('adapters.builtinBadge')}</Badge>}
             line={{ powershell: 'Windows PowerShell', pwsh: 'PowerShell 7', gitbash: 'Git Bash', cmd: 'cmd' }[shell]}
             tone="ok"
-            enabled={adapters.terminal.enabled}
-            onToggle={(enabled) => void useSettings.getState().save({ adapters: { terminal: { enabled } } })}
             onOpen={() => open({ type: 'builtin', id: 'terminal' })}
           />
         </Tiles>
@@ -234,14 +232,14 @@ function AdapterList({ status, open }: { status: StatusMap; open: (v: View) => v
   )
 }
 
-/** Thẻ adapter: logo, tên, nhãn nguồn, một dòng trạng thái, công tắc hiện / ẩn trong hộp Thêm agent. */
+/** Thẻ adapter: logo, tên, nhãn nguồn, một dòng trạng thái, công tắc hiện / ẩn trong hộp Thêm agent (terminal không có). */
 function AdapterTileCard({
   logo,
   title,
   badge,
   line,
   tone,
-  enabled,
+  enabled = true,
   onToggle,
   onOpen
 }: {
@@ -250,8 +248,8 @@ function AdapterTileCard({
   badge: ReactNode
   line: string
   tone: Tone
-  enabled: boolean
-  onToggle: (enabled: boolean) => void
+  enabled?: boolean
+  onToggle?: (enabled: boolean) => void
   onOpen: () => void
 }): React.JSX.Element {
   const t = useT()
@@ -265,7 +263,7 @@ function AdapterTileCard({
       tip={enabled ? line : `${line} · ${t('adapters.power.hiddenSuffix')}`}
       dim={!enabled}
       onOpen={onOpen}
-      control={<PowerButton label={title} enabled={enabled} onToggle={onToggle} />}
+      control={onToggle && <PowerButton label={title} enabled={enabled} onToggle={onToggle} />}
     />
   )
 }
