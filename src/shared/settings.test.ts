@@ -1,14 +1,31 @@
 import { describe, expect, it } from 'vitest'
-import { browserToolsOn, normalizeBrowser, normalizeOrigin, normalizeScope, resolveScope, normalizeGeneral, normalizeHandoff, normalizeMemory, normalizeOverrides, normalizeSettings, normalizeVoice, parseEnv, patchApp, patchOverrides, resolveHandoff, resolveModel, splitArgs } from './settings'
+import { browserToolsOn, normalizeBrowser, normalizeOrigin, normalizeScope, resolveScope, normalizeGeneral, normalizeCompact, normalizeMemory, normalizeOverrides, normalizeSettings, normalizeVoice, parseEnv, patchApp, patchOverrides, parseTokens, resolveCompact, resolveModel, splitArgs, tokensText } from './settings'
 import { DEFAULT_ADAPTERS, DEFAULT_GENERAL, DEFAULT_SETTINGS, DEFAULT_VOICE, type Settings } from './types'
 
-describe('normalizeHandoff', () => {
-  it('thiếu / sai kiểu → mặc định; % kẹp trong khoảng và làm tròn', () => {
-    expect(normalizeHandoff(undefined)).toEqual({ autoHandoff: true, handoffPercent: 80 })
-    expect(normalizeHandoff({ autoHandoff: 'yes', handoffPercent: '50' })).toEqual({ autoHandoff: true, handoffPercent: 80 })
-    expect(normalizeHandoff({ autoHandoff: false, handoffPercent: 99 })).toEqual({ autoHandoff: false, handoffPercent: 95 })
-    expect(normalizeHandoff({ handoffPercent: 5 }).handoffPercent).toBe(20)
-    expect(normalizeHandoff({ handoffPercent: 66.6 }).handoffPercent).toBe(67)
+describe('normalizeCompact', () => {
+  it('thiếu / sai kiểu → 0 (theo CLI); số kẹp trong khoảng, 0 giữ nguyên', () => {
+    expect(normalizeCompact(undefined)).toEqual({ tokens: 0 })
+    expect(normalizeCompact({ tokens: '200000' })).toEqual({ tokens: 0 })
+    expect(normalizeCompact({ tokens: 0 })).toEqual({ tokens: 0 })
+    expect(normalizeCompact({ tokens: 200_000 })).toEqual({ tokens: 200_000 })
+    expect(normalizeCompact({ tokens: 5000 })).toEqual({ tokens: 100_000 })
+    expect(normalizeCompact({ tokens: 9e9 })).toEqual({ tokens: 2_000_000 })
+  })
+})
+
+describe('parseTokens / tokensText', () => {
+  it('đọc các cách viết thường gặp', () => {
+    for (const v of ['200k', '200K', ' 200 k ', '200000', '200.000', '200,000', '200', '0.2M', '0,2m']) expect(parseTokens(v), v).toBe(200_000)
+    expect(parseTokens('1M')).toBe(1_000_000)
+    expect(parseTokens('')).toBe(0)
+  })
+  it('sai / ngoài khoảng → null', () => {
+    for (const v of ['abc', '50k', '99999', '3M', '-200k', '200kk', '0']) expect(parseTokens(v), v).toBeNull()
+  })
+  it('đi rồi về không đổi số', () => {
+    for (const n of [0, 100_000, 150_500, 200_000, 1_000_000, 1_500_000, 1_250_000, 123_456]) expect(parseTokens(tokensText(n)), String(n)).toBe(n)
+    expect(tokensText(200_000)).toBe('200k')
+    expect(tokensText(1_000_000)).toBe('1M')
   })
 })
 
@@ -34,10 +51,11 @@ describe('normalizeGeneral', () => {
 })
 
 describe('normalizeSettings', () => {
-  it('file bản 1 (chỉ có bàn giao ở gốc) → bản 2, giữ giá trị bàn giao', () => {
+  it('file bản 1 (chỉ có bàn giao phiên, đã bỏ) → mặc định bản 2', () => {
     const s = normalizeSettings({ autoHandoff: false, handoffPercent: 70 })
     expect(s.version).toBe(2)
-    expect(s.app.handoff).toEqual({ autoHandoff: false, handoffPercent: 70 })
+    expect(s.app.compact).toEqual({ tokens: 0 })
+    expect(s.app).not.toHaveProperty('handoff')
     expect(s.app.general).toEqual(DEFAULT_GENERAL)
     expect(s.workspaces).toEqual({})
     expect(s.agents).toEqual({})
@@ -58,46 +76,46 @@ describe('normalizeSettings', () => {
   it('bản 2: giữ ghi đè hợp lệ, bỏ ghi đè rỗng / sai', () => {
     const s = normalizeSettings({
       version: 2,
-      app: { general: { zoom: 125 }, handoff: { handoffPercent: 60 } },
-      workspaces: { w1: { handoff: { handoffPercent: 50 } }, w2: { handoff: {} }, w3: { handoff: { autoHandoff: 'no' } } },
-      agents: { a1: { handoff: { autoHandoff: false, junk: 1 } } }
+      app: { general: { zoom: 125 }, compact: { tokens: 300_000 }, handoff: { handoffPercent: 61 } },
+      workspaces: { w1: { compact: { tokens: 200_000 } }, w2: { compact: {} }, w3: { handoff: { autoHandoff: false } } },
+      agents: { a1: { compact: { tokens: 0, junk: 1 } } }
     })
     expect(s.app.general.zoom).toBe(125)
-    expect(s.app.handoff).toEqual({ autoHandoff: true, handoffPercent: 60 })
-    expect(s.workspaces).toEqual({ w1: { handoff: { handoffPercent: 50 } } })
-    expect(s.agents).toEqual({ a1: { handoff: { autoHandoff: false } } })
+    expect(s.app.compact).toEqual({ tokens: 300_000 })
+    expect(s.workspaces).toEqual({ w1: { compact: { tokens: 200_000 } } })
+    expect(s.agents).toEqual({ a1: { compact: { tokens: 0 } } })
   })
 })
 
 describe('normalizeOverrides', () => {
-  it('rỗng → null (theo cấp trên), % kẹp', () => {
+  it('rỗng → null (theo cấp trên), số kẹp', () => {
     expect(normalizeOverrides(null)).toBeNull()
-    expect(normalizeOverrides({ handoff: {} })).toBeNull()
-    expect(normalizeOverrides({ handoff: { handoffPercent: 120 } })).toEqual({ handoff: { handoffPercent: 95 } })
+    expect(normalizeOverrides({ compact: {} })).toBeNull()
+    expect(normalizeOverrides({ compact: { tokens: 5 } })).toEqual({ compact: { tokens: 100_000 } })
   })
 })
 
 describe('patchApp', () => {
   it('chỉ đổi trường có mặt, vẫn chuẩn hoá', () => {
-    const app = patchApp(DEFAULT_SETTINGS.app, { general: { zoom: 10 }, handoff: { autoHandoff: false } })
+    const app = patchApp(DEFAULT_SETTINGS.app, { general: { zoom: 10 }, compact: { tokens: 200_000 } })
     expect(app.general).toEqual({ ...DEFAULT_GENERAL, zoom: 70 })
-    expect(app.handoff).toEqual({ autoHandoff: false, handoffPercent: 80 })
+    expect(app.compact).toEqual({ tokens: 200_000 })
   })
 })
 
-describe('resolveHandoff', () => {
+describe('resolveCompact', () => {
   const s: Settings = {
     ...DEFAULT_SETTINGS,
-    app: { ...DEFAULT_SETTINGS.app, handoff: { autoHandoff: true, handoffPercent: 80 } },
-    workspaces: { w1: { handoff: { handoffPercent: 60 } } },
-    agents: { a1: { handoff: { autoHandoff: false } }, a2: { handoff: { handoffPercent: 90 } } }
+    app: { ...DEFAULT_SETTINGS.app, compact: { tokens: 400_000 } },
+    workspaces: { w1: { compact: { tokens: 300_000 } } },
+    agents: { a1: { compact: { tokens: 0 } }, a2: { compact: { tokens: 150_000 } } }
   }
 
-  it('app → workspace → agent, cấp sau thắng từng trường', () => {
-    expect(resolveHandoff(s, 'w2', 'a9')).toEqual({ autoHandoff: true, handoffPercent: 80 })
-    expect(resolveHandoff(s, 'w1', null)).toEqual({ autoHandoff: true, handoffPercent: 60 })
-    expect(resolveHandoff(s, 'w1', 'a1')).toEqual({ autoHandoff: false, handoffPercent: 60 })
-    expect(resolveHandoff(s, 'w1', 'a2')).toEqual({ autoHandoff: true, handoffPercent: 90 })
+  it('app → workspace → agent, cấp sau thắng (0 = về mặc định của CLI)', () => {
+    expect(resolveCompact(s, 'w2', 'a9')).toBe(400_000)
+    expect(resolveCompact(s, 'w1', null)).toBe(300_000)
+    expect(resolveCompact(s, 'w1', 'a1')).toBe(0)
+    expect(resolveCompact(s, 'w1', 'a2')).toBe(150_000)
   })
 })
 
@@ -140,10 +158,10 @@ describe('adapters', () => {
   })
 
   it('patchOverrides: thay từng mục, null bỏ mục, không đụng mục khác', () => {
-    const cur = { handoff: { handoffPercent: 60 }, models: { codex: { model: 'gpt-5.6-terra' } } }
-    expect(patchOverrides(cur, { handoff: null })).toEqual({ models: { codex: { model: 'gpt-5.6-terra' } } })
-    expect(patchOverrides(cur, { models: { claude: { model: 'opus' } } })).toEqual({ handoff: { handoffPercent: 60 }, models: { claude: { model: 'opus' } } })
-    expect(patchOverrides({ handoff: { autoHandoff: false } }, { handoff: null })).toBeNull()
+    const cur = { compact: { tokens: 200_000 }, models: { codex: { model: 'gpt-5.6-terra' } } }
+    expect(patchOverrides(cur, { compact: null })).toEqual({ models: { codex: { model: 'gpt-5.6-terra' } } })
+    expect(patchOverrides(cur, { models: { claude: { model: 'opus' } } })).toEqual({ compact: { tokens: 200_000 }, models: { claude: { model: 'opus' } } })
+    expect(patchOverrides({ compact: { tokens: 200_000 } }, { compact: null })).toBeNull()
   })
 })
 

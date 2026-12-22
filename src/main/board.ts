@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import type { Agent, AgentActivity, AgentStatus, BoardSnapshot, ContextUsage, HandoffState, ScopeAsk, Task, WaitReason, Workspace } from '@shared/types'
+import type { Agent, AgentActivity, AgentStatus, BoardSnapshot, ContextUsage, ScopeAsk, Task, WaitReason, Workspace } from '@shared/types'
 import { agentFolder, joinRoot, projectNoteName, projectOf } from '@shared/projects'
 import { fileStamp } from './fileStamp'
 import { readText } from './fsutil'
@@ -104,13 +104,11 @@ export class Board {
   setActivity(agent: Agent, activity: AgentActivity, extra: { reason?: WaitReason; tool?: string } = {}): void {
     const cur = this.status.get(agent.id)
     if (cur && cur.activity === activity && cur.reason === extra.reason && cur.tool === extra.tool) return
-    // Vừa chuyển sang chờ người dùng (không tính "chờ lâu" / bị chính người dùng ngắt, và lúc app đang tự lo bàn giao).
+    // Vừa chuyển sang chờ người dùng (không tính "chờ lâu" / bị chính người dùng ngắt).
     if (
       activity === 'waiting' &&
       cur?.activity !== 'waiting' &&
-      (extra.reason === 'turn' || extra.reason === 'question' || extra.reason === 'permission') &&
-      cur?.handoff !== 'asking' &&
-      cur?.handoff !== 'restarting'
+      (extra.reason === 'turn' || extra.reason === 'question' || extra.reason === 'permission')
     )
       this.events({ kind: 'waiting', workspaceId: agent.workspaceId, agentId: agent.id, agentName: agent.name, reason: extra.reason })
     this.status.set(agent.id, {
@@ -121,8 +119,7 @@ export class Board {
       tool: activity === 'working' ? extra.tool : undefined,
       since: cur?.activity === activity ? cur.since : new Date().toISOString(),
       // Độ dài context thuộc về phiên: phiên đóng thì bỏ (phiên sau đo lại từ đầu).
-      context: activity === 'stopped' || activity === 'starting' ? undefined : cur?.context,
-      handoff: cur?.handoff
+      context: activity === 'stopped' || activity === 'starting' ? undefined : cur?.context
     })
     this.notifySoon(agent.workspaceId)
   }
@@ -137,13 +134,6 @@ export class Board {
     const cur = this.status.get(agent.id)
     if (!cur || cur.activity === 'stopped' || cur.context === context) return
     this.status.set(agent.id, { ...cur, context })
-    this.notifySoon(agent.workspaceId)
-  }
-
-  setHandoff(agent: Agent, handoff: HandoffState | undefined): void {
-    const cur = this.status.get(agent.id)
-    if (!cur || cur.handoff === handoff) return
-    this.status.set(agent.id, { ...cur, handoff })
     this.notifySoon(agent.workspaceId)
   }
 

@@ -3,8 +3,6 @@ export default {
   // GridBoard
   'empty.noCells': 'Không có ô nào đang mở.',
   'empty.noAgents': 'Workspace này chưa có agent.',
-  'empty.noCellsHint': 'Bấm agent ở thanh bên để mở lại ô của nó, hoặc tạo agent mới.',
-  'empty.noAgentsHint': 'Tạo một agent để bắt đầu làm việc trong workspace này.',
   'modeMain': 'Kiểu xếp: Ô chính ở trên',
   'modeEven': 'Kiểu xếp: Chia đều trên / dưới',
   'dropMain': 'Thả để thành ô chính',

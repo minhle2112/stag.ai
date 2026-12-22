@@ -383,10 +383,6 @@ describe('Board: sự kiện để báo người dùng (thông báo Windows)', (
     board.hook(a, { hook_event_name: 'UserPromptSubmit' })
     board.hook(a, { hook_event_name: 'Interrupt' })
     expect(events).not.toHaveBeenCalled()
-    board.hook(a, { hook_event_name: 'UserPromptSubmit' })
-    board.setHandoff(a, 'asking')
-    board.hook(a, { hook_event_name: 'Stop' })
-    expect(events).not.toHaveBeenCalled()
   })
 
   it('task_done → báo xong việc (đóng thẻ bằng tay thì không)', async () => {

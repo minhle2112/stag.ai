@@ -246,6 +246,7 @@ function NewAgentDialog(): React.JSX.Element | null {
   return (
     <CreateAgentDialog
       initialKind={target.kind}
+      initialAdapterId={target.adapterId}
       suggestName={suggestName}
       takenNames={(agents ?? []).map((a) => a.name)}
       where={ws?.projects?.length ? (project ? { name: project.name, folder: project.folder } : { name: t('common.name.rootProject'), folder: null }) : undefined}

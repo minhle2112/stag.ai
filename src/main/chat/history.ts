@@ -12,6 +12,7 @@ const TAIL_BYTES = 3 * 1024 * 1024
 const MAX_ITEMS = 400
 
 /** Lời mở của app (xem agents.ts: `opening`). */
+// "Continue from the handoff…": lời mở của bản cũ, transcript cũ vẫn còn.
 const APP_OPENINGS = new Set(['Start a new session.', 'Continue from the handoff of the previous session.'])
 const AGENT_MESSAGE = /^\[stag\.ai\] (?:Message|Handoff) from agent "([^"]+)"[^\n]*:\n\n([\s\S]*)$/
 

@@ -52,7 +52,7 @@ Mẫu đầy đủ: `resources/plugin-catalog/stag-plugin-hello` (tool, nút g�
 | `entrypoints.ui` | Thư mục giao diện trong gói (slot `page` / `settingsPage`) |
 | `instanceConfigSchema` | JSON Schema object; trường `string` / `number` / `integer` / `boolean`, `enum`, `default`, `minimum` / `maximum`, `format: "url" \| "textarea"`. Cấu hình lưu dạng chữ thường, không ghi token / mật khẩu |
 | `tools` | Tên `a-z0-9_`. Agent thấy trong máy chủ MCP `stag` với tên `<id>__<tool>` (id đổi `.` `-` thành `_`), vd. `stag_hello__word_count`. Dùng được với Claude Code và Codex; không hỏi lại từng lần gọi (đã duyệt quyền) |
-| `events` | `agent.session.started`, `agent.session.stopped`, `agent.waiting`, `task.started`, `task.done`, `artifact.written`, `vault.note.changed`, `handoff.done`, `scope.conflict` (xem [Sự kiện](#sự-kiện)) |
+| `events` | `agent.session.started`, `agent.session.stopped`, `agent.waiting`, `task.started`, `task.done`, `artifact.written`, `vault.note.changed`, `scope.conflict` (xem [Sự kiện](#sự-kiện)) |
 | `jobs` | `{ key, displayName, description, schedule }`. `schedule` = cron 5 trường theo giờ máy (`*`, `*/n`, `a-b`, `a,b`; thứ 0 hoặc 7 = Chủ nhật) |
 | `webhooks` | `{ endpointKey, displayName, description }`. App cho mỗi điểm một địa chỉ cục bộ có mã bí mật |
 | `ui.slots` | Nút: `sidebar` (thanh bên), `globalToolbarButton` (thanh trên cùng), `agentMenu` (menu ⋯ của agent), mỗi nút có `open: { url, target: "browser" \| "external" }` (mẫu URL với `{config.x}`, `{workspace.name}`, `{workspace.path}`, `{workspace.id}`, `{agent.name}`, `{agent.id}`) hoặc `action` (gọi worker). Trang: `page` (tab cạnh Kanban / Agents / Artifacts, theo workspace đang xem), `settingsPage` (tab trong trang plugin ở Cài đặt → Plugin), có `path` = file `.html` trong `entrypoints.ui` (mặc định `index.html`). Widget: `dashboardWidget` (ô trong lưới agent, cũng có `path`, xem [Widget trong lưới agent](#widget-trong-lưới-agent)). Thanh trạng thái: `statusBarItem`, chữ = `displayName` hoặc lấy từ worker qua `dataKey`, `open` / `action` không bắt buộc (xem [Thanh trạng thái](#thanh-trạng-thái)) |
@@ -88,7 +88,6 @@ Mẫu đầy đủ: `resources/plugin-catalog/stag-plugin-hello` (tool, nút g�
 | `task.started` / `task.done` | Agent bắt đầu / xong việc | `title`, `scope` (started) |
 | `artifact.written` | Agent tạo / sửa file trong dự án (không gồm vault, thư mục ẩn, node_modules; mỗi file tối đa 1 sự kiện / 5 giây) | `path` (tương đối, "/"), `kind`: `write` \| `edit` |
 | `vault.note.changed` | Agent ghi note, hoặc bạn lưu / tạo note trong app (plugin tự ghi thì không báo; mỗi note tối đa 1 sự kiện / 5 giây) | `path` (trong vault), `by`: `agent` \| `user` (`user` thì không có `agentId`) |
-| `handoff.done` | Agent gọi `session_handoff`, app đóng phiên cũ và mở phiên mới | `percent` (% context, có thể null), `fromSessionId`, `summary` |
 | `scope.conflict` | Agent định sửa file thuộc việc đang mở của agent khác | `path`, `paths`, `ownerAgentId`, `ownerAgentName`, `taskTitle`, `entry`, `command?`, `decision`: `ask` (Claude Code hỏi trong terminal) \| `allowed` \| `denied` (bạn trả lời trong app, Codex) \| `blocked` (Khoá phạm vi đặt "Chặn luôn") \| `warned` (đặt "Chỉ cảnh báo", cho sửa) |
 
 Mọi sự kiện có `type`, `at`, `workspaceId`, và `agentId` / `agentName` khi biết. Plugin chỉ nhận sự kiện đã khai trong `events` và của workspace đang bật plugin.

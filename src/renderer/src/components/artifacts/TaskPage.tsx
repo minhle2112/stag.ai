@@ -1,4 +1,4 @@
-// Trang một việc ở tab Sản phẩm: tóm tắt bàn giao + thẻ các sản phẩm agent đã nộp.
+// Trang một việc ở tab Sản phẩm: tóm tắt + thẻ các sản phẩm agent đã nộp.
 import { useEffect, useRef, useState } from 'react'
 import { failureReason, latestVersion, needsYou, unseenVersions, type ArtifactRecord, type DocBlock } from '@shared/artifacts'
 import type { Workspace } from '@shared/types'
@@ -48,8 +48,8 @@ export function TaskPage({ ws, entry: e, running, onOpen }: { ws: Workspace; ent
         </div>
         {(e.summary || run) && (
           <div className="mt-3 rounded-r-md border border-l-2 border-line border-l-line-3 bg-panel px-3 py-2.5 leading-[1.55] text-muted select-text">
-            <b className="font-semibold text-fg">{run ? t('artifacts.task.workingLabel') : t('artifacts.task.handoffLabel')}</b>{' '}
-            {e.summary || (running ? t('artifacts.task.noHandoff') : t('artifacts.task.sessionClosed'))}
+            <b className="font-semibold text-fg">{run ? t('artifacts.task.workingLabel') : t('artifacts.task.summaryLabel')}</b>{' '}
+            {e.summary || (running ? t('artifacts.task.noSummary') : t('artifacts.task.sessionClosed'))}
           </div>
         )}
         {lastFail && (

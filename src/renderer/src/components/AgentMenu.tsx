@@ -7,7 +7,6 @@ import { useBoard } from '../store/board'
 import { runSlot, slotsOf, usePlugins } from '../store/plugins'
 import { useSettings } from '../store/settings'
 import { useUi } from '../store/ui'
-import { handoffNow } from './ContextBadge'
 import { ProjectMark } from './projects/ProjectMark'
 import { useT } from '../i18n'
 
@@ -27,7 +26,7 @@ export function MenuItem({ label, onClick, danger, hint }: { label: string; onCl
 }
 
 /**
- * Menu thao tác của một agent (thanh bên và tiêu đề ô dùng chung): mở ô, phiên mới / tiếp tục, bàn giao, dừng, đóng ô,
+ * Menu thao tác của một agent (thanh bên và tiêu đề ô dùng chung): mở ô, phiên mới / tiếp tục, dừng, đóng ô,
  * đổi tên, Model & effort, Connector, Skill, mục menu của plugin, xoá. `before` = mục riêng của nơi gọi.
  * `hideBrowser`: menu có thể rơi lên pane trình duyệt (view gốc nằm trên HTML) → ẩn view đó khi menu mở.
  */
@@ -130,7 +129,6 @@ export function AgentMenuPanel({
       {!shown && item(t('agents.menu.openCell'), () => openAgent(ws.id, agent.id))}
       {!running && !starting && item(terminal ? t('agents.menu.openTerminal') : t('agents.menu.newSession'), () => openAndStart(false))}
       {!terminal && !running && !starting && agent.lastSessionId && item(t('agents.menu.resume'), () => openAndStart(true))}
-      {!terminal && !external && running && item(t('agents.menu.handoff'), () => void handoffNow(agent.id))}
       {running &&
         item(terminal ? t('agents.menu.closeTerminal') : t('agents.menu.stopSession'), () =>
           void Promise.resolve(stop(agent.id)).catch((e) => window.alert(String((e as Error).message ?? e)))

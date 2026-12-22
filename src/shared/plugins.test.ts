@@ -99,10 +99,12 @@ describe('manifest plugin', () => {
 
   it('sự kiện mới và quyền files.read', () => {
     const w = { entrypoints: { worker: 'w.js' } }
-    const events = ['artifact.written', 'vault.note.changed', 'handoff.done', 'scope.conflict']
+    const events = ['artifact.written', 'vault.note.changed', 'scope.conflict']
     const m = parsePluginManifest(pkg({ ...w, capabilities: ['events.subscribe', 'files.read'], events })).manifest
     expect(m.events).toEqual(events)
     expect(m.capabilities).toEqual(['events.subscribe', 'files.read'])
+    // Sự kiện đã bỏ: plugin cũ còn khai thì bỏ qua, không báo lỗi.
+    expect(parsePluginManifest(pkg({ ...w, capabilities: ['events.subscribe'], events: ['handoff.done', 'task.done'] })).manifest.events).toEqual(['task.done'])
     for (const e of events) expect(PLUGIN_EVENTS[e as keyof typeof PLUGIN_EVENTS]).toBeTruthy()
     expect(PLUGIN_CAPABILITIES['files.read']).toBe('Đọc file trong thư mục dự án của workspace')
     // files.read đứng ngay trước http.outbound; không phải quyền nặng.

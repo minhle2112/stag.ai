@@ -1,6 +1,6 @@
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
-import type { AgentStatus, ContextUsage, HandoffSettings } from '@shared/types'
+import type { ContextUsage } from '@shared/types'
 import { exists, readText } from './fsutil'
 
 /**
@@ -110,40 +110,7 @@ export async function findGitBash(env: NodeJS.ProcessEnv = process.env): Promise
   return null
 }
 
-/** Agent vừa hết lượt bao lâu thì mới nhờ bàn giao (người dùng có thể đang đọc rồi gõ tiếp). */
-export const HANDOFF_SETTLE_MS = 3000
+/** Agent vừa hết lượt bao lâu thì mới gõ tin vào phiên của nó (người dùng có thể đang đọc rồi gõ tiếp). */
+export const INPUT_SETTLE_MS = 3000
 /** Người dùng gõ phím vào terminal gần đây thì chưa chen vào. */
-export const HANDOFF_TYPING_MS = 8000
-
-/**
- * Đã tới lúc tự nhờ agent bàn giao chưa: bật tự động, biết kích thước cửa sổ, vượt ngưỡng, agent đang chờ
- * vì hết lượt (không phải đang hỏi / xin quyền / bị ngắt), chờ đủ lâu, người dùng không đang gõ,
- * và chưa bàn giao (hoặc đã hỏng) trong phiên này.
- */
-export function handoffDue(
-  settings: HandoffSettings,
-  status: AgentStatus | undefined,
-  lastInputAt: number,
-  now: number
-): boolean {
-  if (!settings.autoHandoff || !status || status.handoff) return false
-  const pct = contextPercent(status.context)
-  if (pct == null || pct < settings.handoffPercent) return false
-  if (status.activity !== 'waiting' || (status.reason !== 'turn' && status.reason !== 'idle')) return false
-  if (now - Date.parse(status.since) < HANDOFF_SETTLE_MS) return false
-  return now - lastInputAt >= HANDOFF_TYPING_MS
-}
-
-/** Lời app gõ vào terminal để nhờ agent bàn giao (một dòng: xuống dòng sẽ bị coi là dán nhiều dòng). */
-export function handoffPrompt(percent: number | null, threshold: number | null): string {
-  const why =
-    percent != null && threshold != null
-      ? `your context window is ${Math.round(percent)}% full (handoff threshold ${threshold}%)`
-      : 'the user asked to continue in a fresh session'
-  return (
-    `[stag.ai] Handoff: ${why}. Stop the current work at a safe point, update the vault per its Memory Protocol, ` +
-    `then call the stag tool session_handoff with a complete handoff for your next session ` +
-    `(goal, what is done, what is left, key files and decisions, next step). ` +
-    `stag.ai will then close this session and open a new one that continues from your handoff. Do not ask the user anything.`
-  )
-}
+export const INPUT_TYPING_MS = 8000

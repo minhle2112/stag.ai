@@ -64,7 +64,6 @@ const EVENT_LABELS = {
   'task.done': 'plugins.event.task.done',
   'artifact.written': 'plugins.event.artifact.written',
   'vault.note.changed': 'plugins.event.vault.note.changed',
-  'handoff.done': 'plugins.event.handoff.done',
   'scope.conflict': 'plugins.event.scope.conflict'
 } as const satisfies Record<string, PlainKey>
 export const PLUGIN_EVENTS = liveLabels(EVENT_LABELS)
@@ -81,7 +80,6 @@ export interface PluginEvent {
    * - agent.waiting: reason; task.started: title, scope; task.done: title; agent.session.*: kind
    * - artifact.written: path (tương đối so với dự án, "/"), kind ('write' = tạo / ghi cả file, 'edit' = sửa)
    * - vault.note.changed: path (tương đối so với vault), by ('agent' | 'user'); by 'user' thì không có agentId
-   * - handoff.done: percent (% context lúc bàn giao, số nguyên; null nếu chưa biết), fromSessionId, summary (bản bàn giao)
    * - scope.conflict: path, paths, ownerAgentId, ownerAgentName, taskTitle, entry, command?, decision
    *   ('ask' = Claude Code hỏi trong terminal, 'allowed' / 'denied' = bạn trả lời trong app với Codex,
    *   'blocked' = chặn luôn, 'warned' = cho sửa, chỉ cảnh báo — theo Cài đặt → Khoá phạm vi)
@@ -275,6 +273,8 @@ export function parsePluginManifest(pkg: unknown): { manifest: PluginManifest; n
 
   const events: PluginEventType[] = []
   for (const ev of Array.isArray(m.events) ? m.events : []) {
+    // Sự kiện đã bỏ cùng tính năng bàn giao phiên: plugin cũ còn khai thì bỏ qua, không báo manifest hỏng.
+    if (ev === 'handoff.done') continue
     if (typeof ev !== 'string' || !(ev in PLUGIN_EVENTS)) fail('events', t('plugins.manifest.unknownEvent', { name: String(ev) }))
     if (!events.includes(ev as PluginEventType)) events.push(ev as PluginEventType)
   }

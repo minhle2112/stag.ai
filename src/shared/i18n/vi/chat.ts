@@ -143,8 +143,6 @@ export default {
   'tool.stag.taskDone': 'Xong việc',
   'tool.stag.taskList': 'Việc của đội',
   'tool.stag.taskListVerb': 'Xem việc của cả đội',
-  'tool.stag.handoff': 'Bàn giao',
-  'tool.stag.handoffVerb': 'Bàn giao sang phiên mới',
   'tool.perm.read': 'Đọc: {path}',
   'tool.perm.write': 'Ghi: {path}',
   'tool.perm.network': 'Mạng: bật',

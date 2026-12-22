@@ -6,7 +6,7 @@ import { useAgents, type WorkspaceAgents } from '../store/agents'
 import { useExternalAdapters } from '../store/externalAdapters'
 import { useBoard } from '../store/board'
 import { parseWidgetId, usePlugins, widgetsOf } from '../store/plugins'
-import { useHandoffFor, useSettings } from '../store/settings'
+import { useCompactFor, useSettings } from '../store/settings'
 import { useUi } from '../store/ui'
 import { contextView, statusView, type StatusMark } from '../status'
 import { attachTerminal, fitTerminal, focusTerminal } from '../terminals'
@@ -25,7 +25,7 @@ import { ProjectTabs } from './projects/ProjectTabs'
 import { useT } from '../i18n'
 
 /** Màu chữ trạng thái ở tiêu đề ô theo dấu trạng thái. */
-const MARK_TEXT: Record<StatusMark, string> = { ok: 'text-work', in: 'text-info', wa: 'text-wait', off: 'text-dim', tm: 'text-muted' }
+const MARK_TEXT: Record<StatusMark, string> = { ok: 'text-work', wa: 'text-wait', off: 'text-dim', tm: 'text-muted' }
 
 export function AgentGrid({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const t = useT()
@@ -80,9 +80,6 @@ export function AgentGrid({ workspace }: { workspace: Workspace }): React.JSX.El
                 : projects.length
                   ? t('agents.grid.emptyTitle', { name: t('common.name.rootProject') })
                   : undefined
-            }
-            emptyHint={
-              project ? t('agents.grid.emptyHintProject', { folder: project.folder }) : projects.length ? t('agents.grid.emptyHintRoot') : undefined
             }
           />
         )}
@@ -197,10 +194,10 @@ function CellBorder({ focused }: { focused: boolean }): React.JSX.Element {
   )
 }
 
-/** Thanh ngữ cảnh ở tiêu đề ô: thanh 40×3px (đỏ khi tới ngưỡng bàn giao), số chính xác nằm trong chú thích. */
+/** Thanh ngữ cảnh ở tiêu đề ô: thanh 40×3px (đỏ khi tới ngưỡng tự nén), số chính xác nằm trong chú thích. */
 function CtxMeter({ agentId, status }: { agentId: string; status: AgentStatus | undefined }): React.JSX.Element | null {
-  const handoff = useHandoffFor(agentId)
-  const v = contextView(status, handoff)
+  const compact = useCompactFor(agentId)
+  const v = contextView(status, compact)
   if (!v) return null
   const c = status?.context
   const pct = c?.size ? Math.min(100, (c.used / c.size) * 100) : null
@@ -213,7 +210,6 @@ function CtxMeter({ agentId, status }: { agentId: string; status: AgentStatus | 
         </span>
       )}
       <span className="@max-[200px]/cell:hidden">{v.text}</span>
-      {v.failed && <span className="text-danger">!</span>}
     </span>
   )
 }

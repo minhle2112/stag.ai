@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { claudeLogin, codexConfigModel, codexLogin, codexModels, independentSessionEnv, modelArgs, runCli } from './adapters'
+import { claudeLogin, codexConfigModel, codexLogin, codexModels, compactArgs, compactEnv, independentSessionEnv, modelArgs, runCli } from './adapters'
 import { codexArgs } from './codex'
 
 describe('modelArgs', () => {
@@ -94,5 +94,19 @@ describe('runCli (nút Kiểm tra)', () => {
     expect(r.ok).toBe(true)
     expect(r.out.trim()).toBe('fake 1.2.3 "--version"')
     await fs.rm(dir, { recursive: true, force: true })
+  })
+})
+
+describe('tự nén: compactArgs / compactEnv', () => {
+  it('mỗi CLI một cách; 0 = không truyền gì', () => {
+    expect(compactArgs('codex', 200_000)).toEqual(['-c', 'model_auto_compact_token_limit=200000'])
+    expect(compactEnv('claude', 200_000)).toEqual({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000' })
+    expect(compactEnv('antigravity', 200_000)).toEqual({ AGY_CLI_AUTO_COMPACT_OVERRIDE: '200000' })
+    expect(compactArgs('claude', 200_000)).toEqual([])
+    expect(compactEnv('codex', 200_000)).toEqual({})
+    for (const id of ['claude', 'codex', 'antigravity'] as const) {
+      expect(compactArgs(id, 0)).toEqual([])
+      expect(compactEnv(id, 0)).toEqual({})
+    }
   })
 })

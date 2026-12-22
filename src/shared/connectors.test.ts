@@ -86,10 +86,10 @@ describe('cài đặt', () => {
     const app = withConnectors([conn('a')]).app
     const next = patchApp(app, { connectors: { inherited: { 'claude:x': false } } })
     expect(next.connectors).toEqual({ items: app.connectors.items, inherited: { 'claude:x': false } })
-    expect(patchApp(app, { handoff: { autoHandoff: false } }).connectors).toBe(app.connectors)
+    expect(patchApp(app, { compact: { tokens: 200_000 } }).connectors).toBe(app.connectors)
   })
   it('patchOverrides: connectors null = bỏ', () => {
-    expect(patchOverrides({ connectors: { a: true }, handoff: { autoHandoff: false } }, { connectors: null })).toEqual({ handoff: { autoHandoff: false } })
+    expect(patchOverrides({ connectors: { a: true }, compact: { tokens: 200_000 } }, { connectors: null })).toEqual({ compact: { tokens: 200_000 } })
   })
 })
 

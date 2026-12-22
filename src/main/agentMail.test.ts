@@ -7,7 +7,7 @@ const st = (p: Partial<AgentStatus>): AgentStatus => ({ agentId: 'b', activity: 
 const item = (fromId: string, at = T, text = 'hi') => ({ fromId, fromName: fromId, text, at })
 
 describe('mailReady', () => {
-  it('chỉ khi hết lượt / để lâu, đã chờ đủ, người dùng không gõ, không bàn giao', () => {
+  it('chỉ khi hết lượt / để lâu, đã chờ đủ, người dùng không gõ', () => {
     expect(mailReady(st({}), 0, T)).toBe(true)
     expect(mailReady(st({ reason: 'idle' }), 0, T)).toBe(true)
     expect(mailReady(st({ activity: 'working', reason: undefined }), 0, T)).toBe(false)
@@ -16,7 +16,6 @@ describe('mailReady', () => {
     expect(mailReady(st({ reason: 'interrupted' }), 0, T)).toBe(false)
     expect(mailReady(st({ since: new Date(T - 1000).toISOString() }), 0, T)).toBe(false)
     expect(mailReady(st({}), T - 2000, T)).toBe(false)
-    expect(mailReady(st({ handoff: 'asking' }), 0, T)).toBe(false)
     expect(mailReady(undefined, 0, T)).toBe(false)
   })
 })

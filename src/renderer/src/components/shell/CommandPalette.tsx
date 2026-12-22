@@ -50,7 +50,7 @@ const SETTINGS: Array<[SettingsSection, PlainKey]> = [
   ['plugins', 'settings.nav.plugins'],
   ['secrets', 'settings.nav.secrets'],
   ['passwords', 'settings.nav.passwords'],
-  ['handoff', 'settings.nav.handoff'],
+  ['compact', 'settings.nav.compact'],
   ['scope', 'settings.nav.scope'],
   ['agentApi', 'settings.nav.agentApi'],
   ['vault', 'settings.nav.vault'],

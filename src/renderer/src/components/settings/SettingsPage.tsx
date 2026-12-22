@@ -12,7 +12,7 @@ import { SkillsSection } from './SkillsSection'
 import { PluginsSection } from './PluginsSection'
 import { GeneralSection } from './GeneralSection'
 import { AppearanceSection } from './AppearanceSection'
-import { HandoffSection } from './HandoffSection'
+import { CompactSection } from './CompactSection'
 import { ScopeSection } from './ScopeSection'
 import { AgentApiSection } from './AgentApiSection'
 import { BrowserSection } from './BrowserSection'
@@ -46,7 +46,7 @@ const NAV: NavItem[][] = [
     { id: 'passwords', label: 'settings.nav.passwords', icon: 'shield' }
   ],
   [
-    { id: 'handoff', label: 'settings.nav.handoff', icon: 'bot' },
+    { id: 'compact', label: 'settings.nav.compact', icon: 'bot' },
     { id: 'vault', label: 'settings.nav.vault', icon: 'vault' },
     { id: 'scope', label: 'settings.nav.scope', icon: 'lock' },
     { id: 'agentApi', label: 'settings.nav.agentApi', icon: 'code' },
@@ -137,8 +137,8 @@ function Section({ id }: { id: SettingsSection }): React.JSX.Element {
       return <SecretsSection />
     case 'passwords':
       return <PasswordsSection />
-    case 'handoff':
-      return <HandoffSection />
+    case 'compact':
+      return <CompactSection />
     case 'scope':
       return <ScopeSection />
     case 'agentApi':

@@ -108,7 +108,6 @@ export default {
   'agent.hookTimeout': 'stag.ai: chưa ai duyệt trong app (Cài đặt → Connector → Duyệt) — hỏi ở đây.',
   'agent.hookAllowed': 'stag.ai: người dùng đã cho phép trong app.',
   'agent.noSession': 'Agent không có phiên đang chạy',
-  'agent.handoffWait': 'Chờ agent hết lượt (đang chờ bạn trả lời) rồi hãy bàn giao',
   'agent.emptyMessage': 'Tin nhắn trống',
   'agent.messageTooLong': 'Tin quá dài (tối đa {max} ký tự)',
   'agent.commentOne': 'Góp ý từ tab {tab}',

@@ -146,14 +146,6 @@ const api = {
     rename: (agentId: string, name: string): Promise<Agent> => ipcRenderer.invoke(IPC.agentRename, agentId, name),
     /** Thứ tự agent của workspace ở thanh bên. */
     reorder: (workspaceId: string, orderedIds: string[]): Promise<void> => ipcRenderer.invoke(IPC.agentReorder, workspaceId, orderedIds),
-    /** Nhờ agent bàn giao rồi chuyển sang phiên mới (agent phải đang chờ bạn). */
-    handoff: (agentId: string): Promise<void> => ipcRenderer.invoke(IPC.agentHandoff, agentId),
-    /** Phiên cũ đã đóng sau khi bàn giao: mở phiên mới cho agent. */
-    onRestart(cb: (agentId: string) => void): () => void {
-      const fn = (_e: IpcRendererEvent, agentId: string): void => cb(agentId)
-      ipcRenderer.on(IPC.agentRestart, fn)
-      return () => ipcRenderer.removeListener(IPC.agentRestart, fn)
-    },
     /** Agent khác vừa tạo agent này qua Agent API: thêm ô + mở phiên. */
     onCreated(cb: (e: AgentCreatedEvent) => void): () => void {
       const fn = (_e: IpcRendererEvent, ev: AgentCreatedEvent): void => cb(ev)

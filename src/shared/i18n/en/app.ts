@@ -102,7 +102,6 @@ const en: EnNamespace<typeof vi> = {
   'agent.hookTimeout': 'stag.ai: nobody reviewed this in the app (Settings → Connectors → Review), asking here.',
   'agent.hookAllowed': 'stag.ai: allowed by the user in the app.',
   'agent.noSession': 'The agent has no running session',
-  'agent.handoffWait': 'Wait until the agent finishes its turn (it is waiting for your answer) before handing off',
   'agent.emptyMessage': 'The message is empty',
   'agent.messageTooLong': 'The message is too long (max {max} characters)',
   'agent.commentOne': 'Comment from the {tab} tab',

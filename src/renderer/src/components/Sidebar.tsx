@@ -8,7 +8,7 @@ import { useBoard } from '../store/board'
 import { useUi } from '../store/ui'
 import { useWorkspaces } from '../store/workspaces'
 import { startNewWorkspace } from '../store/workspaceFlow'
-import { useHandoffFor } from '../store/settings'
+import { useCompactFor } from '../store/settings'
 import { contextView, statusView } from '../status'
 import { AgentMenuPanel } from './AgentMenu'
 import { Icon } from './Icon'
@@ -199,7 +199,7 @@ function AgentRow({
   const selected = onAgentsTab && state.focused === agent.id
   const [menu, setMenu] = useState(false)
   const [renaming, setRenaming] = useState(false)
-  const handoff = useHandoffFor(agent.id)
+  const compact = useCompactFor(agent.id)
   const [dragging, setDragging] = useState(false)
 
   const running = !!state.running[agent.id]
@@ -210,7 +210,7 @@ function AgentRow({
   const grouped = !!ws.projects?.length
   const terminal = agentKind(agent) === 'terminal'
   const view = statusView(running, starting, status, agentKind(agent))
-  const ctx = running && !terminal ? contextView(status, handoff) : null
+  const ctx = running && !terminal ? contextView(status, compact) : null
 
   const tip =
     `${agent.name}${agent.role ? ` · ${agent.role}` : ''}\n${view.label}${ctx ? ` · ctx ${ctx.text}` : ''}` +
@@ -260,7 +260,7 @@ function AgentRow({
         <span className={`sdot ${view.mark}`} />
         <span className={`min-w-0 flex-1 truncate ${shown || running ? '' : 'text-dim'}`}>{agent.name}</span>
         {ctx && (
-          // % context: bình thường chỉ hiện khi rê chuột; gần / quá ngưỡng bàn giao thì luôn hiện.
+          // % context: bình thường chỉ hiện khi rê chuột; gần / quá ngưỡng tự nén thì luôn hiện.
           <span
             className={`shrink-0 font-mono text-[11px] tabular-nums ${ctx.tone === 'full' ? 'text-danger' : 'text-dim'} ${
               ctx.tone === 'normal' && !menu ? 'hidden group-hover:inline' : ''

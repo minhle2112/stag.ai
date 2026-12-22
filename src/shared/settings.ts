@@ -2,16 +2,17 @@ import { normalizeSkills, normalizeSkillToggles } from './skills'
 import { PLUGIN_ID_RE } from './plugins'
 import { t } from './i18n'
 import {
+  COMPACT_MAX,
+  COMPACT_MIN,
+  DEFAULT_COMPACT,
+  type CompactSettings,
   DEFAULT_ADAPTERS,
   DEFAULT_AGENT_API,
   DEFAULT_BROWSER,
   DEFAULT_GENERAL,
-  DEFAULT_HANDOFF,
   DEFAULT_MEMORY,
   DEFAULT_SCOPE,
   DEFAULT_VOICE,
-  HANDOFF_MAX,
-  HANDOFF_MIN,
   INDEX_BUDGET_MAX,
   INDEX_BUDGET_MIN,
   INDEX_KEEP_DAYS_MAX,
@@ -34,7 +35,6 @@ import {
   type CloseAction,
   type ExternalPagePolicy,
   type GeneralSettings,
-  type HandoffSettings,
   type MemorySettings,
   MEMORY_TOOL_MODES,
   type ModelSettings,
@@ -247,12 +247,29 @@ const EFFORT_RE = /^[a-z]{0,20}$/
 const str = (v: unknown, re: RegExp, d: string): string => (typeof v === 'string' && re.test(v.trim()) ? v.trim() : d)
 const text = (v: unknown, d: string, max: number): string => (typeof v === 'string' ? v.slice(0, max) : d)
 
-export function normalizeHandoff(raw: unknown): HandoffSettings {
-  const r = obj(raw)
-  return {
-    autoHandoff: bool(r.autoHandoff, DEFAULT_HANDOFF.autoHandoff),
-    handoffPercent: int(r.handoffPercent, DEFAULT_HANDOFF.handoffPercent, HANDOFF_MIN, HANDOFF_MAX)
-  }
+/** 0 (theo CLI) hoặc COMPACT_MIN…COMPACT_MAX; sai kiểu → `d`. */
+const compactTokens = (v: unknown, d: number): number => (v === 0 ? 0 : int(v, d, COMPACT_MIN, COMPACT_MAX))
+
+export function normalizeCompact(raw: unknown): CompactSettings {
+  return { tokens: compactTokens(obj(raw).tokens, DEFAULT_COMPACT.tokens) }
+}
+
+/** "200k", "1M", "200.000", "200000" → số token; số trần 100–1000 = nghìn (như Claude Code). '' → 0. Sai / ngoài khoảng → null. */
+export function parseTokens(text: string): number | null {
+  const v = text.trim().toLowerCase().replace(/\s+/g, '')
+  if (!v) return 0
+  const plain = /^\d{1,3}([.,]\d{3})+$/.test(v) ? v.replace(/[.,]/g, '') : v.replace(',', '.')
+  const m = /^(\d+(?:\.\d+)?)([km]?)$/.exec(plain)
+  if (!m) return null
+  const n = Number(m[1])
+  const tokens = Math.round(m[2] === 'm' ? n * 1_000_000 : m[2] === 'k' || (n >= 100 && n <= 1000) ? n * 1000 : n)
+  return tokens >= COMPACT_MIN && tokens <= COMPACT_MAX ? tokens : null
+}
+
+/** Ngược của parseTokens, không làm tròn: 200000 → "200k", 0 → ''. */
+export function tokensText(n: number): string {
+  if (!n) return ''
+  return n % 100_000 === 0 && n >= 1_000_000 ? `${n / 1_000_000}M` : n % 1000 === 0 ? `${n / 1000}k` : String(n)
 }
 
 export function normalizeGeneral(raw: unknown): GeneralSettings {
@@ -321,13 +338,9 @@ function normalizeModels(raw: unknown): SettingsOverrides['models'] | undefined 
 
 /** Ghi đè của một workspace / agent: chỉ giữ khoá hợp lệ; rỗng → null (= theo cấp trên hoàn toàn). */
 export function normalizeOverrides(raw: unknown): SettingsOverrides | null {
-  const h = obj(obj(raw).handoff)
-  const handoff: Partial<HandoffSettings> = {}
-  if (typeof h.autoHandoff === 'boolean') handoff.autoHandoff = h.autoHandoff
-  if (typeof h.handoffPercent === 'number' && Number.isFinite(h.handoffPercent))
-    handoff.handoffPercent = int(h.handoffPercent, DEFAULT_HANDOFF.handoffPercent, HANDOFF_MIN, HANDOFF_MAX)
   const out: SettingsOverrides = {}
-  if (Object.keys(handoff).length) out.handoff = handoff
+  const c = obj(obj(raw).compact)
+  if (typeof c.tokens === 'number' && Number.isFinite(c.tokens)) out.compact = normalizeCompact(c)
   const models = normalizeModels(obj(raw).models)
   if (models) out.models = models
   const connectors = normalizeToggles(obj(raw).connectors)
@@ -375,7 +388,7 @@ function normalizeMap(raw: unknown): Record<string, SettingsOverrides> {
 
 /**
  * Đọc nội dung settings.json bất kỳ phiên bản. Bản 1 (trước Settings S0) chỉ có
- * `{ autoHandoff, handoffPercent }` ở gốc → chuyển thành cấp app của bản 2.
+ * cài đặt bàn giao phiên (đã bỏ) → mặc định của bản 2.
  */
 export function normalizeSettings(raw: unknown): Settings {
   const r = obj(raw)
@@ -384,7 +397,7 @@ export function normalizeSettings(raw: unknown): Settings {
       version: 2,
       app: {
         general: normalizeGeneral({}),
-        handoff: normalizeHandoff(r),
+        compact: normalizeCompact({}),
         adapters: normalizeAdapters({}),
         connectors: normalizeConnectors({}),
         skills: normalizeSkills({}),
@@ -405,7 +418,7 @@ export function normalizeSettings(raw: unknown): Settings {
     version: 2,
     app: {
       general: normalizeGeneral(app.general),
-      handoff: normalizeHandoff(app.handoff),
+      compact: normalizeCompact(app.compact),
       adapters: normalizeAdapters(app.adapters, obj(app.general).terminalShell),
       connectors: normalizeConnectors(app.connectors),
       skills: normalizeSkills(app.skills),
@@ -425,7 +438,7 @@ export function normalizeSettings(raw: unknown): Settings {
 export function patchApp(app: AppSettings, patch: AppSettingsPatch): AppSettings {
   return {
     general: normalizeGeneral({ ...app.general, ...patch.general }),
-    handoff: normalizeHandoff({ ...app.handoff, ...patch.handoff }),
+    compact: normalizeCompact({ ...app.compact, ...patch.compact }),
     // Giá trị sai dạng trong patch → giữ giá trị đang có (không về mặc định).
     adapters: {
       claude: normalizeCli({ ...app.adapters.claude, ...patch.adapters?.claude }, app.adapters.claude),
@@ -464,13 +477,13 @@ export function pluginOn(s: Settings, id: string, workspaceId?: string | null, a
   return s.app.plugins.toggles[id] ?? true
 }
 
-/** Cài đặt bàn giao thực tế của một agent: app → workspace → agent (cấp sau thắng). */
-export function resolveHandoff(s: Settings, workspaceId: string | null | undefined, agentId: string | null | undefined): HandoffSettings {
-  return {
-    ...s.app.handoff,
-    ...(workspaceId ? s.workspaces[workspaceId]?.handoff : undefined),
-    ...(agentId ? s.agents[agentId]?.handoff : undefined)
-  }
+/** Ngưỡng tự nén thực tế của một agent (token, 0 = theo CLI): app → workspace → agent (cấp sau thắng). */
+export function resolveCompact(s: Settings, workspaceId: string | null | undefined, agentId: string | null | undefined): number {
+  return (
+    (agentId ? s.agents[agentId]?.compact?.tokens : undefined) ??
+    (workspaceId ? s.workspaces[workspaceId]?.compact?.tokens : undefined) ??
+    s.app.compact.tokens
+  )
 }
 
 /**

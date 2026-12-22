@@ -28,8 +28,6 @@ export interface McpContext {
   teammates(): Array<{ agent: Agent; running: boolean }>
   /** Ghi lại file .sessions/<id>.md sau khi việc đổi. */
   syncSessionFile(): Promise<void>
-  /** Lưu bản bàn giao rồi đóng phiên; app mở phiên mới đọc bản bàn giao đó. */
-  handoff(summary: string): Promise<void>
   /** Tool của plugin (Cài đặt → Plugin) bật cho agent này; tên đã có tiền tố plugin. */
   extraTools?: ExtraTool[]
   /** Cài đặt → Agent API thực tế của agent (đọc mỗi yêu cầu MCP); vắng = bật hết. */
@@ -279,9 +277,9 @@ export function createStagMcp(ctx: McpContext): McpServer {
     {
       title: 'Finish task',
       description:
-        'Call when your open task is done and the vault is updated. The task is closed; the summary goes into the Handoff section of your session file.',
+        'Call when your open task is done and the vault is updated. The task is closed; the summary goes into your session file and is shown to the user in the app.',
       inputSchema: {
-        summary: z.string().min(1).max(2000).describe('Handoff summary in the conversation language: what was done, what is left, what the next person needs to know'),
+        summary: z.string().min(1).max(2000).describe('Summary in the conversation language: what was done, what is left, what the next person needs to know'),
         log: z
           .string()
           .max(300)
@@ -322,32 +320,6 @@ export function createStagMcp(ctx: McpContext): McpServer {
           return `- ${who}: ${t ? describe(t) : 'no task yet'}`
         })
         return ok(lines.length ? lines.join('\n') : 'The workspace has no agents yet.')
-      } catch (e) {
-        return fail(e)
-      }
-    }
-  )
-
-  server.registerTool(
-    'session_handoff',
-    {
-      title: 'Hand off to a new session',
-      description:
-        'Call only when stag.ai asks you to hand off (a message starting with "[stag.ai] Handoff") or the user asks you to continue in a fresh session. Update the vault first. stag.ai saves your handoff, closes this session and opens a new one that starts from it. Your open task stays open.',
-      inputSchema: {
-        summary: z
-          .string()
-          .min(1)
-          .max(8000)
-          .describe(
-            'Everything your next session needs, in the conversation language: the goal, what is done, what is left, key files and decisions, the exact next step, and anything the user asked for that is still pending'
-          )
-      }
-    },
-    async ({ summary }) => {
-      try {
-        await ctx.handoff(summary)
-        return ok('Handoff saved. stag.ai will close this session in a few seconds and open a new one. Do nothing more.')
       } catch (e) {
         return fail(e)
       }

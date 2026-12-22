@@ -23,7 +23,6 @@ async function connect(browserTools: boolean | undefined): Promise<{ client: Cli
     browser: { agentNavigate: navigate } as unknown as BrowserService,
     teammates: () => [],
     syncSessionFile: async () => {},
-    handoff: async () => {},
     browserTools
   })
   const [a, b] = InMemoryTransport.createLinkedPair()
@@ -47,7 +46,7 @@ describe('tool trình duyệt theo Cài đặt', () => {
     const { client } = await connect(false)
     const list = await names(client)
     expect(list.some((n) => n.startsWith('browser_'))).toBe(false)
-    expect(list).toEqual(expect.arrayContaining(['task_start', 'task_list', 'session_handoff']))
+    expect(list).toEqual(expect.arrayContaining(['task_start', 'task_list']))
     // Liệt kê lần nữa vẫn ẩn (không để lại trạng thái).
     expect((await names(client)).some((n) => n.startsWith('browser_'))).toBe(false)
   })
@@ -117,8 +116,7 @@ describe('tool agent_list / adapter_models (Agent API A1)', () => {
       browser: {} as BrowserService,
       teammates: () => [],
       syncSessionFile: sync,
-      handoff: async () => {},
-      ...(withTeam ? { team } : {})
+        ...(withTeam ? { team } : {})
     })
     const [a, b] = InMemoryTransport.createLinkedPair()
     const c = new Client({ name: 'test', version: '0' })
@@ -254,7 +252,7 @@ describe('tool agent_list / adapter_models (Agent API A1)', () => {
 
   it('project_list: workspace chưa có project', async () => {
     const one = { ...team, projects: () => [team.projects()[0]] }
-    const server = createStagMcp({ agent, workspace, board: {} as Board, browser: {} as BrowserService, teammates: () => [], syncSessionFile: sync, handoff: async () => {}, team: one })
+    const server = createStagMcp({ agent, workspace, board: {} as Board, browser: {} as BrowserService, teammates: () => [], syncSessionFile: sync, team: one })
     const [a, b] = InMemoryTransport.createLinkedPair()
     const c = new Client({ name: 'test', version: '0' })
     await Promise.all([server.connect(a), c.connect(b)])
@@ -305,8 +303,7 @@ describe('tool artifact_publish / artifact_reply (tab Sản phẩm)', () => {
       browser: {} as BrowserService,
       teammates: () => [],
       syncSessionFile: async () => {},
-      handoff: async () => {},
-      artifacts: { publish, reply }
+        artifacts: { publish, reply }
     })
     const [a, b] = InMemoryTransport.createLinkedPair()
     const client = new Client({ name: 'test', version: '0' })

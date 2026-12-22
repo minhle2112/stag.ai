@@ -147,20 +147,6 @@ export const useAgents = create<AgentsState>((set, get) => {
   }
 
   startTerminalBus()
-  // Agent đã bàn giao, phiên cũ vừa đóng: mở phiên mới trong cùng ô (phiên mới tự đọc bản bàn giao).
-  window.stag.agent.onRestart((agentId) => {
-    for (const [wsId, w] of Object.entries(get().byWs)) {
-      if (!w.agents.some((a) => a.id === agentId)) continue
-      if (w.running[agentId]) {
-        patch(wsId, (cur) => {
-          const running = { ...cur.running }
-          delete running[agentId]
-          return { running }
-        })
-      }
-      void get().start(wsId, agentId, false)
-    }
-  })
   // Agent khác vừa tạo agent này (Agent API, người dùng đã xác nhận): thêm vào danh sách, thêm ô vào cuối lưới và tự
   // mở phiên (như tạo từ hộp thoại). Workspace chưa tải thì tải trước (snapshot đã có agent mới).
   window.stag.agent.onCreated(async ({ agent, open }) => {

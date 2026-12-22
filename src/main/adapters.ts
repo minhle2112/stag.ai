@@ -85,6 +85,21 @@ export function modelArgs(id: CliAdapterId, m: ModelSettings): string[] {
   return out
 }
 
+/** Ngưỡng tự nén (token, 0 = theo CLI). Codex: khoá cấu hình qua `-c` (app-server cũng nhận). */
+export function compactArgs(id: CliAdapterId, tokens: number): string[] {
+  return id === 'codex' && tokens ? ['-c', `model_auto_compact_token_limit=${tokens}`] : []
+}
+
+/**
+ * Claude Code và Antigravity: biến môi trường. Với Claude, biến thắng cả `--autocompact` lẫn settings.json, và bản cũ
+ * không biết thì bỏ qua (cờ lạ thì không mở được phiên). Biến của agy không có trong tài liệu, chỉ thấy trong `/context`
+ * và file chạy 1.6.2.
+ */
+export function compactEnv(id: CliAdapterId, tokens: number): Record<string, string> {
+  if (!tokens) return {}
+  if (id === 'claude') return { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(tokens) }
+  return id === 'antigravity' ? { AGY_CLI_AUTO_COMPACT_OVERRIDE: String(tokens) } : {}
+}
 
 /** Model trong ~/.claude/settings.json. */
 export async function claudeConfigModel(home = claudeConfigDir()): Promise<string | null> {
@@ -189,9 +204,14 @@ export class AdapterService {
     return parseEnv(this.settings.get().app.adapters[id].env).vars
   }
 
-  /** Cờ người dùng chọn cho một phiên của agent: model / mức suy nghĩ (app → workspace → agent) + tham số thêm. */
+  /** Biến môi trường cho một phiên của agent: như env(), thêm ngưỡng tự nén của Claude Code / Antigravity. */
+  sessionEnv(id: CliAdapterId, agent: { id: string; workspaceId: string }): Record<string, string> {
+    return { ...this.env(id), ...compactEnv(id, this.settings.compactFor(agent)) }
+  }
+
+  /** Cờ người dùng chọn cho một phiên của agent: model / mức suy nghĩ, tự nén (app → workspace → agent) + tham số thêm. */
   launchArgs(id: CliAdapterId, agent: { id: string; workspaceId: string }): string[] {
-    return [...modelArgs(id, this.settings.modelFor(id, agent)), ...splitArgs(this.settings.get().app.adapters[id].extraArgs)]
+    return [...modelArgs(id, this.settings.modelFor(id, agent)), ...compactArgs(id, this.settings.compactFor(agent)), ...splitArgs(this.settings.get().app.adapters[id].extraArgs)]
   }
 
   /** Kiểm tra CLI trên máy: file chạy, phiên bản, đăng nhập, model gợi ý. Không gọi model (không tốn quota). */

@@ -53,7 +53,6 @@ async function connect(mode: MemoryToolsMode = 'full', projectId?: string): Prom
     browser: {} as BrowserService,
     teammates: () => [],
     syncSessionFile: async () => {},
-    handoff: async () => {},
     memory: { service, mode, touched: (t) => touched.push(...t) }
   })
   const [a, b] = InMemoryTransport.createLinkedPair()

@@ -307,6 +307,8 @@ export interface CreateAgentRequest {
   /** Model / mức suy nghĩ riêng của agent (ghi đè cấp agent ở Cài đặt → Adapter); bỏ trống = theo cài đặt. */
   model?: string
   effort?: string
+  /** Tự nén ở chừng này token (ghi đè cấp agent); bỏ trống = theo cài đặt. */
+  compactTokens?: number
   /** Việc đầu tiên: thành lời mở của phiên đầu tiên (thay lời chào). */
   firstTask?: string
   /** Phạm vi làm việc dự kiến (thư mục / glob), kèm vào lời mở để agent dùng khi task_start. */
@@ -361,13 +363,6 @@ export interface ContextUsage {
   at: string
 }
 
-/**
- * Bàn giao sang phiên mới khi context gần đầy: 'asking' = app đã nhờ agent viết bản bàn giao,
- * 'restarting' = đã có bản bàn giao, đang đóng phiên cũ / mở phiên mới, 'failed' = agent hết lượt mà
- * không bàn giao (không thử lại trong phiên này).
- */
-export type HandoffState = 'asking' | 'restarting' | 'failed'
-
 export interface AgentStatus {
   agentId: string
   activity: AgentActivity
@@ -376,10 +371,8 @@ export interface AgentStatus {
   tool?: string
   since: string
   context?: ContextUsage
-  handoff?: HandoffState
 }
 
-/** Bàn giao khi context gần đầy. Đặt được ở cấp app, ghi đè theo workspace / agent. */
 /**
  * Khoá phạm vi (Settings S5): agent định sửa vào phạm vi việc đang mở của agent khác thì
  * `ask` = hỏi bạn (Claude: hộp quyền trong terminal; Codex: hộp thoại của app), `block` = chặn luôn,
@@ -454,16 +447,16 @@ export interface VoiceReplacement {
   to: string
 }
 
-export interface HandoffSettings {
-  /** Tự bàn giao sang phiên mới khi context đạt `handoffPercent`. */
-  autoHandoff: boolean
-  /** Ngưỡng % cửa sổ context để bàn giao (HANDOFF_MIN…HANDOFF_MAX). */
-  handoffPercent: number
+/** Tự nén (auto-compact) context của phiên agent. Đặt được ở cấp app, ghi đè theo workspace / agent. */
+export interface CompactSettings {
+  /** Nén khi context tới chừng này token (COMPACT_MIN…COMPACT_MAX); 0 = theo mặc định của CLI. */
+  tokens: number
 }
 
-export const HANDOFF_MIN = 20
-/** Claude Code tự compact ở khoảng 96,7% cửa sổ 1M (và ở 100% cửa sổ 200k): bàn giao phải trước đó. */
-export const HANDOFF_MAX = 95
+/** Claude Code coi số nhỏ hơn 100k là 100k. */
+export const COMPACT_MIN = 100_000
+/** Lớn hơn cửa sổ của model thì CLI tự hạ xuống bằng cửa sổ. */
+export const COMPACT_MAX = 2_000_000
 
 /** Shell cho ô Terminal. Không có trên máy thì dùng PowerShell. */
 export type ShellId = 'powershell' | 'pwsh' | 'gitbash' | 'cmd'
@@ -658,7 +651,7 @@ export const INDEX_KEEP_DAYS_MAX = 90
 /** Cài đặt cấp app. */
 export interface AppSettings {
   general: GeneralSettings
-  handoff: HandoffSettings
+  compact: CompactSettings
   adapters: AdaptersSettings
   connectors: ConnectorsSettings
   skills: SkillsSettings
@@ -687,7 +680,7 @@ export interface SkillsSettings {
 
 /** Phần ghi đè ở cấp workspace / agent; thiếu khoá = theo cấp trên. */
 export interface SettingsOverrides {
-  handoff?: Partial<HandoffSettings>
+  compact?: Partial<CompactSettings>
   /** Model / mức suy nghĩ theo CLI (ở cấp agent chỉ CLI của agent đó có tác dụng). */
   models?: Partial<Record<CliAdapterId, Partial<ModelSettings>>>
   /** Bật / tắt connector (id) hoặc máy chủ MCP có sẵn (`claude:<tên>` / `codex:<tên>`). */
@@ -720,7 +713,7 @@ export interface Settings {
 /** Sửa cấp app: chỉ các trường có mặt. */
 export interface AppSettingsPatch {
   general?: Partial<GeneralSettings>
-  handoff?: Partial<HandoffSettings>
+  compact?: Partial<CompactSettings>
   adapters?: {
     claude?: Partial<CliAdapterSettings>
     codex?: Partial<CliAdapterSettings>
@@ -743,7 +736,7 @@ export interface AppSettingsPatch {
 
 export type OverrideLevel = 'workspace' | 'agent'
 
-export const DEFAULT_HANDOFF: HandoffSettings = { autoHandoff: true, handoffPercent: 80 }
+export const DEFAULT_COMPACT: CompactSettings = { tokens: 0 }
 export const DEFAULT_SCOPE: ScopeLockSettings = { mode: 'ask', guessShell: true, exempt: [] }
 export const DEFAULT_AGENT_API: AgentApiSettings = { manage: true, message: true, confirmCreate: true, read: true }
 export const DEFAULT_MEMORY: MemorySettings = {
@@ -785,7 +778,7 @@ export const DEFAULT_ADAPTERS: AdaptersSettings = {
 }
 export const DEFAULT_SETTINGS: Settings = {
   version: 2,
-  app: { general: DEFAULT_GENERAL, handoff: DEFAULT_HANDOFF, adapters: DEFAULT_ADAPTERS, connectors: { items: [], inherited: {} }, skills: { toggles: {} }, plugins: { toggles: {} }, scope: DEFAULT_SCOPE, agentApi: DEFAULT_AGENT_API, browser: DEFAULT_BROWSER, voice: DEFAULT_VOICE, memory: DEFAULT_MEMORY, computer: DEFAULT_COMPUTER },
+  app: { general: DEFAULT_GENERAL, compact: DEFAULT_COMPACT, adapters: DEFAULT_ADAPTERS, connectors: { items: [], inherited: {} }, skills: { toggles: {} }, plugins: { toggles: {} }, scope: DEFAULT_SCOPE, agentApi: DEFAULT_AGENT_API, browser: DEFAULT_BROWSER, voice: DEFAULT_VOICE, memory: DEFAULT_MEMORY, computer: DEFAULT_COMPUTER },
   workspaces: {},
   agents: {}
 }

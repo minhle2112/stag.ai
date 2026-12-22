@@ -81,10 +81,6 @@ export const IPC = {
   settingsSet: 'settings:set',
   /** main → renderer: cài đặt vừa đổi. */
   settingsChanged: 'settings:changed',
-  /** Người dùng bấm "Bàn giao sang phiên mới". */
-  agentHandoff: 'agent:handoff',
-  /** main → renderer: phiên cũ đã đóng sau khi bàn giao, mở phiên mới cho agent (kèm agentId). */
-  agentRestart: 'agent:restart',
   /** main → renderer: agent vừa được tạo qua Agent API (AgentCreatedEvent): thêm ô + mở phiên. */
   agentCreated: 'agent:created',
   /** main → renderer: danh sách yêu cầu của agent chờ người dùng xác nhận (AgentRequest[]). */

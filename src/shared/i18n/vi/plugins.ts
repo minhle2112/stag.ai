@@ -8,7 +8,7 @@ export default {
   'cap.instance.settings.register': 'Thêm trang cài đặt riêng trong Cài đặt → Plugin',
   'cap.agent.tools.register': 'Thêm tool cho agent (qua máy chủ MCP stag)',
   'cap.events.subscribe':
-    'Nhận sự kiện của app (phiên agent mở / đóng, agent chờ bạn, việc bắt đầu / xong, agent tạo / sửa file, note vault đổi, bàn giao phiên, đụng phạm vi việc của agent khác)',
+    'Nhận sự kiện của app (phiên agent mở / đóng, agent chờ bạn, việc bắt đầu / xong, agent tạo / sửa file, note vault đổi, đụng phạm vi việc của agent khác)',
   'cap.agents.read': 'Xem danh sách workspace, agent và trạng thái của họ',
   'cap.agent.sessions.send': 'Gõ chữ vào terminal của agent đang chạy',
   'cap.board.read': 'Xem danh sách việc của agent',
@@ -32,7 +32,6 @@ export default {
   'event.task.done': 'Agent xong việc',
   'event.artifact.written': 'Agent tạo / sửa file trong dự án',
   'event.vault.note.changed': 'Note trong vault được ghi (agent hoặc bạn sửa)',
-  'event.handoff.done': 'Agent bàn giao xong, app mở phiên mới',
   'event.scope.conflict': 'Agent định sửa file thuộc việc đang mở của agent khác',
 
   // Lỗi manifest (stagPlugin.<trường>: …)

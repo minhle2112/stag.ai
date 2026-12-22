@@ -1,37 +1,25 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { agentNameProblem, sameAgentName } from '@shared/agentName'
-import { MODEL_RE } from '@shared/settings'
+import { MODEL_RE, parseTokens } from '@shared/settings'
 import type { AdapterModel, AgentCell, AgentKind, PermissionMode } from '@shared/types'
 import { permissionModes } from '../permissionModes'
-import { useExternalAdapters } from '../store/externalAdapters'
 import { useSettings } from '../store/settings'
-import { Icon } from './Icon'
+import { KindPicker, useKindOptions, type KindOption } from './createAgent/KindPicker'
+import { CellArt, ChoiceCard, ChoiceIcon, Field, FIELD, KindIcon, Stepper } from './createAgent/parts'
+import { Icon, type IconName } from './Icon'
 import { Button, Modal } from './Modal'
-import { Seg } from './ui/Seg'
-import { tx, useT } from '../i18n'
+import { AgentAvatar } from './ui/AgentAvatar'
+import { TokensInput } from './ui/TokensInput'
+import { useT } from '../i18n'
 import type { PlainKey } from '@shared/i18n'
 
 const ROLES = ['Lead', 'Dev', 'QA', 'Docs']
 
-/** Một lựa chọn "Loại": adapter có sẵn, hoặc adapter ngoài (key `ext:<id>`). */
-interface KindOption {
-  key: string
-  kind: AgentKind
-  adapterId?: string
-  label: string
-  hint: string
-}
-
-const KINDS: Array<Omit<KindOption, 'hint'> & { hint: PlainKey }> = [
-  { key: 'claude', kind: 'claude', label: 'Claude Code', hint: 'agents.create.hintClaude' },
-  { key: 'codex', kind: 'codex', label: 'Codex', hint: 'agents.create.hintCodex' },
-  { key: 'antigravity', kind: 'antigravity', label: 'Antigravity', hint: 'agents.create.hintAntigravity' },
-  { key: 'terminal', kind: 'terminal', label: 'Terminal', hint: 'agents.create.hintTerminal' }
-]
-
 interface Props {
-  /** Loại chọn sẵn khi mở hộp thoại (mặc định: loại đầu tiên đang bật). */
+  /** Loại chọn sẵn khi mở hộp thoại: vào thẳng bước 2 (thẻ loại ở màn hình trống, "Terminal mới"). */
   initialKind?: AgentKind
+  /** Kèm `initialKind: 'external'`: adapter ngoài nào. */
+  initialAdapterId?: string
   /** Tên gợi ý theo loại ô ("Agent 3", "Terminal 1"). */
   suggestName: (kind: AgentKind) => string
   /** Tên các agent đã có trong workspace, để báo trùng ngay khi gõ. */
@@ -48,6 +36,7 @@ interface Props {
     cell?: AgentCell
     model?: string
     effort?: string
+    compactTokens?: number
     firstTask?: string
     scope?: string
   }) => Promise<void>
@@ -64,28 +53,24 @@ const EFFORT_LABEL: Record<string, PlainKey> = {
 }
 const FALLBACK_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 
-const FIELD = 'w-full rounded-md border border-line-2 bg-bg px-2 py-1.5 outline-none focus:border-accent'
+const MODE_ICON: Record<PermissionMode, IconName> = { default: 'ask', acceptEdits: 'pen', auto: 'wand', plan: 'eye' }
 
-export function CreateAgentDialog({ initialKind, suggestName, takenNames, where, onCancel, onSubmit }: Props): React.JSX.Element {
+/** Bước: 0 = chọn loại, 1 = agent là ai / làm gì (terminal: chỉ tên), 2 = cách chạy (terminal không có). */
+type Step = 0 | 1 | 2
+
+/** Bấm chuột trong chừng này (ms) sau khi mở hộp / đổi bước là cú thứ hai của nhấp đúp: bỏ qua. */
+const SETTLE_MS = 500
+
+export function CreateAgentDialog({ initialKind, initialAdapterId, suggestName, takenNames, where, onCancel, onSubmit }: Props): React.JSX.Element {
   const t = useT()
   const adapters = useSettings((s) => s.value.app.adapters)
-  const builtin: KindOption[] = KINDS.map((k) => ({ ...k, hint: t(k.hint) }))
-  const external = useExternalAdapters((s) => s.items)
-  // Adapter tắt ở Cài đặt → Adapter không hiện ở đây. Tắt hết thì vẫn hiện đủ (không để hộp này cụt).
-  const all: KindOption[] = [
-    ...builtin.filter((k) => adapters[k.kind as 'claude' | 'codex' | 'antigravity' | 'terminal'].enabled),
-    ...external
-      .filter((a) => a.enabled)
-      .map((a) => ({
-        key: `ext:${a.manifest.id}`,
-        kind: 'external' as const,
-        adapterId: a.manifest.id,
-        label: a.manifest.label,
-        hint: a.manifest.description || t('agents.create.hintExternal')
-      }))
-  ]
-  const kinds = all.length ? all : builtin
-  const first = (initialKind ? kinds.find((k) => k.kind === initialKind) : undefined) ?? kinds[0]
+  const kinds = useKindOptions()
+  const preset = initialKind ? kinds.find((k) => k.kind === initialKind && k.adapterId === initialAdapterId) : undefined
+  const first = preset ?? kinds[0]
+  // Đã biết loại (mở sẵn, hoặc chỉ có một loại) thì bỏ qua bước chọn.
+  const [step, setStep] = useState<Step>(preset || kinds.length === 1 ? 1 : 0)
+  /** Đã chọn loại lần nào chưa (chưa thì bước 1 không đánh dấu thẻ nào). */
+  const [picked, setPicked] = useState(!!preset || kinds.length === 1)
   const [key, setKey] = useState(first.key)
   const opt = kinds.find((k) => k.key === key) ?? kinds[0]
   const kind = opt.kind
@@ -96,10 +81,10 @@ export function CreateAgentDialog({ initialKind, suggestName, takenNames, where,
   const [mode, setMode] = useState<PermissionMode>(defaultMode(first.kind))
   const [cell, setCell] = useState<AgentCell>('cli')
   const [firstTask, setFirstTask] = useState('')
-  const [more, setMore] = useState(false)
   const [model, setModel] = useState('')
   const [effort, setEffort] = useState('')
   const [scope, setScope] = useState('')
+  const [compact, setCompact] = useState('')
   const [models, setModels] = useState<AdapterModel[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -107,9 +92,11 @@ export function CreateAgentDialog({ initialKind, suggestName, takenNames, where,
   const cli = kind === 'claude' || kind === 'codex' || kind === 'antigravity'
   // Ô chat: chỉ Claude Code và Codex (Antigravity chỉ có ô CLI).
   const chatable = kind === 'claude' || kind === 'codex'
-  // Gợi ý model / effort của adapter (chạy CLI hỏi danh sách; lỗi thì để ô nhập tay).
+  const last: Step = terminal ? 1 : 2
+  // Gợi ý model / effort của adapter (chạy CLI hỏi danh sách; lỗi thì để ô nhập tay). Chỉ hỏi khi tới bước 3.
+  const wantModels = cli && step === 2
   useEffect(() => {
-    if (!cli || !more) return
+    if (!wantModels) return
     let alive = true
     window.stag.settings
       .checkAdapter(kind as 'claude' | 'codex' | 'antigravity')
@@ -118,18 +105,52 @@ export function CreateAgentDialog({ initialKind, suggestName, takenNames, where,
     return () => {
       alive = false
     }
-  }, [cli, kind, more])
+  }, [wantModels, kind])
 
   const trimmed = name.trim()
   const problem =
     agentNameProblem(trimmed) ??
     (takenNames.some((n) => sameAgentName(n, trimmed)) ? t('agents.name.taken', { name: trimmed }) : null)
   const modelBad = !MODEL_RE.test(model.trim())
+  const compactTokens = parseTokens(compact)
+  const runBad = cli && (modelBad || compactTokens === null)
   const modelInfo = models.find((m) => m.id === model.trim())
   const efforts = modelInfo?.efforts.length ? modelInfo.efforts : models.length ? [...new Set(models.flatMap((m) => m.efforts))] : FALLBACK_EFFORTS
+  const effortText = (e: string): string => (EFFORT_LABEL[e] ? `${t(EFFORT_LABEL[e])} (${e})` : e)
+  const modes = permissionModes(kind)
+
+  // Hộp đổi cỡ theo bước nên cú bấm thứ hai của nhấp đúp có thể rơi vào nút tạo hoặc nền mờ (đóng hộp, mất chữ đã gõ).
+  const movedAt = useRef(performance.now())
+  const settled = (): boolean => performance.now() - movedAt.current > SETTLE_MS
+  const click = (fn: () => void) => () => {
+    if (settled()) fn()
+  }
+
+  function pick(k: KindOption): void {
+    if (k.key !== key) {
+      // Tên còn là tên gợi ý của loại cũ thì đổi theo loại mới. Quyền, model, effort mỗi loại một danh sách → về mặc định.
+      if (name === suggestName(kind)) setName(suggestName(k.kind))
+      setMode(defaultMode(k.kind))
+      setModel('')
+      setEffort('')
+      setModels([])
+      setKey(k.key)
+    }
+    setPicked(true)
+    go(1)
+  }
+
+  function go(s: Step): void {
+    setError(null)
+    movedAt.current = performance.now()
+    setStep(s)
+  }
 
   async function submit(): Promise<void> {
-    if (busy || problem || modelBad) return
+    if (busy) return
+    // Lỗi nằm ở bước khác (vd. tên vừa bị agent khác lấy, model sai rồi quay lại bấm "Tạo luôn"): mở đúng bước đó.
+    if (problem) return go(1)
+    if (runBad) return go(2)
     setBusy(true)
     setError(null)
     try {
@@ -137,11 +158,12 @@ export function CreateAgentDialog({ initialKind, suggestName, takenNames, where,
         kind,
         adapterId: opt.adapterId,
         name: trimmed,
-        role: role.trim(),
+        role: terminal ? '' : role.trim(),
         permissionMode: mode,
         ...(chatable && cell === 'chat' ? { cell } : {}),
         ...(cli && model.trim() ? { model: model.trim() } : {}),
         ...(cli && effort ? { effort } : {}),
+        ...(cli && compactTokens ? { compactTokens } : {}),
         ...(!terminal && firstTask.trim() ? { firstTask: firstTask.trim() } : {}),
         ...(!terminal && scope.trim() ? { scope: scope.trim() } : {})
       })
@@ -151,152 +173,174 @@ export function CreateAgentDialog({ initialKind, suggestName, takenNames, where,
     }
   }
 
+  function next(): void {
+    if (step === last) void submit()
+    else if (step === 1 && !problem) go(2)
+  }
+
+  const steps = [
+    { label: picked ? opt.label : t('agents.req.kind'), icon: <KindIcon kind={kind} size="s" /> },
+    { label: terminal ? t('agents.create.stepName') : t('agents.create.stepWho') },
+    ...(terminal ? [] : [{ label: t('agents.create.stepRun') }])
+  ]
+  /** "Tạo luôn" sẽ chạy với gì (quyền, kiểu ô, model): hiện khi rê chuột lên nút. */
+  const summary = [
+    ...(cli ? [modes.find((m) => m.id === mode)?.label ?? mode] : []),
+    ...(chatable ? [cell === 'chat' ? 'Chat' : 'CLI'] : []),
+    ...(cli ? [model.trim() || t('agents.create.modelDefault')] : []),
+    ...(cli && effort ? [effortText(effort)] : []),
+    ...(cli && compactTokens ? [`${t('compact.at')} ${compact.trim()}`] : [])
+  ].join(' · ')
+  const create = busy ? t('agents.create.creating') : terminal ? t('agents.create.okTerminal') : t('agents.create.okAgent')
+
   return (
     <Modal
-      title={`${terminal ? t('agents.create.titleTerminal') : t('agents.create.titleAgent')}${where ? ` · ${where.name}` : ''}`}
-      width="w-[520px]"
-      onClose={busy ? undefined : onCancel}
+      title={<span data-tip={where?.folder ?? undefined}>{`${picked && terminal ? t('agents.create.titleTerminal') : t('agents.create.titleAgent')}${where ? ` · ${where.name}` : ''}`}</span>}
+      width="w-[560px]"
+      onClose={busy ? undefined : click(onCancel)}
       footer={
         <>
-          <Button onClick={onCancel} disabled={busy}>
-            {t('common.cancel')}
-          </Button>
-          <Button primary onClick={submit} disabled={busy || !!problem || modelBad}>
-            {busy ? t('agents.create.creating') : terminal ? t('agents.create.okTerminal') : t('agents.create.okAgent')}
-          </Button>
+          {step > 0 && (
+            <div className="mr-auto">
+              <Button variant="ghost" onClick={click(() => go((step - 1) as Step))} disabled={busy}>
+                <Icon name="al" size="s" />
+                {t('common.back')}
+              </Button>
+            </div>
+          )}
+          {step === 0 && (
+            <Button onClick={onCancel} disabled={busy}>
+              {t('common.cancel')}
+            </Button>
+          )}
+          {step === 1 && !terminal && (
+            <span data-tip={summary || undefined}>
+              <Button onClick={click(() => void submit())} disabled={busy || !!problem}>
+                {busy ? t('agents.create.creating') : t('agents.create.now')}
+              </Button>
+            </span>
+          )}
+          {step > 0 && (
+            <Button primary onClick={click(next)} disabled={busy || (step === 1 && !!problem) || (step === 2 && runBad)}>
+              {step === last ? create : t('common.next')}
+              {step !== last && <Icon name="ar" size="s" />}
+            </Button>
+          )}
         </>
       }
     >
       <form
+        className="px-2.5 pt-2 pb-2.5"
+        onKeyDown={(e) => {
+          // Giữ phím Enter không được chạy một mạch qua các bước rồi tạo luôn agent.
+          if (e.key === 'Enter' && e.repeat && !(e.target instanceof HTMLTextAreaElement)) e.preventDefault()
+        }}
         onSubmit={(e) => {
           e.preventDefault()
-          submit()
+          next()
         }}
       >
-        <Label text={t('agents.req.kind')}>
-          <div
-            role="radiogroup"
-            aria-label={t('agents.req.kind')}
-            className={`grid gap-1.5 ${kinds.length === 1 ? 'grid-cols-1' : kinds.length === 2 || kinds.length === 4 ? 'grid-cols-2' : 'grid-cols-3'}`}
-          >
-            {kinds.map((k) => (
-              <button
-                type="button"
-                role="radio"
-                aria-checked={key === k.key}
-                key={k.key}
-                title={k.hint}
-                onClick={() => {
-                  // Tên còn là tên gợi ý của loại cũ thì đổi theo loại mới.
-                  if (name === suggestName(kind)) setName(suggestName(k.kind))
-                  if (k.key !== key) setMode(defaultMode(k.kind))
-                  setKey(k.key)
-                }}
-                className={`rounded-md border px-2 py-1.5 text-left ${
-                  key === k.key ? 'border-accent bg-accent/10' : 'border-line bg-panel-2 hover:border-accent/50'
-                }`}
-              >
-                <div>{k.label}</div>
-                <div className="text-[11px] text-muted">{k.hint}</div>
-              </button>
-            ))}
-          </div>
-        </Label>
-        <Label text={terminal ? t('agents.create.nameTerminal') : t('agents.create.nameAgent')}>
-          <input
-            autoFocus
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="w-full rounded-md border border-line-2 bg-bg px-2 py-1.5 outline-none focus:border-accent"
-          />
-          {problem && trimmed !== '' && <div className="mt-1.5 text-[12px] text-danger">{problem}</div>}
-        </Label>
-        {!terminal && (
-          <>
-            <Label text={t('agents.create.role')}>
-              <input
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
-                placeholder={t('agents.create.rolePlaceholder')}
-                className="w-full rounded-md border border-line-2 bg-bg px-2 py-1.5 outline-none focus:border-accent"
-              />
-              <div className="mt-1.5 flex gap-1.5">
-                {ROLES.map((r) => (
-                  <button
-                    type="button"
-                    key={r}
-                    onClick={() => setRole(r)}
-                    aria-pressed={role === r}
-                    className={`rounded px-2 py-0.5 text-[12px] ${role === r ? 'bg-accent/15 text-accent-text ring-1 ring-accent/40' : 'bg-panel-2 text-muted hover:text-fg'}`}
-                  >
-                    {r}
-                  </button>
-                ))}
-              </div>
-            </Label>
-            {kind !== 'external' && (
-            <Label text={t('agents.req.permission')}>
-              <div className="space-y-1">
-                {permissionModes(kind).map((m) => (
-                  <label key={m.id} className="flex cursor-pointer items-start gap-2 rounded-md px-1 py-1 hover:bg-panel-2">
-                    <input type="radio" name="create-agent-permission" checked={mode === m.id} onChange={() => setMode(m.id)} className="mt-0.5" />
-                    <span>
-                      {m.label} <span className="text-[12px] text-muted">— {m.hint}</span>
-                    </span>
-                  </label>
-                ))}
-              </div>
-            </Label>
-            )}
-            {chatable && (
-              <Label text={t('agents.create.cellUi')}>
-                <div className="flex items-center gap-3">
-                  <Seg
-                    value={cell}
-                    onChange={setCell}
-                    options={[
-                      { value: 'cli', label: 'CLI (terminal)' },
-                      { value: 'chat', label: 'Chat' }
-                    ]}
-                  />
-                  <span className="text-[12px] text-muted">
-                    {cell === 'chat' ? t('agents.create.cellChatHint') : t('agents.create.cellCliHint', { cli: kind === 'codex' ? 'Codex' : 'Claude Code' })}
+        <Stepper steps={steps} current={step} disabled={busy} onGo={(i) => click(() => go(i as Step))()} />
+
+        <fieldset
+          key={step}
+          className="mt-5 min-w-0 transition-[opacity,translate] duration-200 ease-out motion-reduce:transition-none starting:translate-y-1.5 starting:opacity-0"
+        >
+          {step === 0 && <KindPicker kinds={kinds} chosen={picked ? key : undefined} focus={key} onPick={(k) => click(() => pick(k))()} />}
+
+          {step === 1 && (
+            <>
+              <div className="space-y-5">
+                <Field label={terminal ? t('agents.create.nameTerminal') : t('agents.create.nameAgent')} error={trimmed !== '' ? problem : null}>
+                  <span className="flex items-center gap-3">
+                    {!terminal && <AgentAvatar name={trimmed} size={36} />}
+                    <input autoFocus onFocus={(e) => e.target.select()} value={name} onChange={(e) => setName(e.target.value)} className={`${FIELD} h-9`} />
                   </span>
-                </div>
-              </Label>
-            )}
-            <Label text={t('agents.create.firstTask')}>
-              <textarea
-                value={firstTask}
-                onChange={(e) => setFirstTask(e.target.value)}
-                rows={2}
-                placeholder={t('agents.create.firstTaskPlaceholder')}
-                className={`${FIELD} resize-none`}
-              />
-              <div className="mt-1 text-[12px] text-muted">{t('agents.create.firstTaskHint')}</div>
-            </Label>
-            <button
-              type="button"
-              onClick={() => setMore((v) => !v)}
-              className="mb-3 flex items-center gap-1.5 text-[12px] text-muted hover:text-fg"
-              aria-expanded={more}
-            >
-              <span className={more ? 'rotate-90' : ''}>
-                <Icon name="cr" size="s" />
-              </span>
-              {t('agents.create.more')}
-            </button>
-            {more && (
-              <div className="mb-4 space-y-3 rounded-md border border-line bg-bg p-3">
-                {cli && (
+                </Field>
+                {!terminal && (
                   <>
-                    <Label text="Model" compact>
+                    <div>
+                      <Field label={t('agents.create.role')}>
+                        <input value={role} onChange={(e) => setRole(e.target.value)} placeholder={t('agents.create.rolePlaceholder')} className={`${FIELD} h-9`} />
+                      </Field>
+                      <div className="mt-2 flex gap-1.5">
+                        {ROLES.map((r) => (
+                          <button
+                            type="button"
+                            key={r}
+                            onClick={() => setRole(role === r ? '' : r)}
+                            aria-pressed={role === r}
+                            className={`h-6 rounded-full border px-2.5 text-[12px] transition-colors ${
+                              role === r ? 'border-accent bg-accent/10 font-medium text-accent-text' : 'border-line-2 text-muted hover:border-line-3 hover:text-fg'
+                            }`}
+                          >
+                            {r}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <Field label={t('agents.create.firstTask')}>
+                      <textarea
+                        value={firstTask}
+                        onChange={(e) => setFirstTask(e.target.value)}
+                        rows={3}
+                        placeholder={t('agents.create.firstTaskPlaceholder')}
+                        className={`${FIELD} resize-none py-2`}
+                      />
+                    </Field>
+                  </>
+                )}
+              </div>
+            </>
+          )}
+
+          {step === 2 && (
+            <>
+              <div className="space-y-4">
+                {cli && (
+                  <Field group label={t('agents.req.permission')}>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {modes.map((m) => (
+                        <ChoiceCard
+                          key={m.id}
+                          name="create-agent-permission"
+                          checked={mode === m.id}
+                          autoFocus={mode === m.id}
+                          onPick={() => setMode(m.id)}
+                          art={<ChoiceIcon name={MODE_ICON[m.id]} on={mode === m.id} />}
+                          label={m.label}
+                          hint={m.hint}
+                        />
+                      ))}
+                    </div>
+                  </Field>
+                )}
+                {chatable && (
+                  <Field group label={t('agents.create.cellUi')}>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {(['cli', 'chat'] as const).map((c) => (
+                        <ChoiceCard
+                          key={c}
+                          name="create-agent-cell"
+                          checked={cell === c}
+                          onPick={() => setCell(c)}
+                          art={<CellArt chat={c === 'chat'} />}
+                          label={c === 'chat' ? 'Chat' : 'CLI (terminal)'}
+                          hint={c === 'chat' ? t('agents.create.cellChatHint') : t('agents.create.cellCliHint', { cli: opt.label })}
+                        />
+                      ))}
+                    </div>
+                  </Field>
+                )}
+                {cli && (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <Field label="Model" error={modelBad ? t('agents.create.modelBad') : null}>
                       <input
                         list="create-agent-models"
                         value={model}
                         onChange={(e) => setModel(e.target.value)}
                         placeholder={t('agents.create.modelPlaceholder')}
-                        className={`${FIELD} font-mono text-[12px] ${modelBad ? 'border-danger/60' : ''}`}
+                        className={`${FIELD} h-9 ${modelBad ? 'border-danger' : ''}`}
                       />
                       <datalist id="create-agent-models">
                         {models.map((m) => (
@@ -305,57 +349,47 @@ export function CreateAgentDialog({ initialKind, suggestName, takenNames, where,
                           </option>
                         ))}
                       </datalist>
-                      {modelBad && <div className="mt-1 text-[12px] text-danger">{t('agents.create.modelBad')}</div>}
-                    </Label>
-                    <Label text={t('agents.req.effort')} compact>
-                      <select value={effort} onChange={(e) => setEffort(e.target.value)} className={FIELD}>
+                    </Field>
+                    <Field label={t('agents.req.effort')}>
+                      <select value={effort} onChange={(e) => setEffort(e.target.value)} className={`${FIELD} h-9`}>
                         <option value="">{t('agents.create.effortDefault')}</option>
-                        {efforts.map((e) => (
+                        {[...new Set([...efforts, ...(effort ? [effort] : [])])].map((e) => (
                           <option key={e} value={e}>
-                            {EFFORT_LABEL[e] ? `${t(EFFORT_LABEL[e])} (${e})` : e}
+                            {effortText(e)}
                           </option>
                         ))}
                       </select>
-                    </Label>
-                  </>
+                    </Field>
+                  </div>
                 )}
-                <Label text={t('agents.create.scope')} compact>
-                  <input
-                    value={scope}
-                    onChange={(e) => setScope(e.target.value)}
-                    placeholder={t('agents.create.scopePlaceholder')}
-                    className={`${FIELD} font-mono text-[12px]`}
-                  />
-                  <div className="mt-1 text-[12px] text-muted">{t('agents.create.scopeHint')}</div>
-                </Label>
+                <div className={cli ? 'grid grid-cols-2 gap-2.5' : ''}>
+                  {cli && (
+                    <Field label={t('compact.at')} error={compactTokens === null ? t('compact.bad') : null}>
+                      <TokensInput value={compact} onChange={setCompact} bad={compactTokens === null} className={`${FIELD} h-9`} />
+                    </Field>
+                  )}
+                  <Field label={t('agents.create.scope')}>
+                    <input
+                      autoFocus={!cli}
+                      value={scope}
+                      onChange={(e) => setScope(e.target.value)}
+                      placeholder={t('agents.create.scopePlaceholder')}
+                      className={`${FIELD} h-9`}
+                    />
+                  </Field>
+                </div>
               </div>
-            )}
-          </>
+            </>
+          )}
+        </fieldset>
+
+        {error && (
+          <div role="alert" ref={(el) => el?.scrollIntoView({ block: 'nearest' })} className="mt-4 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-danger-text">
+            {error}
+          </div>
         )}
-        {terminal ? (
-          <p className="text-[12px] text-muted">{t('agents.create.terminalNote')}</p>
-        ) : (
-          <p className="text-[12px] text-muted">{tx('agents.create.agentNote', { path: <code>60 Agents/{trimmed || '…'}.md</code> })}</p>
-        )}
-        {where && (
-          <p className="mt-2 text-[12px] text-muted">
-            {where.folder
-              ? tx('agents.create.whereProject', { name: <b className="text-fg">{where.name}</b>, folder: <code>{where.folder}</code> })
-              : tx('agents.create.whereRoot', { root: <b className="text-fg">{t('common.name.rootProject')}</b> })}
-          </p>
-        )}
-        {error && <div className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-danger-text">{error}</div>}
         <button type="submit" className="sr-only" tabIndex={-1} aria-hidden />
       </form>
     </Modal>
-  )
-}
-
-function Label({ text, children, compact }: { text: string; children: React.ReactNode; compact?: boolean }): React.JSX.Element {
-  return (
-    <div className={compact ? '' : 'mb-4'}>
-      <div className="mb-1.5 text-[11px] uppercase tracking-wider text-muted">{text}</div>
-      {children}
-    </div>
   )
 }

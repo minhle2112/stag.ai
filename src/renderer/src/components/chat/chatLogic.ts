@@ -318,8 +318,6 @@ export interface CtxInfo {
   title: string
 }
 
-export const DEFAULT_CTX_LIMIT = 85
-
 /** 85382 → "85k". (Bản gọn của status.formatTokens, để file này không kéo theo module khác.) */
 function tokens(n: number): string {
   if (n >= 1_000_000) return `${+(n / 1_000_000).toFixed(1)}M`
@@ -327,7 +325,7 @@ function tokens(n: number): string {
   return String(Math.round(n))
 }
 
-/** Số hiện ở composer: "ctx 42%"; đỏ khi ≥ ngưỡng (bàn giao tự động nếu bật, không thì 85%), hổ phách chưa tới 10 điểm. */
+/** Số hiện ở composer: "ctx 42%"; đỏ khi ≥ ngưỡng (ctxLimit trong status.ts), hổ phách chưa tới 10 điểm. */
 export function ctxInfo(used: number | undefined, size: number | undefined, limit: number): CtxInfo | null {
   if (used === undefined || !(used >= 0)) return null
   if (!size) return { pct: null, text: tokens(used), tone: 'normal', title: tr('chat.ctx.titleUsed', { used: fmtNumber(used) }) }

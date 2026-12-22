@@ -15,5 +15,5 @@ stag.ai creates this file when the session opens, updates it when the agent call
 ## Scope
 {{SCOPE}}
 
-## Handoff
-{{HANDOFF}}
+## Summary
+{{SUMMARY}}

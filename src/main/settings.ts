@@ -1,13 +1,12 @@
 import { normalizeConnector, validateConnector } from '@shared/connectors'
 import { t } from '@shared/i18n'
-import { normalizeSettings, patchApp, patchOverrides, resolveHandoff, resolveModel } from '@shared/settings'
+import { normalizeSettings, patchApp, patchOverrides, resolveCompact, resolveModel } from '@shared/settings'
 import {
   DEFAULT_SETTINGS,
   type AppSettingsPatch,
   type CliAdapterId,
   type Connector,
   type GeneralSettings,
-  type HandoffSettings,
   type ModelSettings,
   type OverrideLevel,
   type Settings,
@@ -51,9 +50,9 @@ export class SettingsStore {
     return this.value.app.general
   }
 
-  /** Cài đặt bàn giao thực tế của agent (app → workspace → agent). */
-  handoffFor(agent: { id: string; workspaceId: string }): HandoffSettings {
-    return resolveHandoff(this.value, agent.workspaceId, agent.id)
+  /** Ngưỡng tự nén thực tế của agent (token, 0 = theo CLI; app → workspace → agent). */
+  compactFor(agent: { id: string; workspaceId: string }): number {
+    return resolveCompact(this.value, agent.workspaceId, agent.id)
   }
 
   async setApp(patch: AppSettingsPatch): Promise<Settings> {
@@ -66,7 +65,7 @@ export class SettingsStore {
   }
 
   /**
-   * Sửa ghi đè của một workspace / agent theo từng mục (handoff, models): mục có mặt thay cả mục,
+   * Sửa ghi đè của một workspace / agent theo từng mục (compact, models): mục có mặt thay cả mục,
    * `null` = bỏ mục đó (theo cấp trên), mục vắng mặt giữ nguyên.
    */
   async setOverrides(level: OverrideLevel, id: string, patch: SettingsOverridesPatch): Promise<Settings> {

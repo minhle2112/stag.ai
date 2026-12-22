@@ -7,7 +7,7 @@ import { useUi } from '../../store/ui'
 import { useWorkspaces } from '../../store/workspaces'
 import { suspendFit } from '../../terminals'
 import { Icon } from '../Icon'
-import { Button } from '../Modal'
+import { KindPicker, useKindOptions } from '../createAgent/KindPicker'
 import { EmptyState } from '../ui/EmptyState'
 import { FLY_EASE, FLY_MS, FrameCtx, dragWith, emitter, useEmitter, type Emitter, type FrameApi } from './frame'
 import { useT } from '../../i18n'
@@ -35,7 +35,6 @@ interface Props {
   labelOf: (cell: CellRef) => string
   /** Lời nhắc khi chỗ này chưa có agent (tab project): thay câu mặc định "Workspace này chưa có agent." */
   emptyTitle?: string
-  emptyHint?: string
 }
 
 /**
@@ -43,9 +42,10 @@ interface Props {
  * đổi bằng nút trên thanh tiêu đề / Ctrl+Shift+G). Kéo đầu ô thả lên ô khác để đổi chỗ (Esc huỷ), kéo khe giữa hai hàng
  * hoặc hai ô để đổi cỡ, nút phóng to (hoặc nhấp đúp đầu ô) cho một ô lấp cả vùng lưới; bấm lại / Esc để thu về.
  */
-export function GridBoard({ ws, layout, hasAgents, renderCell, labelOf, emptyTitle, emptyHint }: Props): React.JSX.Element {
+export function GridBoard({ ws, layout, hasAgents, renderCell, labelOf, emptyTitle }: Props): React.JSX.Element {
   const t = useT()
   const wsId = ws.id
+  const kinds = useKindOptions()
   const boxRef = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
   const setLayout = useAgents((s) => s.setLayout)
@@ -306,22 +306,16 @@ export function GridBoard({ ws, layout, hasAgents, renderCell, labelOf, emptyTit
       )}
 
       {!layout.cells.length && (
-        <div className="absolute inset-0 flex items-center justify-center">
+        <div className="@container absolute inset-0 flex items-center justify-center">
           <EmptyState
             icon="grid"
             title={hasAgents ? t('canvas.empty.noCells') : (emptyTitle ?? t('canvas.empty.noAgents'))}
             actions={
-              <>
-                <Button primary onClick={() => useUi.getState().setNewAgent({ wsId })}>
-                  {t('canvas.newAgent')}
-                </Button>
-                <Button onClick={() => useUi.getState().setNewAgent({ wsId, kind: 'terminal' })}>{t('canvas.newTerminal')}</Button>
-              </>
+              <div className="w-[min(510px,calc(100cqw-3rem))]">
+                <KindPicker kinds={kinds} onPick={(k) => useUi.getState().setNewAgent({ wsId, kind: k.kind, adapterId: k.adapterId })} />
+              </div>
             }
-            hint={<kbd className="rounded border border-line-2 border-b-2 bg-panel-2 px-1 font-mono text-[11px] text-muted">Ctrl+Shift+N</kbd>}
-          >
-            {hasAgents ? t('canvas.empty.noCellsHint') : (emptyHint ?? t('canvas.empty.noAgentsHint'))}
-          </EmptyState>
+          />
         </div>
       )}
 

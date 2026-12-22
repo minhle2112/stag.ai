@@ -64,7 +64,7 @@ import type { OAuthService } from './oauth'
 import type { ApprovalQueue } from './approvals'
 import { claudeSkillSettings, codexSkillArgs, scanClaudeSkills, skillInstructions, type SkillLibrary } from './skills'
 import { reply as hookReply, type PreToolUseReply } from './scopeGuard'
-import { claudeConfigDir, contextPercent, findGitBash, HANDOFF_TYPING_MS, handoffDue, handoffPrompt, mergeContext, parseStatusLine, userStatusLine } from './context'
+import { claudeConfigDir, contextPercent, findGitBash, INPUT_TYPING_MS, mergeContext, parseStatusLine, userStatusLine } from './context'
 import { exists, isDir, readText, today, writeIfMissing } from './fsutil'
 import { JsonFile } from './jsonFile'
 import type { StatusHub } from './hub'
@@ -107,13 +107,6 @@ import { effectiveSkills } from '@shared/skills'
 import type { ChatItem, ChatPermissionAnswer, ChatSendRequest, ChatSnapshot } from '@shared/chat'
 import { MODEL_RE, resolveAgentApi, resolveMemory, resolveModel, resolveScope } from '@shared/settings'
 
-/** Bản bàn giao agent viết (tool session_handoff), chờ phiên sau đọc. */
-interface Handoff {
-  summary: string
-  fromSessionId: string
-  at: string
-}
-
 /** Việc đầu của agent chưa chạy (hộp tạo agent, agent_create / agent_open / agent_handoff): lời mở của phiên mới đầu tiên. */
 interface FirstTask {
   from: string
@@ -131,8 +124,6 @@ interface StoreFile {
    * workspace (tab Chung) hoặc `<id workspace>#<id project>` (tab của project, xem layoutKey).
    */
   layouts: Record<string, GridLayout>
-  /** Theo agentId. Lưu file để app tắt giữa chừng thì phiên sau vẫn nhận được bản bàn giao. */
-  handoffs?: Record<string, Handoff>
   /** Theo agentId. Lưu file để thoát app trước khi mở ô của agent đó thì việc / bản bàn giao vẫn còn. */
   firstTasks?: Record<string, FirstTask>
   /**
@@ -157,18 +148,9 @@ interface Running extends AgentRun {
   rolloutKnown?: boolean
   /** Token hub của phiên (thu hồi khi phiên đóng). */
   token?: string
-  /** Đang nhờ agent bàn giao: lúc gõ lời nhờ, và Claude Code đã nhận lời nhờ đó chưa (UserPromptSubmit). */
-  handoffAsk?: { at: number; submitted: boolean }
   /** Ô chat: tiến trình stream-json (Claude) / app-server (Codex) thay cho pty (ptyId chỉ là nhãn `chat:<phiên>`). */
   chat?: ChatSessionBase
-  /** Người dùng (hoặc Agent API) bấm dừng: không tự mở phiên mới dù đang chờ bàn giao. */
-  userStopped?: boolean
 }
-
-/** Lời nhờ bàn giao chưa được gửi đi / agent chưa xong sau chừng này thì coi là hỏng. */
-const HANDOFF_TIMEOUT_MS = 15 * 60_000
-/** Chờ sau khi agent gọi session_handoff rồi mới đóng phiên (để kết quả tool kịp về và ghi transcript). */
-const HANDOFF_CLOSE_DELAY_MS = 2500
 
 /** Phần gửi được qua IPC (Running còn giữ watcher, biến template… chỉ dùng trong main). */
 function publicRun({ agentId, sessionId, ptyId, startedAt, chat }: Running): AgentRun {
@@ -204,7 +186,7 @@ export class AgentService {
   private startingFiles = new Map<string, { sessionId: string; sessionFile: string }>()
   /** Tin nhắn giữa agent (agent_send) chờ gõ vào terminal của agent nhận. */
   private mail = new AgentMail()
-  private handoffTimer: NodeJS.Timeout | null = null
+  private mailTimer: NodeJS.Timeout | null = null
   private guard: ScopeGuard
   /** Tool memory_* của agent (đọc / sửa vault qua app). */
   private notes: MemoryService
@@ -235,7 +217,6 @@ export class AgentService {
   private pluginHooks: {
     onSession?: (type: 'agent.session.started' | 'agent.session.stopped', agent: Agent) => void
     tools?: (agent: Agent, ws: Workspace) => ExtraTool[]
-    onHandoff?: (agent: Agent, data: { percent: number | null; fromSessionId: string; summary: string }) => void
     onScopeConflict?: ScopeGuard['onConflict']
   } = {}
 
@@ -434,12 +415,9 @@ export class AgentService {
   /** Gắn máy chủ trạng thái (hook + MCP) sau khi nó đã chạy. */
   attachHub(hub: StatusHub): void {
     this.hub = hub
-    if (!this.handoffTimer) {
-      this.handoffTimer = setInterval(() => {
-        this.checkHandoffs()
-        this.deliverMail()
-      }, 1500)
-      this.handoffTimer.unref?.()
+    if (!this.mailTimer) {
+      this.mailTimer = setInterval(() => this.deliverMail(), 1500)
+      this.mailTimer.unref?.()
     }
   }
 
@@ -448,6 +426,8 @@ export class AgentService {
     // trống thay vì không mở được app.
     const read = await this.file.read((x): x is StoreFile => !!x && typeof x === 'object' && Array.isArray((x as StoreFile).agents))
     if (read.data) this.data = { ...read.data, layouts: read.data.layouts ?? {} }
+    // Bản cũ lưu bản bàn giao phiên ở đây (tính năng đã bỏ).
+    delete (this.data as { handoffs?: unknown }).handoffs
     // Lưới ô (agent + widget plugin): bỏ ô hỏng do sửa tay, đổi bố cục cũ (cây chia đôi, canvas tự do) sang lưới.
     const layouts: StoreFile['layouts'] = {}
     for (const [wsId, l] of Object.entries(this.data.layouts ?? {})) layouts[wsId] = normalizeLayout(l)
@@ -555,9 +535,13 @@ export class AgentService {
     const scope = (req.scope ?? '').trim()
     if (!terminal && (task || scope)) (this.data.firstTasks ??= {})[agent.id] = { from: '', task, created: true, user: true, ...(scope ? { scope } : {}) }
     await this.save()
-    if (cli && (model || effort)) {
+    const compact = cli ? req.compactTokens : undefined
+    if (cli && (model || effort || compact)) {
       const one = { ...(model ? { model } : {}), ...(effort ? { effort } : {}) }
-      await this.settings.setOverrides('agent', agent.id, { models: { [req.kind]: one } })
+      await this.settings.setOverrides('agent', agent.id, {
+        ...(model || effort ? { models: { [req.kind]: one } } : {}),
+        ...(compact ? { compact: { tokens: compact } } : {})
+      })
     }
     return agent
   }
@@ -619,9 +603,7 @@ export class AgentService {
     // Adapter ngoài không có cách tiếp tục phiên (chưa biết id phiên của CLI đó).
     const resume = req.resume && !!agent.lastSessionId && !ext
     const open = await this.board.openTask(ws, agent.id)
-    // Phiên trước đã bàn giao: phiên mới (không phải tiếp tục phiên cũ) làm tiếp từ bản bàn giao.
-    const handoff = resume ? undefined : this.data.handoffs?.[agent.id]
-    const first = resume || handoff ? undefined : this.data.firstTasks?.[agent.id]
+    const first = resume ? undefined : this.data.firstTasks?.[agent.id]
     // Claude Code: id phiên của app = id phiên Claude (đặt trước được). Codex tự sinh thread id (biết qua
     // hook SessionStart, lưu vào lastSessionId để resume), nên phiên của app luôn có id riêng.
     const sessionId = resume && kind === 'claude' ? agent.lastSessionId! : randomUUID()
@@ -673,12 +655,9 @@ export class AgentService {
           : first.handoff
             ? handoffOpening(first.from, first.task)
             : firstTaskOpening(first.from, first.task, first.created)
-        : handoff
-          ? `This session continues from your previous session, which handed off because its context was getting full. Read the Handoff section of your session file${open ? ` — your task "${open.title}" (scope: ${open.scope}) is still open, do not call task_start again` : ''}. Tell the user in one sentence that you are continuing from the handoff, then continue the work right away without waiting for an answer.`
-          : open
-            ? `You have unfinished work: "${open.title}" (scope: ${open.scope}). Greet briefly, mention it and ask the user whether to continue. If continuing, no need to call task_start again; if not, call task_done with a summary of what was done, then ask what they want help with in this workspace.`
-            : 'Greet briefly and ask the user what they want you to help with in this workspace. Do nothing else until the user answers.',
-      PREVIOUS_HANDOFF: handoff ? `From session ${handoff.fromSessionId} (${handoff.at}):\n\n${handoff.summary}` : '',
+        : open
+          ? `You have unfinished work: "${open.title}" (scope: ${open.scope}). Greet briefly, mention it and ask the user whether to continue. If continuing, no need to call task_start again; if not, call task_done with a summary of what was done, then ask what they want help with in this workspace.`
+          : 'Greet briefly and ask the user what they want you to help with in this workspace. Do nothing else until the user answers.',
       AGENT_API: agentApiRules(resolveAgentApi(this.settings.get(), ws.id, agent.id)),
       MEMORY_RULES: memoryRules(memCfg, noteSize ?? { kb: 0, archive: archiveName(agent.name) }),
       MEMORY_TOOLS: memoryToolRules(memCfg.agentTools),
@@ -709,18 +688,18 @@ export class AgentService {
 
     const rules = await readTemplate('agent/rules.md', vars)
     const skillText = skillInstructions(sessionSkills.skills)
-    const opening = handoff ? 'Continue from the handoff of the previous session.' : 'Start a new session.'
+    const opening = 'Start a new session.'
     let command = exe
     let args: string[] | string
     let statusEnv: Record<string, string> = {}
     // Biến người dùng thêm ở Cài đặt → Adapter (adapter ngoài: cả biến chứa đường dẫn luật phiên).
-    let userEnv: Record<string, string> = ext ? {} : this.adapters.env(kind as CliAdapterId)
+    let userEnv: Record<string, string> = ext ? {} : this.adapters.sessionEnv(kind as CliAdapterId, agent)
     // Transcript đoán trước. Codex: rollout của phiên cũ khi resume; phiên mới thì chưa có (theo sau, xem codexHook).
     let transcriptFile: string | null
     if (ext) {
       // Luật phiên vào một file cạnh file phiên; CLI nhận qua cờ hoặc biến môi trường (stagAdapter.rules).
       const rulesFile = sessionFile.replace(/\.md$/, '.rules.md')
-      const note = ext.manifest.mcpConfigFlag ? '' : '\n\nNOTE: this CLI has no access to the stag MCP tools mentioned above (task list, browser, handoff). Skip those steps.\n'
+      const note = ext.manifest.mcpConfigFlag ? '' : '\n\nNOTE: this CLI has no access to the stag MCP tools mentioned above (task list, browser). Skip those steps.\n'
       await fs.writeFile(rulesFile, rules + skillText + note, 'utf8')
       const own = ext.manifest.mcpConfigFlag
         ? await this.hub.writeSessionConfigs(sessionFile.replace(/\.md$/, ''), claudeServers(conn.servers, connCmds), { allow: [], ask: [], deny: [], deniedMcpServers: [] })
@@ -829,7 +808,7 @@ export class AgentService {
       if (chatMode) {
         ptyId = `chat:${sessionId}`
         const env = { ...independentSessionEnv(process.env), ...sessionEnv }
-        // Tiếp tục phiên: đọc lại từ transcript / rollout. Phiên mới (kể cả sau bàn giao): giữ hội thoại cũ trong ô, chỉ chen thêm dòng ngăn cách.
+        // Tiếp tục phiên: đọc lại từ transcript / rollout. Phiên mới: giữ hội thoại cũ trong ô, chỉ chen thêm dòng ngăn cách.
         const kept = (this.chats.get(agent.id)?.snapshot().items ?? []).slice(-200)
         let history: ChatItem[]
         if (kind === 'codex') {
@@ -901,11 +880,7 @@ export class AgentService {
     // Phiên mới: chờ hook đầu tiên (lời mở đầu). Tiếp tục phiên: Claude Code đứng chờ người dùng gõ.
     if (resume) this.board.setActivity(agent, 'waiting', { reason: 'turn' })
     else this.board.setActivity(agent, 'starting')
-    this.board.setHandoff(agent, undefined)
     if (kind === 'claude') agent.lastSessionId = sessionId
-    // Bản bàn giao đã chép vào file phiên mới: dùng một lần. Tiếp tục phiên cũ thay cho bản bàn giao: bỏ nó (để
-    // lần mở phiên mới sau này không đọc một bản bàn giao đã cũ).
-    if (handoff || (resume && this.data.handoffs?.[agent.id])) delete this.data.handoffs![agent.id]
     await this.save()
     this.pluginHooks.onSession?.('agent.session.started', agent)
     return { ...publicRun(run), ...(agent.lastSessionId ? { lastSessionId: agent.lastSessionId } : {}) }
@@ -1112,23 +1087,12 @@ export class AgentService {
     if (!agent) return this.board.forget(agentId)
     if (agentKind(agent) === 'terminal') return
     this.board.setActivity(agent, 'stopped')
-    // Người dùng dừng trong lúc chờ bàn giao: không mở phiên mới; bản bàn giao giữ cho lần mở phiên sau.
-    if (run.userStopped && this.board.statusOf(agentId)?.handoff === 'restarting') this.board.setHandoff(agent, undefined)
     this.pluginHooks.onSession?.('agent.session.stopped', agent)
-    // Đóng vì đã bàn giao: nhờ giao diện mở phiên mới trong cùng ô (sau khi nó nhận sự kiện thoát
-    // của terminal cũ, PtyManager gửi sự kiện đó ngay sau khi gọi hàm này).
-    const restarting = !run.userStopped && this.board.statusOf(agentId)?.handoff === 'restarting' && !!this.data.handoffs?.[agentId]
-    // Tin agent khác gửi mà chưa kịp gõ: không gõ vào một phiên sau (người dùng mở lại lúc khác). Bàn giao thì giữ làm
-    // lời mở của phiên sau (thẻ việc đã chuyển sang agent này rồi). Phiên tự mở lại vì bàn giao thì giữ nguyên hàng chờ.
-    if (!restarting)
-      for (const m of this.mail.drain(agentId))
-        if (m.handoff && !this.data.firstTasks?.[agentId])
-          void this.setFirstTask(agentId, { from: m.fromName, task: m.text, created: false, handoff: true }).catch((e) => console.error('[agents] save', e))
-    if (restarting) {
-      setImmediate(() => {
-        if (!run.owner.isDestroyed()) run.owner.send(IPC.agentRestart, agentId)
-      })
-    }
+    // Tin agent khác gửi mà chưa kịp gõ: không gõ vào một phiên sau (người dùng mở lại lúc khác). Việc được giao
+    // (agent_handoff) thì giữ làm lời mở của phiên sau (thẻ việc đã chuyển sang agent này rồi).
+    for (const m of this.mail.drain(agentId))
+      if (m.handoff && !this.data.firstTasks?.[agentId])
+        void this.setFirstTask(agentId, { from: m.fromName, task: m.text, created: false, handoff: true }).catch((e) => console.error('[agents] save', e))
   }
 
   /** File phiên phản ánh việc đang mở (hoặc việc vừa xong) của agent. */
@@ -1138,7 +1102,7 @@ export class AgentService {
       STATUS: !task ? 'asking' : task.status === 'open' ? 'working' : 'done',
       TASK: task?.title ?? '_(not known yet — the agent is asking the user)_',
       SCOPE: task?.scope ?? '_(folders/files the agent may edit)_',
-      HANDOFF: task?.summary ?? vars.PREVIOUS_HANDOFF ?? ''
+      SUMMARY: task?.summary ?? ''
     })
     await fs.mkdir(dirname(file), { recursive: true })
     await fs.writeFile(file, content, 'utf8')
@@ -1206,13 +1170,6 @@ export class AgentService {
     this.board.hook(ctx.agent, payload)
     // Hết lượt: nhả máy cho người dùng / agent khác, mở lại cửa sổ stag.ai (computer use).
     if (payload.hook_event_name === 'Stop') this.computer?.turnEnded(agentId)
-    const ask = ctx.run.handoffAsk
-    if (ask && this.board.statusOf(agentId)?.handoff === 'asking') {
-      if (payload.hook_event_name === 'UserPromptSubmit') ask.submitted = true
-      else if (payload.hook_event_name === 'Interrupt') this.handoffFailed(ctx.agent, ctx.run)
-      // Hết lượt sau lời nhờ mà chưa gọi session_handoff (gọi rồi thì trạng thái đã là 'restarting').
-      else if (payload.hook_event_name === 'Stop' && ask.submitted) this.handoffFailed(ctx.agent, ctx.run)
-    }
     try {
       if (payload.hook_event_name === 'PreToolUse') {
         const approval = agentKind(ctx.agent) === 'claude' ? await this.connectorApproval(ctx.agent, payload) : undefined
@@ -1258,11 +1215,9 @@ export class AgentService {
     if (ctx?.run?.ptyId !== ptyId) return
     this.board.interrupted(ctx.agent, at)
     this.afterAppInterrupt(agentId)
-    // Người dùng ngắt giữa lúc agent đang bàn giao: thôi, không tự nhờ lại trong phiên này.
-    if (this.board.statusOf(agentId)?.handoff === 'asking') this.handoffFailed(ctx.agent, ctx.run)
   }
 
-  // ---- độ dài context + bàn giao (xem context.ts) ----
+  // ---- độ dài context (xem context.ts) ----
 
   /** Số đo context mới (transcript hoặc statusLine) của đúng phiên đang chạy. */
   private onContext(agentId: string, ptyId: string, next: { used?: number | null; size?: number | null; at: string }): void {
@@ -1280,71 +1235,9 @@ export class AgentService {
     this.onContext(agentId, run.ptyId, { used: info.used, size: info.size, at: new Date().toISOString() })
   }
 
-  /** Định kỳ: phiên nào tới ngưỡng thì nhờ bàn giao; lời nhờ treo quá lâu thì coi là hỏng. */
-  private checkHandoffs(): void {
-    const now = Date.now()
-    for (const run of this.running.values()) {
-      const agent = this.data.agents.find((a) => a.id === run.agentId)
-      if (!agent) continue
-      const status = this.board.statusOf(agent.id)
-      if (status?.handoff === 'asking' && run.handoffAsk && now - run.handoffAsk.at > HANDOFF_TIMEOUT_MS) {
-        this.handoffFailed(agent, run)
-      } else if (handoffDue(this.settings.handoffFor(agent), status, this.lastInput(run), now)) {
-        this.askHandoff(agent, run, false)
-      }
-    }
-  }
-
   /** Số agent / terminal đang có phiên chạy (hỏi lại trước khi thoát app). */
   runningCount(): number {
     return this.running.size
-  }
-
-  /**
-   * Người dùng bấm "Bàn giao sang phiên mới". Chỉ khi agent đang chờ người dùng (hết lượt / bị ngắt):
-   * lúc agent đang làm hay đang hỏi, chữ gõ vào sẽ lẫn với việc đang diễn ra.
-   */
-  handoffNow(agentId: string): void {
-    const ctx = this.context(agentId)
-    if (!ctx?.run) throw new Error(t('app.agent.noSession'))
-    const status = this.board.statusOf(agentId)
-    if (status?.handoff === 'asking' || status?.handoff === 'restarting') return
-    if (status?.activity !== 'waiting' || status.reason === 'permission' || status.reason === 'question')
-      throw new Error(t('app.agent.handoffWait'))
-    this.askHandoff(ctx.agent, ctx.run, true)
-  }
-
-  /** Gõ lời nhờ bàn giao vào terminal của agent rồi Enter (gửi riêng, để Claude Code không coi Enter là dòng mới trong đoạn dán). */
-  private askHandoff(agent: Agent, run: Running, manual: boolean): void {
-    const status = this.board.statusOf(agent.id)
-    const pct = contextPercent(status?.context)
-    run.handoffAsk = { at: Date.now(), submitted: false }
-    this.board.setHandoff(agent, 'asking')
-    this.submit(run, handoffPrompt(manual ? null : pct, manual ? null : this.settings.handoffFor(agent).handoffPercent), { cli: true, origin: 'app' })
-  }
-
-  private handoffFailed(agent: Agent, run: Running): void {
-    run.handoffAsk = undefined
-    this.board.setHandoff(agent, 'failed')
-  }
-
-  /**
-   * Agent gọi session_handoff: lưu bản bàn giao, đóng phiên; khi tiến trình thoát, giao diện mở phiên mới
-   * (xem finish) và phiên mới đọc bản bàn giao trong file phiên.
-   */
-  private async completeHandoff(agentId: string, summary: string): Promise<void> {
-    const ctx = this.context(agentId)
-    if (!ctx?.run) throw new Error('Session is not running')
-    const run = ctx.run
-    this.data.handoffs = { ...this.data.handoffs, [agentId]: { summary, fromSessionId: run.sessionId, at: new Date().toISOString() } }
-    await this.save()
-    run.handoffAsk = undefined
-    this.board.setHandoff(ctx.agent, 'restarting')
-    const pct = contextPercent(this.board.statusOf(agentId)?.context)
-    this.pluginHooks.onHandoff?.(ctx.agent, { percent: pct == null ? null : Math.round(pct), fromSessionId: run.sessionId, summary })
-    setTimeout(() => {
-      if (this.running.get(agentId) === run) this.kill(run)
-    }, HANDOFF_CLOSE_DELAY_MS)
   }
 
   /** Máy chủ MCP "stag" cho agent đang gọi. */
@@ -1364,7 +1257,6 @@ export class AgentService {
       ),
       teammates: () =>
         this.data.agents.filter((a) => a.workspaceId === ws.id && agentKind(a) !== 'terminal').map((a) => ({ agent: a, running: this.running.has(a.id) })),
-      handoff: (summary) => this.completeHandoff(agent.id, summary),
       extraTools: this.pluginHooks.tools?.(agent, ws) ?? [],
       team: {
         agents: () => this.teamInfo(ws),
@@ -1889,7 +1781,7 @@ export class AgentService {
     const data = terminalInput(input)
     if (caller.permissionMode === 'plan') throw new Error('You are in plan mode (read-only): you cannot run commands in a terminal cell. Tell the user what you would run instead.')
     if (!run) throw new Error(`The terminal "${target.name}" is not running. Start its shell with agent_open("${target.name}") first, then call terminal_send again.`)
-    if (Date.now() - this.ptys.lastInputAt(run.ptyId) < HANDOFF_TYPING_MS)
+    if (Date.now() - this.ptys.lastInputAt(run.ptyId) < INPUT_TYPING_MS)
       throw new Error(`The user is typing in the terminal "${target.name}" right now; nothing was typed. Try again in a few seconds.`)
     const before = this.ptys.output(run.ptyId)
     this.ptys.write(run.ptyId, data, false)
@@ -2066,7 +1958,7 @@ export class AgentService {
           : st.activity === 'waiting'
             ? `waiting${st.reason === 'turn' || st.reason === 'idle' ? ' for the user (turn finished)' : st.reason === 'interrupted' ? ' (the user interrupted it)' : st.reason ? ` (${st.reason})` : ''}`
             : st.activity
-      lines.push(`Now: ${what} since ${st.since.slice(11, 16)} UTC${st.handoff === 'asking' || st.handoff === 'restarting' ? ', handing off to a fresh session' : ''}.`)
+      lines.push(`Now: ${what} since ${st.since.slice(11, 16)} UTC.`)
     }
     const tasks = (await this.board.snapshot(ws)).tasks.filter((t) => t.agentId === target.id)
     const open = tasks.find((t) => t.status === 'open')
@@ -2084,7 +1976,6 @@ export class AgentService {
       )
     const mail = this.mail.pending(target.id)
     if (mail) lines.push(`${mail} message(s) from agents waiting to be typed into its session.`)
-    if (this.data.handoffs?.[target.id]) lines.push('A handoff summary is waiting for its next session.')
     lines.push(`Memory note: ${join(ws.vaultPath, '60 Agents', `${target.name}.md`)}. For its latest turns use agent_log.`)
     return redact(lines.join('\n'), this.secretValues())
   }
@@ -2243,10 +2134,8 @@ export class AgentService {
 
   stop(agentId: string): void {
     const run = this.running.get(agentId)
-    if (run) {
-      run.userStopped = true
-      this.kill(run)
-    } else if (this.startingRuns.has(agentId)) this.stopAfterStart.add(agentId)
+    if (run) this.kill(run)
+    else if (this.startingRuns.has(agentId)) this.stopAfterStart.add(agentId)
   }
 
   /** Dừng tiến trình của một phiên (pty hoặc tiến trình ô chat). */
@@ -2320,7 +2209,6 @@ export class AgentService {
     this.board.forget(agentId)
     this.browser.closeAgentTabs(agentId)
     this.data.agents = this.data.agents.filter((a) => a.id !== agentId)
-    if (this.data.handoffs) delete this.data.handoffs[agentId]
     this.mail.forget(agentId)
     if (this.data.firstTasks) delete this.data.firstTasks[agentId]
     this.chats.delete(agentId)
@@ -2334,7 +2222,6 @@ export class AgentService {
     for (const a of this.data.agents) {
       if (a.workspaceId !== workspaceId) continue
       this.stop(a.id)
-      if (this.data.handoffs) delete this.data.handoffs[a.id]
       this.mail.forget(a.id)
       if (this.data.firstTasks) delete this.data.firstTasks[a.id]
       this.chats.delete(a.id)

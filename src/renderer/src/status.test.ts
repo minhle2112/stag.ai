@@ -5,7 +5,6 @@ import { ago, contextView, formatTokens, localDay, statusView } from './status'
 const st = (s: Partial<AgentStatus>): AgentStatus => ({ agentId: 'a', activity: 'working', since: '2026-01-01T00:00:00.000Z', ...s })
 
 describe('contextView / formatTokens', () => {
-  const settings = { autoHandoff: true, handoffPercent: 80 }
   const ctx = (used: number, size: number | null) => st({ context: { used, size, at: '' } })
 
   it('định dạng số token', () => {
@@ -16,24 +15,23 @@ describe('contextView / formatTokens', () => {
   })
 
   it('chưa có số → không hiện', () => {
-    expect(contextView(st({}), settings)).toBeNull()
-    expect(contextView(undefined, settings)).toBeNull()
+    expect(contextView(st({}), 0)).toBeNull()
+    expect(contextView(undefined, 0)).toBeNull()
   })
 
-  it('% theo cửa sổ, màu theo khoảng cách tới ngưỡng', () => {
-    expect(contextView(ctx(100_000, 1_000_000), settings)).toMatchObject({ text: '10%', tone: 'normal' })
-    expect(contextView(ctx(140_000, 200_000), settings)).toMatchObject({ text: '70%', tone: 'warn' })
-    expect(contextView(ctx(161_000, 200_000), settings)).toMatchObject({ text: '80%', tone: 'full' })
-    // Tắt tự bàn giao: không đỏ (không có gì sắp xảy ra), vẫn vàng khi gần ngưỡng.
-    expect(contextView(ctx(190_000, 200_000), { ...settings, autoHandoff: false })).toMatchObject({ tone: 'warn' })
+  it('% theo cửa sổ, màu theo khoảng cách tới ngưỡng tự nén (không đặt: 85%)', () => {
+    expect(contextView(ctx(100_000, 1_000_000), 0)).toMatchObject({ text: '10%', tone: 'normal' })
+    expect(contextView(ctx(150_000, 200_000), 0)).toMatchObject({ text: '75%', tone: 'warn' })
+    expect(contextView(ctx(171_000, 200_000), 0)).toMatchObject({ text: '85%', tone: 'full' })
+    expect(contextView(ctx(150_000, 1_000_000), 200_000)).toMatchObject({ text: '15%', tone: 'warn' })
+    expect(contextView(ctx(200_000, 1_000_000), 200_000)).toMatchObject({ text: '20%', tone: 'full' })
+    expect(contextView(ctx(200_000, 1_000_000), 200_000)?.title).toContain('tự nén ở 200k')
+    // Ngưỡng lớn hơn cửa sổ: CLI hạ xuống bằng cửa sổ, màu theo 85%.
+    expect(contextView(ctx(100_000, 200_000), 500_000)).toMatchObject({ tone: 'normal' })
   })
 
   it('chưa biết kích thước cửa sổ → số token, không màu', () => {
-    expect(contextView(ctx(85382, null), settings)).toMatchObject({ text: '85k', tone: 'normal' })
-  })
-
-  it('bàn giao hỏng → đánh dấu', () => {
-    expect(contextView(st({ handoff: 'failed', context: { used: 1, size: 10, at: '' } }), settings)?.failed).toBe(true)
+    expect(contextView(ctx(85382, null), 200_000)).toMatchObject({ text: '85k', tone: 'normal' })
   })
 })
 
@@ -42,12 +40,6 @@ describe('statusView', () => {
     expect(statusView(true, false, st({ activity: 'waiting', reason: 'turn' }), 'terminal')).toMatchObject({ label: 'terminal', waiting: false })
     expect(statusView(false, false, undefined, 'terminal').label).toBe('terminal đã đóng')
     expect(statusView(false, true, undefined, 'terminal').label).toBe('đang mở terminal')
-  })
-
-  it('đang bàn giao / đang chuyển sang phiên mới (kể cả lúc phiên cũ đã thoát)', () => {
-    expect(statusView(true, false, st({ activity: 'working', handoff: 'asking' })).label).toBe('đang viết bàn giao')
-    expect(statusView(false, false, st({ activity: 'stopped', handoff: 'restarting' })).label).toBe('đang chuyển sang phiên mới')
-    expect(statusView(true, false, st({ activity: 'waiting', reason: 'turn', handoff: 'failed' })).label).toBe('chờ bạn trả lời')
   })
 
   it('đang mở phiên ưu tiên hơn mọi thứ', () => {

@@ -9,7 +9,7 @@ import secrets from './secrets'
 import agentApi from './agentApi'
 import passwords from './passwords'
 import scope from './scope'
-import handoff from './handoff'
+import compact from './compact'
 import memory from './memory'
 import browserSettings from './browserSettings'
 import voice from './voice'
@@ -39,7 +39,7 @@ export const vi = {
   agentApi,
   passwords,
   scope,
-  handoff,
+  compact,
   memory,
   browserSettings,
   voice,

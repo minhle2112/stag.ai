@@ -5,8 +5,6 @@ const en: EnNamespace<typeof vi> = {
   // GridBoard
   'empty.noCells': 'No cells are open.',
   'empty.noAgents': 'This workspace has no agents yet.',
-  'empty.noCellsHint': 'Click an agent in the sidebar to reopen its cell, or create a new one.',
-  'empty.noAgentsHint': 'Create an agent to start working in this workspace.',
   'modeMain': 'Layout: main cell on top',
   'modeEven': 'Layout: even split top / bottom',
   'dropMain': 'Drop to make it the main cell',

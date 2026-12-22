@@ -145,8 +145,6 @@ const en: EnNamespace<typeof vi> = {
   'tool.stag.taskDone': 'Finish task',
   'tool.stag.taskList': 'Team tasks',
   'tool.stag.taskListVerb': "View the whole team's tasks",
-  'tool.stag.handoff': 'Handoff',
-  'tool.stag.handoffVerb': 'Hand off to a new session',
   'tool.perm.read': 'Read: {path}',
   'tool.perm.write': 'Write: {path}',
   'tool.perm.network': 'Network: on',

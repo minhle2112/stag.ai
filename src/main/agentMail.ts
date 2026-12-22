@@ -1,5 +1,5 @@
 import type { AgentStatus } from '@shared/types'
-import { HANDOFF_SETTLE_MS, HANDOFF_TYPING_MS } from './context'
+import { INPUT_SETTLE_MS, INPUT_TYPING_MS } from './context'
 
 /** Tin nhắn agent gửi agent khác (agent_send), chờ gõ vào terminal của agent nhận. */
 export interface MailItem {
@@ -26,13 +26,13 @@ export const MAIL_GAP_MS = 5000
 
 /**
  * Agent nhận có đang rảnh để gõ tin vào không: đang chờ vì hết lượt / để lâu (không phải đang hỏi, xin quyền, bị
- * ngắt), đã chờ đủ lâu, người dùng không vừa gõ phím, và không đang bàn giao (giống handoffDue trong context.ts).
+ * ngắt), đã chờ đủ lâu, và người dùng không vừa gõ phím.
  */
 export function mailReady(status: AgentStatus | undefined, lastInputAt: number, now: number): boolean {
-  if (!status || status.handoff === 'asking' || status.handoff === 'restarting') return false
+  if (!status) return false
   if (status.activity !== 'waiting' || (status.reason !== 'turn' && status.reason !== 'idle')) return false
-  if (now - Date.parse(status.since) < HANDOFF_SETTLE_MS) return false
-  return now - lastInputAt >= HANDOFF_TYPING_MS
+  if (now - Date.parse(status.since) < INPUT_SETTLE_MS) return false
+  return now - lastInputAt >= INPUT_TYPING_MS
 }
 
 /** Hàng chờ tin nhắn giữa agent + giới hạn gửi. Không biết gì về terminal: AgentService quyết định khi nào gõ. */

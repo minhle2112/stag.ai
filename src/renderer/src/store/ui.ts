@@ -43,6 +43,8 @@ export interface NewAgentTarget {
   wsId: string
   /** Chọn sẵn loại ô trong hộp thoại (vd. 'terminal' từ menu "Terminal mới" cạnh nút "+ Agent"). */
   kind?: AgentKind
+  /** Kèm `kind: 'external'`: adapter ngoài nào. */
+  adapterId?: string
 }
 
 /** Hộp thoại tạo project (`folder` = chọn sẵn thư mục có sẵn, vd. từ thẻ gợi ý monorepo). */
@@ -61,7 +63,7 @@ export type SettingsSection =
   | 'plugins'
   | 'secrets'
   | 'passwords'
-  | 'handoff'
+  | 'compact'
   | 'scope'
   | 'agentApi'
   | 'vault'

@@ -93,7 +93,7 @@ const en: EnNamespace<typeof vi> = {
   'nav.plugins': 'Plugins',
   'nav.secrets': 'Secrets',
   'nav.passwords': 'Passwords',
-  'nav.handoff': 'Agents & handoff',
+  'nav.compact': 'Auto-compact',
   'nav.vault': 'Vault & memory',
   'nav.scope': 'Scope lock',
   'nav.agentApi': 'Agent API',

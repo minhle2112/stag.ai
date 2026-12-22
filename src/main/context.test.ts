@@ -2,14 +2,10 @@ import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { AgentStatus, HandoffSettings } from '@shared/types'
+import type { AgentStatus } from '@shared/types'
 import {
   claudeConfigDir,
   contextPercent,
-  HANDOFF_SETTLE_MS,
-  HANDOFF_TYPING_MS,
-  handoffDue,
-  handoffPrompt,
   userStatusLine,
   mergeContext,
   parseStatusLine
@@ -98,56 +94,5 @@ describe('userStatusLine', () => {
   it('CLAUDE_CONFIG_DIR đổi thư mục cấu hình', () => {
     expect(claudeConfigDir({ CLAUDE_CONFIG_DIR: 'D:\\cfg' }, 'C:\\home')).toBe('D:\\cfg')
     expect(claudeConfigDir({}, 'C:\\home')).toBe(join('C:\\home', '.claude'))
-  })
-})
-
-describe('handoffDue', () => {
-  const now = Date.parse('2026-10-08T10:00:00Z')
-  const settings: HandoffSettings = { autoHandoff: true, handoffPercent: 80 }
-  const status = (over: Partial<AgentStatus> = {}): AgentStatus => ({
-    agentId: 'a',
-    activity: 'waiting',
-    reason: 'turn',
-    since: new Date(now - HANDOFF_SETTLE_MS).toISOString(),
-    context: { used: 170000, size: 200000, at: '' },
-    ...over
-  })
-  const idleSince = now - HANDOFF_TYPING_MS
-
-  it('vượt ngưỡng, hết lượt, chờ đủ lâu, không ai gõ → bàn giao', () => {
-    expect(handoffDue(settings, status(), idleSince, now)).toBe(true)
-    expect(handoffDue(settings, status({ reason: 'idle' }), idleSince, now)).toBe(true)
-  })
-
-  it('chưa tới ngưỡng / chưa biết kích thước / tắt tự động → không', () => {
-    expect(handoffDue(settings, status({ context: { used: 150000, size: 200000, at: '' } }), idleSince, now)).toBe(false)
-    expect(handoffDue(settings, status({ context: { used: 170000, size: null, at: '' } }), idleSince, now)).toBe(false)
-    expect(handoffDue({ ...settings, autoHandoff: false }, status(), idleSince, now)).toBe(false)
-  })
-
-  it('agent đang làm / đang hỏi / xin quyền / bị ngắt → không chen vào', () => {
-    expect(handoffDue(settings, status({ activity: 'working', reason: undefined }), idleSince, now)).toBe(false)
-    for (const reason of ['question', 'permission', 'interrupted'] as const)
-      expect(handoffDue(settings, status({ reason }), idleSince, now)).toBe(false)
-  })
-
-  it('vừa hết lượt, hoặc người dùng vừa gõ phím → chờ thêm', () => {
-    expect(handoffDue(settings, status({ since: new Date(now - 1000).toISOString() }), idleSince, now)).toBe(false)
-    expect(handoffDue(settings, status(), now - 2000, now)).toBe(false)
-  })
-
-  it('đang / đã bàn giao (kể cả hỏng) trong phiên này → không nhờ lại', () => {
-    for (const handoff of ['asking', 'restarting', 'failed'] as const)
-      expect(handoffDue(settings, status({ handoff }), idleSince, now)).toBe(false)
-  })
-})
-
-describe('handoffPrompt', () => {
-  it('một dòng, nêu % và ngưỡng, nhắc tool session_handoff', () => {
-    const p = handoffPrompt(83.4, 80)
-    expect(p).not.toMatch(/[\r\n]/)
-    expect(p).toContain('83% full (handoff threshold 80%)')
-    expect(p).toContain('session_handoff')
-    expect(handoffPrompt(null, null)).toContain('the user asked')
   })
 })

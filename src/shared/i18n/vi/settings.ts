@@ -90,7 +90,7 @@ export default {
   'nav.plugins': 'Plugin',
   'nav.secrets': 'Kho bí mật',
   'nav.passwords': 'Mật khẩu',
-  'nav.handoff': 'Agent & bàn giao',
+  'nav.compact': 'Tự nén context',
   'nav.vault': 'Vault & bộ nhớ',
   'nav.scope': 'Khoá phạm vi',
   'nav.agentApi': 'Agent API',

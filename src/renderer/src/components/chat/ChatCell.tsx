@@ -2,13 +2,14 @@ import { useEffect, useMemo, useRef } from 'react'
 import { resolveModel } from '@shared/settings'
 import { agentKind, type Agent, type Workspace } from '@shared/types'
 import { useChat } from '../../store/chat'
-import { useHandoffFor, useSettings } from '../../store/settings'
+import { useCompactFor, useSettings } from '../../store/settings'
 import { useUi } from '../../store/ui'
 import { Icon } from '../Icon'
 import { Button } from '../Modal'
 import { ChatList } from './ChatList'
 import { Composer } from './Composer'
-import { chatZoom, DEFAULT_CTX_LIMIT, EMPTY_ITEMS, firstPendingAsk, OFF_STATE } from './chatLogic'
+import { ctxLimit } from '../../status'
+import { chatZoom, EMPTY_ITEMS, firstPendingAsk, OFF_STATE } from './chatLogic'
 import { useT } from '../../i18n'
 
 export interface ChatCellProps {
@@ -37,7 +38,7 @@ export function ChatCell({ ws, agent, running, starting, error, onStart }: ChatC
   const t = useT()
   const slice = useChat((s) => s.byAgent[agent.id])
   const ensure = useChat((s) => s.ensure)
-  const handoff = useHandoffFor(agent.id)
+  const compact = useCompactFor(agent.id)
   const settings = useSettings((s) => s.value)
   const zoom = chatZoom(settings.app.general.terminalFontSize)
   const openSettings = useUi((s) => s.openSettings)
@@ -54,8 +55,6 @@ export function ChatCell({ ws, agent, running, starting, error, onStart }: ChatC
   const state = slice?.state ?? OFF_STATE
   const stopped = !running && !starting
   const pending = useMemo(() => firstPendingAsk(items), [items])
-  // Ngưỡng đỏ của thanh context: ngưỡng tự bàn giao nếu đang bật, không thì 85%.
-  const ctxLimit = handoff.autoHandoff ? handoff.handoffPercent : DEFAULT_CTX_LIMIT
   const booting = starting || (running && state.phase === 'starting')
   const empty = items.length === 0
 
@@ -130,7 +129,7 @@ export function ChatCell({ ws, agent, running, starting, error, onStart }: ChatC
           pending={pending}
           queued={slice?.queued ?? EMPTY_QUEUE}
           error={slice?.error}
-          ctxLimit={ctxLimit}
+          ctxLimit={ctxLimit(compact, state.contextSize)}
           offLabel={starting ? t('chat.starting') : undefined}
           focusRef={focusRef}
         />

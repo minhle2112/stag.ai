@@ -292,8 +292,7 @@ const STAG_LABEL: Record<string, { icon: IconName; label: PlainKey; verb: PlainK
   task_start: { icon: 'kanban', label: 'chat.tool.stag.taskStart', verb: 'chat.tool.stag.taskStart' },
   task_update: { icon: 'kanban', label: 'chat.tool.stag.taskUpdate', verb: 'chat.tool.stag.taskUpdate' },
   task_done: { icon: 'kanban', label: 'chat.tool.stag.taskDone', verb: 'chat.tool.stag.taskDone' },
-  task_list: { icon: 'kanban', label: 'chat.tool.stag.taskList', verb: 'chat.tool.stag.taskListVerb' },
-  session_handoff: { icon: 'handoff', label: 'chat.tool.stag.handoff', verb: 'chat.tool.stag.handoffVerb' }
+  task_list: { icon: 'kanban', label: 'chat.tool.stag.taskList', verb: 'chat.tool.stag.taskListVerb' }
 }
 
 function todoItems(v: unknown): TodoItem[] {

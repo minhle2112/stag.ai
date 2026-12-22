@@ -431,7 +431,7 @@ describe('PluginHost: sự kiện mới + quyền files.read', () => {
       join(dir, 'w.mjs'),
       `import { definePlugin, runWorker } from 'file:///${SDK}'
 runWorker(definePlugin({ async setup(ctx) {
-  for (const t of ['artifact.written', 'vault.note.changed', 'handoff.done', 'scope.conflict'])
+  for (const t of ['artifact.written', 'vault.note.changed', 'scope.conflict'])
     ctx.events.on(t, async (e) => ctx.logger.info('EV ' + JSON.stringify({ type: e.type, ws: e.workspaceId, agent: e.agentName ?? null, data: e.data })))
   ctx.actions.register('ls', async (params, run) => {
     try {
@@ -451,7 +451,7 @@ runWorker(definePlugin({ async setup(ctx) {
           id: 'acme.files',
           capabilities: ['ui.sidebar.register', 'events.subscribe', ...caps],
           entrypoints: { worker: 'w.mjs' },
-          events: ['artifact.written', 'vault.note.changed', 'handoff.done', 'scope.conflict'],
+          events: ['artifact.written', 'vault.note.changed', 'scope.conflict'],
           ui: { slots: [{ type: 'sidebar', id: 'ls', action: 'ls' }] }
         }
       })
@@ -531,25 +531,23 @@ runWorker(definePlugin({ async setup(ctx) {
     }
     expect(userWrites).toEqual([[ws.vaultPath, 'u.md']])
 
-    host.emit(ev('handoff.done', A, { percent: 81, fromSessionId: 's1', summary: 'Xong phần đăng nhập' }))
     host.emit(ev('scope.conflict', A, { path: 'src/auth/x.ts', ownerAgentName: 'Coder', decision: 'ask' }))
     host.emit(ev('task.done', A, { title: 'không khai' })) // plugin không khai task.done
 
-    await until(() => evLogs().length === 6)
+    await until(() => evLogs().length === 5)
     expect(evLogs()).toEqual([
       { type: 'artifact.written', ws: 'w1', agent: 'Lead', data: { path: 'src/a.ts', kind: 'write' } },
       { type: 'artifact.written', ws: 'w1', agent: 'Lead', data: { path: 'src/b.ts', kind: 'edit' } },
       { type: 'vault.note.changed', ws: 'w1', agent: 'Lead', data: { path: '30 Features/Login.md', by: 'agent' } },
       { type: 'vault.note.changed', ws: 'w1', agent: null, data: { path: 'u.md', by: 'user' } },
-      { type: 'handoff.done', ws: 'w1', agent: 'Lead', data: { percent: 81, fromSessionId: 's1', summary: 'Xong phần đăng nhập' } },
       { type: 'scope.conflict', ws: 'w1', agent: 'Lead', data: { path: 'src/auth/x.ts', ownerAgentName: 'Coder', decision: 'ask' } }
     ])
-    expect(host.list().find((p) => p.manifest.id === 'acme.files')!.status.events).toBe(6)
+    expect(host.list().find((p) => p.manifest.id === 'acme.files')!.status.events).toBe(5)
 
     // Tắt ở workspace → không nhận.
     await host.applySettings(normalizeSettings({ version: 2, workspaces: { w1: { plugins: { 'acme.files': false } } } }))
-    host.emit(ev('handoff.done', A, { percent: 90 }))
-    expect(host.list().find((p) => p.manifest.id === 'acme.files')!.status.events).toBe(6)
+    host.emit(ev('scope.conflict', A, { path: 'src/b.ts' }))
+    expect(host.list().find((p) => p.manifest.id === 'acme.files')!.status.events).toBe(5)
     await artifacts.flush()
   })
 

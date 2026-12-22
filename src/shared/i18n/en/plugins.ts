@@ -10,7 +10,7 @@ const en: EnNamespace<typeof vi> = {
   'cap.instance.settings.register': 'Add its own settings page in Settings → Plugins',
   'cap.agent.tools.register': 'Add tools for agents (through the stag MCP server)',
   'cap.events.subscribe':
-    "Receive app events (agent session opened / closed, agent waiting for you, task started / done, agent created / edited a file, vault note changed, session handoff, edit inside another agent's task scope)",
+    "Receive app events (agent session opened / closed, agent waiting for you, task started / done, agent created / edited a file, vault note changed, edit inside another agent's task scope)",
   'cap.agents.read': 'See workspaces, agents and their status',
   'cap.agent.sessions.send': "Type into a running agent's terminal",
   'cap.board.read': "See agents' task lists",
@@ -34,7 +34,6 @@ const en: EnNamespace<typeof vi> = {
   'event.task.done': 'Agent finished a task',
   'event.artifact.written': 'Agent created / edited a file in the project',
   'event.vault.note.changed': 'A vault note was written (by an agent or by you)',
-  'event.handoff.done': 'Agent handed off, the app opened a new session',
   'event.scope.conflict': "Agent tried to edit a file in another agent's open task",
 
   // Manifest errors

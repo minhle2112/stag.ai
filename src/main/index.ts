@@ -691,7 +691,6 @@ app.whenReady().then(async () => {
   await webhooks.start().catch((e) => console.error('[plugins] webhook server', e))
   agents.attachPlugins({
     onSession: (type, a) => plugins.emit(pluginEvent(type, a, { kind: agentKind(a) })),
-    onHandoff: (a, d) => plugins.emit(pluginEvent('handoff.done', a, { ...d, summary: d.summary.slice(0, 20_000) })),
     onScopeConflict: (c) =>
       plugins.emit(
         pluginEvent('scope.conflict', c.agent, {
