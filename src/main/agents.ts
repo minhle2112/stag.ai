@@ -11,6 +11,7 @@ import {
   agentMessage,
   checkCreateInput,
   firstTaskOpening,
+  FULL_ACCESS_UNSUPPORTED,
   TASK_ARG_MAX,
   taskPrompt,
   userTaskOpening,
@@ -24,6 +25,7 @@ import {
   parsePermission,
   parseTeamPreset,
   permissionAbove,
+  permissionFits,
   ROLE_MAX,
   TASK_MAX,
   type AgentApiEvent,
@@ -526,7 +528,7 @@ export class AgentService {
       kind: req.kind,
       name,
       role: terminal ? '' : req.role.trim(),
-      permissionMode: terminal || req.kind === 'external' ? 'default' : req.permissionMode,
+      permissionMode: terminal || req.kind === 'external' || !permissionFits(req.kind, req.permissionMode) ? 'default' : req.permissionMode,
       createdAt: new Date().toISOString(),
       ...(req.kind === 'external' ? { adapterId: req.adapterId } : {}),
       // Ô chat: Claude Code (stream-json) và Codex (app-server); adapter ngoài / terminal chỉ có ô CLI.
@@ -974,7 +976,8 @@ export class AgentService {
         [AGY_STAG_SERVER]: { serverUrl: mcpUrl, headers: { Authorization: `Bearer ${token}`, 'X-Stag-Agent': agent.id }, timeoutSeconds: 330 }
       },
       deniedServers: conn.denied.antigravity,
-      hookUrl
+      hookUrl,
+      permissionMode: agent.permissionMode
     })
     return home.env
   }
@@ -1210,13 +1213,14 @@ export class AgentService {
     // Đường dẫn transcript thật (đoán sai lúc mở, hoặc /clear sang phiên mới) → theo file đó.
     if (payload.transcript_path) void ctx.run.transcript?.follow(payload.transcript_path)
     if (agentKind(ctx.agent) === 'codex') void this.codexHook(ctx.agent, ctx.run, payload).catch((e) => console.error('[codex] hook', e))
-    // Claude: /clear (hoặc /resume trong phiên) chuyển sang id phiên khác, báo qua SessionStart. Lưu lại để "Tiếp tục
-    // phiên", agent_log và lịch sử ô chat đọc đúng hội thoại đang dùng, không phải hội thoại trước /clear.
+    // Claude: /clear, /branch hay /resume trong phiên chuyển sang id phiên khác. Lưu lại để "Tiếp tục phiên", agent_log và
+    // lịch sử ô chat đọc đúng hội thoại đang dùng, không phải hội thoại trước /clear. Lấy ở UserPromptSubmit (lời nhắn
+    // đầu tiên của hội thoại mới): SessionStart của Claude Code không nhận hook http nên app không bao giờ thấy nó.
     // Antigravity: mọi hook mang conversationId; SessionStart có thể không chạy khi tiếp tục phiên (--conversation).
     else if (
       payload.session_id &&
       payload.session_id !== ctx.agent.lastSessionId &&
-      ((agentKind(ctx.agent) === 'claude' && payload.hook_event_name === 'SessionStart') || agentKind(ctx.agent) === 'antigravity')
+      ((agentKind(ctx.agent) === 'claude' && payload.hook_event_name === 'UserPromptSubmit') || agentKind(ctx.agent) === 'antigravity')
     ) {
       ctx.agent.lastSessionId = payload.session_id
       void this.save().catch((e) => console.error('[agents] save', e))
@@ -1226,6 +1230,10 @@ export class AgentService {
     // Hết lượt: nhả máy cho người dùng / agent khác, mở lại cửa sổ stag.ai (computer use).
     if (payload.hook_event_name === 'Stop') this.computer?.turnEnded(agentId)
     try {
+      if (payload.hook_event_name === 'UserPromptSubmit' && agentKind(ctx.agent) === 'antigravity') {
+        const note = this.guard.takeNotice(agentId)
+        return note && { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: note } }
+      }
       if (payload.hook_event_name === 'PreToolUse') {
         const approval = agentKind(ctx.agent) === 'claude' ? await this.connectorApproval(ctx.agent, payload) : undefined
         if (approval) return approval
@@ -1701,8 +1709,9 @@ export class AgentService {
     let perm: PermissionMode | undefined
     if (input.permission_mode !== undefined) {
       const p = parsePermission(input.permission_mode)
-      if (!p) throw new Error(`Invalid permission_mode "${input.permission_mode}". Use one of: default, acceptEdits, auto, plan.`)
+      if (!p) throw new Error(`Invalid permission_mode "${input.permission_mode}". Use one of: default, acceptEdits, auto, plan, fullAccess (codex / antigravity only).`)
       if (!isCliKind(kind)) throw new Error('permission_mode only applies to Claude Code, Codex and Antigravity agents.')
+      if (!permissionFits(kind, p)) throw new Error(FULL_ACCESS_UNSUPPORTED)
       if (p !== target.permissionMode) perm = p
     }
     if (newName !== undefined) {

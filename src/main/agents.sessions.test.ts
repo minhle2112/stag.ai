@@ -258,3 +258,23 @@ describe('file phiên trong .sessions/', () => {
     expect(await fs.readFile(join(root, 'keep.md'), 'utf8')).toBe('x')
   })
 })
+
+describe('tiếp tục đúng hội thoại mới nhất (lastSessionId)', () => {
+  it('Claude: /clear đổi id → lời nhắn đầu tiên sau đó lưu id mới; mở lại app thì --resume id mới', async () => {
+    let svc = service()
+    await svc.load()
+    const a = await svc.create({ workspaceId: ws.id, kind: 'claude', name: 'Dev', role: 'dev', permissionMode: 'default' })
+    const run = await svc.start(owner, { agentId: a.id, resume: false, cols: 80, rows: 24 })
+    // Hook muộn của hội thoại cũ (tool, Stop) không đổi gì; UserPromptSubmit của hội thoại mới thì có.
+    await svc.onHook(a.id, { hook_event_name: 'UserPromptSubmit', session_id: run.sessionId })
+    await svc.onHook(a.id, { hook_event_name: 'UserPromptSubmit', session_id: 'after-clear' })
+    await svc.onHook(a.id, { hook_event_name: 'Stop', session_id: run.sessionId })
+    await vi.waitFor(async () => expect((await readStore()).agents[0].lastSessionId).toBe('after-clear'))
+
+    // App tắt đột ngột rồi mở lại.
+    svc = service()
+    await svc.load()
+    await svc.start(owner, { agentId: a.id, resume: true, cols: 80, rows: 24 })
+    expect(pty.args.slice(0, 2)).toEqual(['--resume', 'after-clear'])
+  })
+})

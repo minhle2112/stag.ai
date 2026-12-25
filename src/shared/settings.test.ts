@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { browserToolsOn, normalizeBrowser, normalizeOrigin, normalizeScope, resolveScope, normalizeGeneral, normalizeCompact, normalizeMemory, normalizeOverrides, normalizeSettings, normalizeVoice, parseEnv, patchApp, patchOverrides, parseTokens, resolveCompact, resolveModel, splitArgs, tokensText } from './settings'
+import { browserToolsOn, normalizeAdapters, normalizeBrowser, normalizeOrigin, normalizeScope, resolveScope, normalizeGeneral, normalizeCompact, normalizeMemory, normalizeOverrides, normalizeSettings, normalizeVoice, parseEnv, patchApp, patchOverrides, parseTokens, resolveCompact, resolveModel, splitArgs, tokensText } from './settings'
 import { DEFAULT_ADAPTERS, DEFAULT_GENERAL, DEFAULT_SETTINGS, DEFAULT_VOICE, type Settings } from './types'
 
 describe('normalizeCompact', () => {
@@ -140,6 +140,12 @@ describe('adapters', () => {
     expect(app.adapters.claude.extraArgs).toBe('--a --b')
     expect(patchApp(app, { adapters: { claude: { model: 'rm -rf /' } } }).adapters.claude.model).toBe('claude-opus-5-5[1m]')
     expect(app.adapters.codex).toEqual(DEFAULT_ADAPTERS.codex)
+    // Toàn quyền chỉ có ở Codex và Antigravity.
+    const full = patchApp(app, { adapters: { claude: { defaultPermission: 'fullAccess' }, codex: { defaultPermission: 'fullAccess' }, antigravity: { defaultPermission: 'fullAccess' } } })
+    expect(full.adapters.claude.defaultPermission).toBe('default')
+    expect(full.adapters.codex.defaultPermission).toBe('fullAccess')
+    expect(full.adapters.antigravity.defaultPermission).toBe('fullAccess')
+    expect(normalizeAdapters(full.adapters).antigravity.defaultPermission).toBe('fullAccess')
   })
 
   it('ghi đè model theo workspace / agent, chỉ CLI đã biết', () => {
@@ -184,8 +190,8 @@ describe('parseEnv', () => {
 
 describe('khoá phạm vi + trình duyệt (S5)', () => {
   it('chuẩn hoá: mặc định, bỏ giá trị lạ, origin gọn', () => {
-    expect(normalizeScope({})).toEqual({ mode: 'ask', guessShell: true, exempt: [] })
-    expect(normalizeScope({ mode: 'nope', guessShell: 1, exempt: [' docs/** ', '', 'docs/**', 3] })).toEqual({ mode: 'ask', guessShell: true, exempt: ['docs/**'] })
+    expect(normalizeScope({})).toEqual({ mode: 'warn', guessShell: true, exempt: [] })
+    expect(normalizeScope({ mode: 'nope', guessShell: 1, exempt: [' docs/** ', '', 'docs/**', 3] })).toEqual({ mode: 'warn', guessShell: true, exempt: ['docs/**'] })
     expect(normalizeBrowser({})).toEqual({ homePage: '', searchEngine: 'google', agentTools: true, externalPages: 'ask', allowedOrigins: [], keepCookies: false })
     const b = normalizeBrowser({ homePage: 'localhost:5173/app', searchEngine: 'bing', externalPages: 'deny', allowedOrigins: ['github.com', 'https://github.com/x', 'ftp://a', 'http://10.0.0.2:8080/'] })
     expect(b).toMatchObject({ homePage: 'https://localhost:5173/app', searchEngine: 'bing', externalPages: 'deny', allowedOrigins: ['https://github.com', 'http://10.0.0.2:8080'] })
@@ -206,9 +212,17 @@ describe('khoá phạm vi + trình duyệt (S5)', () => {
     expect(app.browser.agentTools).toBe(true)
   })
 
+  it("file cũ có mode 'ask' (mặc định cũ) → chuyển một lần sang 'warn'; chọn lại 'ask' hay đang 'block' thì giữ", () => {
+    const old = normalizeSettings({ version: 2, app: { scope: { mode: 'ask', exempt: ['docs/**'] } } })
+    expect(old.app.scope).toEqual({ mode: 'warn', guessShell: true, exempt: ['docs/**'] })
+    expect(normalizeSettings({ ...old, app: patchApp(old.app, { scope: { mode: 'ask' } }) }).app.scope.mode).toBe('ask')
+    expect(normalizeSettings({ version: 2, app: { scope: { mode: 'block' } } }).app.scope.mode).toBe('block')
+  })
+
   it('ghi đè theo cấp: mode agent → workspace → app, exempt cộng dồn; tool trình duyệt bật / tắt theo cấp', () => {
     const s = normalizeSettings({
       version: 2,
+      scopeRev: 1,
       app: { scope: { mode: 'ask', exempt: ['*.lock'] }, browser: { agentTools: true } },
       workspaces: { w1: { scope: { mode: 'warn', exempt: ['docs/**'], bogus: 1 }, browser: { agentTools: false } } },
       agents: { a1: { scope: { mode: 'off' }, browser: { agentTools: true } } }

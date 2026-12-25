@@ -56,6 +56,8 @@ export function codexPermissionArgs(mode: PermissionMode): string[] {
       return ['--approve-for-me']
     case 'plan':
       return ['-s', 'read-only', '-a', 'on-request']
+    case 'fullAccess':
+      return ['-s', 'danger-full-access', '-a', 'never']
     default:
       return []
   }
@@ -185,6 +187,8 @@ export function codexThreadPermission(mode: PermissionMode): { sandbox?: string;
       return { sandbox: 'workspace-write', approvalPolicy: 'on-request', approvalsReviewer: 'auto_review' }
     case 'plan':
       return { sandbox: 'read-only', approvalPolicy: 'on-request' }
+    case 'fullAccess':
+      return { sandbox: 'danger-full-access', approvalPolicy: 'never' }
     default:
       return {}
   }

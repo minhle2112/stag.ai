@@ -71,6 +71,7 @@ describe('codexArgs', () => {
   it('mức quyền', () => {
     expect(codexPermissionArgs('default')).toEqual([])
     expect(codexPermissionArgs('plan')).toEqual(['-s', 'read-only', '-a', 'on-request'])
+    expect(codexPermissionArgs('fullAccess')).toEqual(['-s', 'danger-full-access', '-a', 'never'])
     // Codex ≥ 0.175: `-s` không đi cùng `--approve-for-me`.
     expect(codexPermissionArgs('auto')).toEqual(['--approve-for-me'])
     expect(codexArgs({ ...base, permissionMode: 'auto' })).not.toContain('-s')
@@ -168,6 +169,7 @@ describe('ô chat (app-server)', () => {
     expect(codexThreadPermission('default')).toEqual({})
     expect(codexThreadPermission('plan')).toEqual({ sandbox: 'read-only', approvalPolicy: 'on-request' })
     expect(codexThreadPermission('acceptEdits')).toEqual({ sandbox: 'workspace-write', approvalPolicy: 'on-request' })
+    expect(codexThreadPermission('fullAccess')).toEqual({ sandbox: 'danger-full-access', approvalPolicy: 'never' })
     expect(codexThreadPermission('auto')).toMatchObject({ approvalsReviewer: 'auto_review' })
   })
 })

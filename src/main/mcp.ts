@@ -214,11 +214,11 @@ export async function overlapWarning(board: Board, ws: Workspace, task: Task, cf
     cfg.mode === 'block'
       ? "stag.ai blocks your edits to files in another agent's scope."
       : cfg.mode === 'warn'
-        ? "stag.ai will not stop you from editing files in another agent's scope, so agree first."
+        ? "stag.ai will not stop you or ask the user when you edit a file in another agent's scope; it only reminds you."
         : "Before you edit a file in another agent's scope, stag.ai asks the user for permission."
-  // Chặn luôn: agent tự bàn với agent kia, không kéo người dùng vào.
+  // Chặn luôn / chỉ cảnh báo: agent tự bàn với agent kia, không kéo người dùng vào.
   const agree =
-    cfg.mode === 'block'
+    cfg.mode !== 'ask'
       ? 'Do not ask the user: agree with those agents yourself (agent_status / agent_send) on who edits what, and narrow your scope with task_update if possible.'
       : 'Tell the user now and agree on who edits what (narrow your scope with task_update if possible).'
   return `\n\nWARNING — your scope overlaps with other agents' open tasks:\n${lines.join('\n')}\n${agree} ${guard}`
@@ -585,7 +585,7 @@ function registerTeamTools(server: McpServer, ctx: McpContext): { manage: Regist
         role: z.string().max(300).optional().describe('Short role / responsibility in the conversation language, e.g. "Write and run the backend tests"'),
         model: z.string().max(100).optional().describe('Model id for claude / codex / antigravity (from adapter_models). Omit = workspace default'),
         effort: z.string().max(20).optional().describe('Reasoning effort for claude / codex / antigravity, e.g. low, medium, high, xhigh, max. Omit = default'),
-        permission_mode: z.string().optional().describe('default | acceptEdits | auto | plan. Omit = the adapter default from Settings'),
+        permission_mode: z.string().optional().describe('default | acceptEdits | auto | plan | fullAccess (codex / antigravity only: no sandbox, never asks; only when the user asked for it). Omit = the adapter default from Settings'),
         task: z
           .string()
           .max(4000)
@@ -617,7 +617,7 @@ function registerTeamTools(server: McpServer, ctx: McpContext): { manage: Regist
         role: z.string().max(300).optional().describe('New role ("" = none)'),
         model: z.string().max(100).optional().describe('Model id from adapter_models; "default" = back to the workspace default'),
         effort: z.string().max(20).optional().describe('Effort (low, medium, high, xhigh, max…); "default" = back to the default'),
-        permission_mode: z.string().optional().describe('default | acceptEdits | auto | plan (may ask the user)')
+        permission_mode: z.string().optional().describe('default | acceptEdits | auto | plan | fullAccess (codex / antigravity only: no sandbox, never asks; only when the user asked for it). May ask the user')
       }
     },
     call('manage', (team, args: AgentUpdateInput) => team.update(args))

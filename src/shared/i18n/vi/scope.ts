@@ -22,7 +22,7 @@ export default {
   'mode.blockDesc':
     'Không bao giờ hỏi bạn: agent bị từ chối và tự bàn với agent kia (xem việc của nó, nhắn nhờ thu hẹp phạm vi hay báo khi xong), trong lúc chờ thì làm phần khác của việc mình.',
   'mode.warn': 'Chỉ cảnh báo',
-  'mode.warnDesc': 'Cho sửa. Vẫn cảnh báo agent khi nhận việc trùng phạm vi.',
+  'mode.warnDesc': 'Không hỏi bạn, không chặn: app báo cho agent biết nó đang sửa vào phạm vi của ai (mỗi chỗ một lần mỗi phiên) và khi nó nhận việc trùng phạm vi.',
   'mode.off': 'Tắt',
   'mode.offDesc': 'Không khoá, không cảnh báo.',
   'mode.label': 'Khi agent định sửa vào phạm vi của agent khác',

@@ -17,7 +17,7 @@ Agents are the CLI tools you already have installed and signed in to: Claude Cod
   - Built-in `memory_*` MCP tools let agents read, search and edit the vault.
   - The app writes finished agent work into a daily log.
 - **Vault viewer**: read and edit notes, follow backlinks, search, and see a graph view, all inside the app.
-- **Scope lock**: before an agent edits files inside another agent's open task, the app asks you.
+- **Scope lock**: when an agent edits files inside another agent's open task, the app warns that agent. In Settings you can have it ask you or block the edit instead.
 - **Context meter and auto-compact**: each session shows how full its context is, and you choose at how many tokens it compacts (per app, workspace or agent).
 - **Agent API**: from chat, an agent can create, message, stop or hand work over to other agents, each step behind a confirm card.
 - **Side panel**

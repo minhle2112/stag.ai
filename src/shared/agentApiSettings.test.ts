@@ -91,6 +91,7 @@ describe('agentApiRules / permissionAbove', () => {
     expect(permissionAbove('auto', 'default')).toBe(true)
     expect(permissionAbove('acceptEdits', 'acceptEdits')).toBe(false)
     expect(permissionAbove('plan', 'default')).toBe(false)
+    expect(permissionAbove('fullAccess', 'auto')).toBe(true)
   })
 })
 

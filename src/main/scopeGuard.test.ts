@@ -44,7 +44,8 @@ beforeEach(async () => {
   root = await fs.mkdtemp(join(tmpdir(), 'stag-scope-'))
   ws = { id: 'ws1', name: 'Demo', path: root, vaultPath: join(root, 'Demo memory'), createdAt: '2026-01-01T00:00:00.000Z' }
   board = new Board(() => {})
-  cfg = { ...DEFAULT_SCOPE }
+  // Phần lớn test ở đây xét chế độ hỏi; mặc định của app là chỉ cảnh báo (có test riêng).
+  cfg = { ...DEFAULT_SCOPE, mode: 'ask' }
   guard = new ScopeGuard(board, () => cfg)
   await board.startTask(ws, A, 's1', 'Đăng nhập', 'src/auth/')
 })
@@ -296,10 +297,15 @@ describe('Cài đặt khoá phạm vi', () => {
   })
 
   it('warn: cho qua, báo "warned" mỗi chỗ một lần mỗi phiên', async () => {
-    cfg.mode = 'warn'
+    cfg.mode = DEFAULT_SCOPE.mode
+    expect(cfg.mode).toBe('warn')
+    // Báo cho agent (additionalContext), không có quyết định quyền nào → CLI không hỏi người dùng vì khoá phạm vi.
+    const first = (await guard.preToolUse(ws, B, 'claude', login()))?.hookSpecificOutput
+    expect(first).not.toHaveProperty('permissionDecision')
+    expect(first?.additionalContext).toContain('src/auth/login.ts')
+    expect(first?.additionalContext).toContain('agent_send("Agent a"')
     expect(await guard.preToolUse(ws, B, 'claude', login())).toBeUndefined()
-    expect(await guard.preToolUse(ws, B, 'claude', login())).toBeUndefined()
-    expect(await guard.preToolUse(ws, B, 'codex', patch('src/auth/other.ts'))).toBeUndefined()
+    expect((await guard.preToolUse(ws, B, 'codex', patch('src/auth/other.ts')))?.hookSpecificOutput).not.toHaveProperty('permissionDecision')
     expect((await board.snapshot(ws)).scopeAsks).toEqual([])
     expect(seen).toEqual(['warned', 'warned'])
     guard.endSession('b')
@@ -308,6 +314,16 @@ describe('Cài đặt khoá phạm vi', () => {
     // Không tính là cho qua: đổi sang hỏi thì vẫn hỏi.
     cfg.mode = 'ask'
     expect((await guard.preToolUse(ws, B, 'claude', login()))?.hookSpecificOutput.permissionDecision).toBe('ask')
+  })
+
+  it('warn với Antigravity: cảnh báo chờ tới lần gọi model kế tiếp (takeNotice), lấy một lần', async () => {
+    cfg.mode = 'warn'
+    expect(await guard.preToolUse(ws, B, 'antigravity', login())).toBeUndefined()
+    expect(guard.takeNotice('b')).toContain('src/auth/login.ts')
+    expect(guard.takeNotice('b')).toBeUndefined()
+    await guard.preToolUse(ws, B, 'antigravity', edit(join(root, 'src', 'auth', 'two.ts')))
+    guard.endSession('b')
+    expect(guard.takeNotice('b')).toBeUndefined()
   })
 
   it('block: chặn thẳng (Claude và Codex, không hộp thoại), cả chỗ đã cho qua trước đó', async () => {
@@ -372,7 +388,7 @@ describe('cảnh báo task_start / task_update theo cài đặt', () => {
   it('off: không cảnh báo; ask / block / warn: câu cuối nói app sẽ làm gì; exempt bỏ chỗ trùng được miễn', async () => {
     const task = await board.startTask(ws, C, 's3', 'Sửa auth', 'src/auth/login.ts')
     expect(await overlapWarning(board, ws, task, { ...DEFAULT_SCOPE, mode: 'off' })).toBe('')
-    const ask = await overlapWarning(board, ws, task)
+    const ask = await overlapWarning(board, ws, task, { ...DEFAULT_SCOPE, mode: 'ask' })
     expect(ask).toContain('WARNING — your scope overlaps')
     expect(ask).toContain('asks the user for permission')
     const block = await overlapWarning(board, ws, task, { ...DEFAULT_SCOPE, mode: 'block' })
@@ -380,7 +396,9 @@ describe('cảnh báo task_start / task_update theo cài đặt', () => {
     expect(block).toContain('Do not ask the user')
     expect(block).not.toContain('Tell the user')
     expect(ask).toContain('Tell the user now')
-    expect(await overlapWarning(board, ws, task, { ...DEFAULT_SCOPE, mode: 'warn' })).toContain('will not stop you')
+    const warn = await overlapWarning(board, ws, task)
+    expect(warn).toContain('will not stop you')
+    expect(warn).toContain('Do not ask the user')
     expect(await overlapWarning(board, ws, task, { ...DEFAULT_SCOPE, exempt: ['src/auth/login.ts'] })).toBe('')
   })
 })

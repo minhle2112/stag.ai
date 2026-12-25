@@ -29,6 +29,14 @@ describe('checkCreateInput', () => {
     expect(checkCreateInput({ name: 'A', kind: 'claude', permission_mode: 'yolo' }, defaults)).toHaveProperty('error')
   })
 
+  it('fullAccess chỉ có ở Codex và Antigravity', () => {
+    for (const kind of ['codex', 'antigravity']) {
+      const ok = checkCreateInput({ name: 'A', kind, permission_mode: 'fullaccess' }, defaults)
+      expect('draft' in ok && ok.draft.permissionMode).toBe('fullAccess')
+    }
+    expect(checkCreateInput({ name: 'A', kind: 'claude', permission_mode: 'fullAccess' }, defaults)).toHaveProperty('error')
+  })
+
   it('terminal: không model, không việc, không vai trò', () => {
     expect(checkCreateInput({ name: 'Sh', kind: 'terminal', task: 'npm test' }, defaults)).toHaveProperty('error')
     expect(checkCreateInput({ name: 'Sh', kind: 'terminal', model: 'opus' }, defaults)).toHaveProperty('error')

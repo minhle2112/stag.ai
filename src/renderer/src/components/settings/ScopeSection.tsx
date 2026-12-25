@@ -12,9 +12,9 @@ import { ErrorBar, Group, INPUT_MONO, InfoTip, Row, SectionTitle, SmallButton, S
 import { t as tt, useT } from '../../i18n'
 
 const MODES: Array<{ value: ScopeMode; label: PlainKey; desc: PlainKey }> = [
+  { value: 'warn', label: 'scope.mode.warn', desc: 'scope.mode.warnDesc' },
   { value: 'ask', label: 'scope.mode.ask', desc: 'scope.mode.askDesc' },
   { value: 'block', label: 'scope.mode.block', desc: 'scope.mode.blockDesc' },
-  { value: 'warn', label: 'scope.mode.warn', desc: 'scope.mode.warnDesc' },
   { value: 'off', label: 'scope.mode.off', desc: 'scope.mode.offDesc' }
 ]
 const modeLabel = (m: ScopeMode): string => tt(MODES.find((x) => x.value === m)!.label)

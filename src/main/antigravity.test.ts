@@ -56,6 +56,15 @@ describe('agyArgs', () => {
     expect(agyPermissionArgs('auto')).toEqual(['--mode', 'auto'])
     expect(agyPermissionArgs('plan')).toEqual(['--mode', 'plan'])
   })
+  it('toàn quyền = turbo của agy, qua --settings của phiên', () => {
+    expect(agyPermissionArgs('fullAccess')).toEqual([])
+    expect(JSON.parse(sessionSettings('{"agentMode": "plan", "permissions": {"deny": ["command(rm)"]}}', 'fullAccess'))).toEqual({
+      agentMode: '',
+      toolPermission: 'always-proceed',
+      permissions: { allow: ['mcp(stag/*)'], deny: ['command(rm)'] }
+    })
+    for (const m of ['default', 'acceptEdits', 'auto', 'plan'] as const) expect(JSON.parse(sessionSettings(null, m))).not.toHaveProperty('toolPermission')
+  })
   it('model / effort: rỗng = không thêm cờ', () => {
     expect(agyModelArgs({ model: '', effort: '' })).toEqual([])
     expect(agyModelArgs({ model: 'gemini-3-pro', effort: 'high' })).toEqual(['--model', 'gemini-3-pro', '--effort', 'high'])
@@ -138,6 +147,11 @@ describe('hook', () => {
     expect(agyHookReply('PreToolUse', undefined)).toBeNull()
     expect(agyHookReply('PreToolUse', {})).toBeNull()
     expect(agyHookReply('Stop', reply('deny', 'no'))).toEqual({})
+    // Cảnh báo cho model: chỉ PreInvocation nhận được.
+    const note = { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: 'scope notice' } }
+    expect(agyHookReply('PreInvocation', note)).toEqual({ injectSteps: [{ systemMessage: { systemMessage: 'scope notice' } }] })
+    expect(agyHookReply('PreInvocation', undefined)).toEqual({})
+    expect(agyHookReply('PreToolUse', note)).toBeNull()
   })
 })
 

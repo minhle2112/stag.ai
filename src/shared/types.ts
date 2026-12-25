@@ -213,8 +213,11 @@ export interface ArtifactStat {
 /** Nội dung xem trước dạng chữ của một artifact. */
 export type ArtifactText = { status: 'ok'; text: string; truncated: boolean } | { status: 'binary' } | { status: 'missing' }
 
-/** Mức tự quyền của Claude Code ('default' = theo cài đặt Claude Code của người dùng). */
-export type PermissionMode = 'default' | 'acceptEdits' | 'auto' | 'plan'
+/**
+ * Mức tự quyền của agent ('default' = theo cài đặt CLI của người dùng). 'fullAccess' (không sandbox, không hỏi) chỉ có
+ * ở Codex và Antigravity (turbo), xem `permissionFits` (agentApi.ts).
+ */
+export type PermissionMode = 'default' | 'acceptEdits' | 'auto' | 'plan' | 'fullAccess'
 
 /**
  * Loại ô trong lưới: agent chạy một CLI AI (có tên, vai trò, note bộ nhớ, luật phiên riêng), hoặc
@@ -709,6 +712,8 @@ export type SettingsOverridesPatch = { [K in keyof SettingsOverrides]?: Settings
 /** Toàn bộ userData/settings.json: cấp app + ghi đè theo workspace và theo agent (app → workspace → agent). */
 export interface Settings {
   version: 2
+  /** 1 = đã đổi khoá phạm vi mặc định từ hỏi sang chỉ cảnh báo (xem normalizeSettings); người dùng chọn lại 'ask' thì giữ. */
+  scopeRev: 1
   app: AppSettings
   workspaces: Record<string, SettingsOverrides>
   agents: Record<string, SettingsOverrides>
@@ -741,7 +746,7 @@ export interface AppSettingsPatch {
 export type OverrideLevel = 'workspace' | 'agent'
 
 export const DEFAULT_COMPACT: CompactSettings = { tokens: 0 }
-export const DEFAULT_SCOPE: ScopeLockSettings = { mode: 'ask', guessShell: true, exempt: [] }
+export const DEFAULT_SCOPE: ScopeLockSettings = { mode: 'warn', guessShell: true, exempt: [] }
 export const DEFAULT_AGENT_API: AgentApiSettings = { manage: true, message: true, confirmCreate: true, read: true }
 export const DEFAULT_MEMORY: MemorySettings = {
   workLog: true,
@@ -782,6 +787,7 @@ export const DEFAULT_ADAPTERS: AdaptersSettings = {
 }
 export const DEFAULT_SETTINGS: Settings = {
   version: 2,
+  scopeRev: 1,
   app: { general: DEFAULT_GENERAL, compact: DEFAULT_COMPACT, adapters: DEFAULT_ADAPTERS, connectors: { items: [], inherited: {} }, skills: { toggles: {} }, plugins: { toggles: {} }, scope: DEFAULT_SCOPE, agentApi: DEFAULT_AGENT_API, browser: DEFAULT_BROWSER, voice: DEFAULT_VOICE, memory: DEFAULT_MEMORY, computer: DEFAULT_COMPUTER },
   workspaces: {},
   agents: {}

@@ -5,7 +5,7 @@ import type { Agent, AgentKind, CliAdapterId, PermissionMode } from './types'
 import { uiName } from './i18n/uiNames'
 import type { ComputerAsk } from './computer'
 
-const PERMISSION_MODES: readonly PermissionMode[] = ['default', 'acceptEdits', 'auto', 'plan']
+const PERMISSION_MODES: readonly PermissionMode[] = ['default', 'acceptEdits', 'auto', 'plan', 'fullAccess']
 const EFFORT_RE = /^[a-z]{0,20}$/
 /** Vai trò / việc đầu tiên agent khác gửi: đủ dài cho một đoạn mô tả, không để phình file. */
 export const ROLE_MAX = 300
@@ -235,6 +235,7 @@ export function checkCreateInput(
     const p = parsePermission(input.permission_mode)
     if (!p) return { error: `Invalid permission_mode "${input.permission_mode}". Use one of: ${PERMISSION_MODES.join(', ')}.` }
     if (!isCliKind(kind)) return { error: 'permission_mode only applies to "claude", "codex" and "antigravity" agents.' }
+    if (!permissionFits(kind, p)) return { error: FULL_ACCESS_UNSUPPORTED }
     permissionMode = p
   } else if (isCliKind(kind)) {
     permissionMode = defaultPermission(kind)
@@ -258,6 +259,13 @@ export function checkCreateInput(
 export function parsePermission(raw: string): PermissionMode | null {
   return PERMISSION_MODES.find((x) => x.toLowerCase() === raw.trim().toLowerCase()) ?? null
 }
+
+/** Loại agent này có mức quyền này không ('fullAccess' chỉ có ở Codex và Antigravity). */
+export function permissionFits(kind: AgentKind, mode: PermissionMode): boolean {
+  return mode !== 'fullAccess' || kind === 'codex' || kind === 'antigravity'
+}
+
+export const FULL_ACCESS_UNSUPPORTED = 'permission_mode "fullAccess" only applies to "codex" and "antigravity" agents.'
 
 /**
  * Tin nhắn agent gửi agent khác, gõ vào terminal của agent nhận. Đánh dấu rõ không phải lời người dùng (agent bị lừa
@@ -305,7 +313,7 @@ export function handoffOpening(fromName: string, body: string): string {
 }
 
 /** Thứ bậc quyền (cao = agent tự làm nhiều hơn mà không hỏi). */
-const PERMISSION_RANK: Record<PermissionMode, number> = { plan: 0, default: 1, acceptEdits: 2, auto: 3 }
+const PERMISSION_RANK: Record<PermissionMode, number> = { plan: 0, default: 1, acceptEdits: 2, auto: 3, fullAccess: 4 }
 
 /** Quyền `a` cao hơn quyền `b`. */
 export function permissionAbove(a: PermissionMode, b: PermissionMode): boolean {

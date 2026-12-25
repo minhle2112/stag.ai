@@ -134,7 +134,13 @@ function mentions(cmd: string, e: ScopeEntry, root: string, cwds: string[]): boo
 
 /** Trả lời hook PreToolUse (cùng dạng cho Claude Code và Codex). */
 export interface PreToolUseReply {
-  hookSpecificOutput: { hookEventName: 'PreToolUse'; permissionDecision: 'allow' | 'ask' | 'deny'; permissionDecisionReason: string }
+  hookSpecificOutput: {
+    hookEventName: 'PreToolUse'
+    permissionDecision?: 'allow' | 'ask' | 'deny'
+    permissionDecisionReason?: string
+    /** Chỉ báo cho agent (model đọc cùng kết quả tool), không kèm quyết định: quyền của CLI vẫn chạy như thường. */
+    additionalContext?: string
+  }
 }
 
 export const reply = (permissionDecision: 'allow' | 'ask' | 'deny', reason: string): PreToolUseReply => ({
@@ -144,7 +150,7 @@ export const reply = (permissionDecision: 'allow' | 'ask' | 'deny', reason: stri
 /**
  * Agent định sửa trong vùng khoá của việc đang mở của agent khác. `decision`: 'ask' = Claude Code hỏi trong terminal
  * (chưa biết kết quả), 'allowed' / 'denied' = người dùng trả lời trong app (Codex), 'blocked' = chặn luôn
- * (chế độ chặn), 'warned' = cho sửa, chỉ ghi nhận (chế độ chỉ cảnh báo; mỗi chỗ một lần mỗi phiên).
+ * (chế độ chặn), 'warned' = cho sửa, chỉ báo cho agent (chế độ chỉ cảnh báo; mỗi chỗ một lần mỗi phiên).
  */
 export interface ScopeConflict {
   ws: Workspace
@@ -173,13 +179,13 @@ interface Hit {
 }
 
 /**
- * Khoá phạm vi (M7) ở hook: agent sắp sửa file trong vùng khoá của việc đang mở của agent khác → hỏi người
- * dùng. Claude Code: hook trả 'ask' (hộp xin quyền trong terminal, kèm lý do). Codex chưa hỗ trợ 'ask' → app
+ * Khoá phạm vi (M7) ở hook: agent sắp sửa file trong vùng khoá của việc đang mở của agent khác. Mặc định chỉ báo cho
+ * agent đang sửa (`warn`), người dùng không phải bấm gì. Chế độ hỏi (`ask`): Claude Code: hook trả 'ask' (hộp xin quyền trong terminal, kèm lý do). Codex chưa hỗ trợ 'ask' → app
  * hỏi trong cửa sổ app, hook chờ câu trả lời rồi cho qua hoặc trả 'deny'.
  * Tool sửa file (Edit/Write…, apply_patch) biết chắc file; lệnh shell thì đoán: có dấu hiệu ghi và nhắc tới
  * đường dẫn đang bị khoá. Người dùng đã cho qua chỗ nào thì không hỏi lại chỗ đó trong phiên này.
- * Cài đặt (Settings S5, đọc lại mỗi lần gọi tool nên đổi là có tác dụng ngay): `mode` ask (như trên) / block (chặn
- * luôn, không hỏi) / warn (cho qua, chỉ ghi nhận) / off (không xét); `guessShell` tắt = bỏ qua lệnh shell;
+ * Cài đặt (Settings S5, đọc lại mỗi lần gọi tool nên đổi là có tác dụng ngay): `mode` warn (cho sửa, báo agent mỗi chỗ một
+ * lần mỗi phiên) / ask (như trên) / block (chặn luôn, không hỏi) / off (không xét); `guessShell` tắt = bỏ qua lệnh shell;
  * `exempt` = mẫu đường dẫn không bao giờ khoá (cộng vault / .git / .sessions / .stag).
  */
 export class ScopeGuard {
@@ -187,6 +193,8 @@ export class ScopeGuard {
   private grants = new Map<string, Set<string>>()
   /** agentId → chỗ đã báo ở chế độ chỉ cảnh báo trong phiên này (báo mỗi chỗ một lần, không tính là cho qua). */
   private warned = new Map<string, Set<string>>()
+  /** agentId → cảnh báo chờ đưa cho agent. Chỉ Antigravity: hook PreToolUse của agy không nhận chữ cho model, xem takeNotice. */
+  private notices = new Map<string, string[]>()
   /**
    * agentId → lần gọi tool (askKey) mà PreToolUse đã trả 'ask' → các chỗ sẽ cho qua nếu tool chạy. Chỉ PostToolUse của
    * đúng lần gọi đó mới cấp quyền: agent không tự gửi một PostToolUse giả (bằng token của nó) để mở khoá được.
@@ -244,7 +252,15 @@ export class ScopeGuard {
     if (cfg.mode === 'warn') {
       for (const h of hits) mark(this.warned, agent.id, h.grant)
       conflict('warned')
-      return undefined
+      const note =
+        `stag.ai scope notice (for you, the user is not asked): ${target} ${hits.length > 1 ? 'are' : 'is'} in the scope of ${owner}. ` +
+        `This ${cmd ? 'command' : 'edit'} is not blocked and you may go on, but that agent may be changing the same place: keep your change small, re-read the file right before each edit, never undo or overwrite its work, ` +
+        `and tell it with agent_send("${first.task.agentName}", …) if your change affects it. Do not ask the user for permission because of this.`
+      if (kind === 'antigravity') {
+        this.notices.set(agent.id, [...(this.notices.get(agent.id) ?? []), note])
+        return undefined
+      }
+      return { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: note } }
     }
     if (cfg.mode === 'block') {
       conflict('blocked')
@@ -314,10 +330,18 @@ export class ScopeGuard {
     if (record.length) await this.board.touch(ws, agent.id, record)
   }
 
+  /** Lấy (và xoá) các cảnh báo đang chờ của agent, đưa vào lần gọi model kế tiếp (agy: hook PreInvocation). */
+  takeNotice(agentId: string): string | undefined {
+    const list = this.notices.get(agentId)
+    this.notices.delete(agentId)
+    return list?.join('\n\n')
+  }
+
   /** Phiên của agent đóng: quên quyền đã cho, huỷ câu hỏi đang chờ. */
   endSession(agentId: string): void {
     this.grants.delete(agentId)
     this.warned.delete(agentId)
+    this.notices.delete(agentId)
     this.asked.delete(agentId)
     this.board.cancelScopeAsks(agentId)
   }

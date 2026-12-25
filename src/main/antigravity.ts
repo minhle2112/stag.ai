@@ -50,7 +50,7 @@ export async function resolveAntigravity(env: NodeJS.ProcessEnv = process.env): 
   throw new Error(t('adapters.error.antigravityMissing'))
 }
 
-/** Mức quyền của app → cờ của agy. 'default' = chế độ mặc định của agy (hỏi trước khi sửa / chạy lệnh). */
+/** Mức quyền của app → cờ của agy. 'default' = theo cài đặt agy của người dùng (từ 1.6 mặc định là Auto). */
 export function agyPermissionArgs(mode: PermissionMode): string[] {
   switch (mode) {
     case 'acceptEdits':
@@ -59,6 +59,7 @@ export function agyPermissionArgs(mode: PermissionMode): string[] {
       return ['--mode', 'auto']
     case 'plan':
       return ['--mode', 'plan']
+    // 'fullAccess' (turbo) không có cờ --mode riêng: đi qua file --settings của phiên, xem sessionSettings.
     default:
       return []
   }
@@ -195,7 +196,7 @@ export function agyHookPayload(event: AgyHookEvent, raw: unknown): HookPayload {
 
 /**
  * Câu trả lời của app (dạng Claude: hookSpecificOutput.permissionDecision) → dạng agy. PreToolUse: `decision`
- * allow / deny / ask (agy hỏi người dùng trong terminal của nó, kèm lý do). Sự kiện khác: `{}`.
+ * allow / deny / ask (agy hỏi người dùng trong terminal của nó, kèm lý do). PreInvocation: `injectSteps` khi có chữ cho model. Sự kiện khác: `{}`.
  *
  * PreToolUse mà app không có ý kiến → `null` = hook KHÔNG in gì: agy coi `{}` (thiếu `decision`) là từ chối và chặn
  * tool, còn stdout rỗng thì nó xử lý quyền như bình thường (đã thử với agy 1.5.2). Tool MCP của chính app không cần
@@ -203,8 +204,10 @@ export function agyHookPayload(event: AgyHookEvent, raw: unknown): HookPayload {
  * `--settings` của phiên, xem sessionSettings.
  */
 export function agyHookReply(event: AgyHookEvent, out: unknown): Loose | null {
-  if (event !== 'PreToolUse') return {}
   const h = obj(obj(out).hookSpecificOutput)
+  // Chữ đưa thêm cho model (cảnh báo khoá phạm vi): agy chỉ nhận ở PreInvocation, tức là trước lần gọi model kế tiếp.
+  if (event === 'PreInvocation' && str(h.additionalContext)) return { injectSteps: [{ systemMessage: { systemMessage: str(h.additionalContext) } }] }
+  if (event !== 'PreToolUse') return {}
   const d = h.permissionDecision
   if (d !== 'allow' && d !== 'deny' && d !== 'ask') return null
   return { decision: d, ...(str(h.permissionDecisionReason) ? { reason: str(h.permissionDecisionReason) } : {}) }
@@ -382,6 +385,8 @@ export interface AgyHomeOptions {
   /** Máy chủ của người dùng tắt cho agent này (Cài đặt → Connector, khoá `antigravity:<tên>`). */
   deniedServers?: string[]
   hookUrl: string
+  /** Mức quyền của agent: toàn quyền (turbo) đi qua file --settings của phiên, xem sessionSettings. */
+  permissionMode?: PermissionMode
 }
 
 export interface AgyHome {
@@ -469,7 +474,7 @@ export class AgyHomes {
     const hooks = mergeHooks(await readText(join(real, 'config', 'hooks.json')), agyHooks(o.hookUrl))
     if (hooks.error) warnings.push(`~/.gemini/config/hooks.json: ${hooks.error}`)
     await fs.writeFile(join(cfg, 'hooks.json'), hooks.json, 'utf8')
-    await fs.writeFile(join(home, 'stag-settings.json'), sessionSettings(await readText(join(real, 'antigravity-cli', 'settings.json'))), 'utf8')
+    await fs.writeFile(join(home, 'stag-settings.json'), sessionSettings(await readText(join(real, 'antigravity-cli', 'settings.json')), o.permissionMode), 'utf8')
     for (const w of warnings) console.warn('[antigravity]', w)
 
     return { home, env: { USERPROFILE: home, HOME: process.env.HOME || this.realHome() }, warnings }
@@ -491,8 +496,11 @@ export class AgyHomes {
  * Cài đặt riêng của phiên cho `agy --settings`: `permissions.allow` thêm `mcp(stag/*)` để agy không hỏi "Allow calling
  * this tool?" cho từng tool của app (hook trả `allow` không đủ, đã thử với agy 1.5.2). `--settings` đè khoá cùng tên của
  * settings.json nên quyền người dùng đã cấp (`permissions` trong settings.json thật) được chép sang.
+ *
+ * Toàn quyền = "always-proceed (turbo)" của agy: `toolPermission` + `agentMode: ""` (tắt Auto, vì Auto chạy lệnh trong
+ * sandbox và tự hỏi lại lệnh rủi ro; đã thử với agy 1.6.3). Luật `deny` / `ask` của người dùng vẫn được giữ.
  */
-export function sessionSettings(userText: string | null | undefined): string {
+export function sessionSettings(userText: string | null | undefined, mode: PermissionMode = 'default'): string {
   let user: Loose = {}
   try {
     if (userText?.trim()) user = obj(parseJsonc(userText))
@@ -502,7 +510,8 @@ export function sessionSettings(userText: string | null | undefined): string {
   const perms = obj(user.permissions)
   const allow = Array.isArray(perms.allow) ? perms.allow.filter((x): x is string => typeof x === 'string') : []
   const own = `mcp(${AGY_STAG_SERVER}/*)`
-  return JSON.stringify({ permissions: { ...perms, allow: allow.includes(own) ? allow : [...allow, own] } }, null, 2)
+  const turbo = mode === 'fullAccess' ? { agentMode: '', toolPermission: 'always-proceed' } : {}
+  return JSON.stringify({ ...turbo, permissions: { ...perms, allow: allow.includes(own) ? allow : [...allow, own] } }, null, 2)
 }
 
 async function entries(dir: string): Promise<import('node:fs').Dirent[]> {

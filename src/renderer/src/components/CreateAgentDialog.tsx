@@ -53,7 +53,7 @@ const EFFORT_LABEL: Record<string, PlainKey> = {
 }
 const FALLBACK_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 
-const MODE_ICON: Record<PermissionMode, IconName> = { default: 'ask', acceptEdits: 'pen', auto: 'wand', plan: 'eye' }
+const MODE_ICON: Record<PermissionMode, IconName> = { default: 'ask', acceptEdits: 'pen', auto: 'wand', plan: 'eye', fullAccess: 'shieldx' }
 
 /** Bước: 0 = chọn loại, 1 = agent là ai / làm gì (terminal: chỉ tên), 2 = cách chạy (terminal không có). */
 type Step = 0 | 1 | 2
@@ -299,7 +299,7 @@ export function CreateAgentDialog({ initialKind, initialAdapterId, suggestName, 
               <div className="space-y-4">
                 {cli && (
                   <Field group label={t('agents.req.permission')}>
-                    <div className="grid grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-2 gap-2.5 [&>:last-child:nth-child(odd)]:col-span-2">
                       {modes.map((m) => (
                         <ChoiceCard
                           key={m.id}

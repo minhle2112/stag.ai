@@ -24,7 +24,7 @@ const en: EnNamespace<typeof vi> = {
   'mode.blockDesc':
     'Never asks you: the agent is refused and works it out with the other agent (checks its task, asks it to narrow its scope or to say when it is done), doing other parts of its own task in the meantime.',
   'mode.warn': 'Warn only',
-  'mode.warnDesc': 'Allows the edit. Still warns the agent when it takes a task with an overlapping scope.',
+  'mode.warnDesc': 'Never asks you and never blocks: the agent is told whose scope it is editing (once per place per session) and when it takes an overlapping task.',
   'mode.off': 'Off',
   'mode.offDesc': 'No lock, no warnings.',
   'mode.label': "When an agent is about to edit inside another agent's scope",

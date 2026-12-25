@@ -30,7 +30,7 @@ function Permission({ kind, mode }: { kind: AgentKind; mode: string }): React.JS
   const perm = permissionModes(kind).find((p) => p.id === mode)
   return (
     <>
-      <span className={mode === 'auto' ? 'font-semibold text-wait' : ''}>{perm?.label ?? mode}</span>
+      <span className={mode === 'auto' || mode === 'fullAccess' ? 'font-semibold text-wait' : ''}>{perm?.label ?? mode}</span>
       {perm && <div className="text-[12px] text-muted">{perm.hint}</div>}
     </>
   )
