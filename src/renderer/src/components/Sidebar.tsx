@@ -15,7 +15,6 @@ import { Icon } from './Icon'
 import { SidebarPluginLinks } from './PluginSlots'
 import { RenameAgentDialog } from './RenameAgentDialog'
 import { SideFoot, SideNav } from './shell/SideNav'
-import { TopControls } from './shell/TopControls'
 import { t, useT } from '../i18n'
 
 const COLLAPSED_KEY = 'stag.sideCollapsed'
@@ -29,7 +28,7 @@ function readCollapsed(): string[] {
 }
 
 /**
- * Cột trái (độ rộng, cỡ chữ, font theo Claude Desktop, cao hết cửa sổ): bốn nút góc trên, Mới / Tìm kiếm / Sản phẩm / Vault,
+ * Cột trái (độ rộng, cỡ chữ, font theo Claude Desktop, cao hết cửa sổ): Mới / Tìm kiếm / Sản phẩm / Vault,
  * rồi project và agent của workspace đang xem (chọn workspace ở thanh trên cùng), đáy là hàng icon Cài đặt / plugin / Nhật ký. Mỗi agent chỉ có tên + chấm trạng thái ở mép phải; % context và "⋯" hiện khi rê chuột.
  */
 export function Sidebar(): React.JSX.Element {
@@ -39,9 +38,8 @@ export function Sidebar(): React.JSX.Element {
 
   return (
     <aside className="flex w-[272px] shrink-0 flex-col overflow-hidden border-r border-line bg-bg font-ui text-[14px] leading-5 side-ui">
-      <div className="drag flex h-11 shrink-0 items-center px-3">
-        <TopControls />
-      </div>
+      {/* Chỗ của bốn nút góc trên (App vẽ, đứng yên khi cột trượt đi). */}
+      <div className="drag h-11 shrink-0" />
       <SideNav />
 
       <div className="mt-[18px] min-h-0 flex-1 overflow-y-auto pr-2.5 pb-2 pl-2">

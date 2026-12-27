@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useShallow } from 'zustand/react/shallow'
 import { CHUNG } from '@shared/projects'
 import { computerToolsOn } from '@shared/settings'
@@ -16,6 +17,7 @@ import { Icon, type IconName } from '../Icon'
 import { isBlankTab } from '../NewTabPanel'
 import { RenameAgentDialog } from '../RenameAgentDialog'
 import { IconButton } from '../shell/IconButton'
+import { beginMotion, canMove, SLIDE_EASE, SLIDE_MS, type Slide } from '../shell/useSlide'
 import { ChangesPane } from './ChangesPane'
 import { PANE_MIN, reserved } from './dockWidth'
 import { FilesPane } from './FilesPane'
@@ -35,7 +37,7 @@ function ratioAt(row: DOMRect, x: number, mainMin: number): number {
  * độ rộng (nhấp đúp = về mặc định). Độ rộng lưu dạng tỉ lệ; CSS `clamp` giữ cả hai bên không nhỏ hơn mức tối thiểu.
  * Lúc kéo: ẩn view trang (nó nuốt sự kiện chuột) và phủ một lớp trong suốt toàn cửa sổ.
  */
-export function Dock({ workspace: ws, info }: { workspace: Workspace; info: boolean }): React.JSX.Element {
+export function Dock({ workspace: ws, info, slide }: { workspace: Workspace; info: boolean; slide: Slide }): React.JSX.Element {
   const t = useT()
   const width = useBrowser((s) => s.width)
   const setWidth = useBrowser((s) => s.setWidth)
@@ -44,29 +46,71 @@ export function Dock({ workspace: ws, info }: { workspace: Workspace; info: bool
   const expanded = useBrowser((s) => s.expanded)
   const setExpanded = useBrowser((s) => s.setExpanded)
   const [dragging, setDragging] = useState(false)
-  const aside = useRef<HTMLElement>(null)
+  const aside = slide.outer
   const mainMin = reserved(useSidebarOpen(), info)
   const normalWidth = `clamp(${PANE_MIN}px, ${(width * 100).toFixed(3)}%, max(${PANE_MIN}px, calc(100% - ${mainMin}px)))`
   /** Phóng to: mép trái của khung = mép trái vùng nội dung (`main`, ngay sau thanh bên). */
   const [coverLeft, setCoverLeft] = useState(0)
+  /** Khung còn phủ lên vùng nội dung: đang phóng to, hoặc đang thu về. */
+  const [cover, setCover] = useState(expanded)
+  if (expanded && !cover) setCover(true)
+  /** Ô giữ chỗ: chỗ khung thu về. */
+  const hold = useRef<HTMLDivElement>(null)
+  const flight = useRef<(() => void) | null>(null)
+  const was = useRef(expanded)
+  /** Thu nhỏ vì chuyển màn hình: đổi ngay, không trượt. */
+  const jump = useRef(false)
 
   useLayoutEffect(() => {
     const main = aside.current?.parentElement?.querySelector<HTMLElement>(':scope > main')
-    if (!expanded || !main) return
+    if (!cover || !main) return
     const measure = (): void => setCoverLeft(main.offsetLeft)
     measure()
     // Ẩn / hiện thanh bên làm `main` đổi chỗ.
     const ro = new ResizeObserver(measure)
     ro.observe(main)
     return () => ro.disconnect()
-  }, [expanded])
+  }, [cover])
 
   // Đổi view (tab chính, Cài đặt) hoặc workspace: thu nhỏ lại, không che trang vừa mở. Đóng khung cũng vậy.
   const view = useUi((s) => `${s.tab}:${s.settings !== null}`)
   useEffect(() => {
+    jump.current = useBrowser.getState().expanded
     setExpanded(false)
     return () => setExpanded(false)
   }, [view, ws.id, setExpanded])
+
+  // Phóng to / thu nhỏ: mép trái trượt giữa chỗ cũ và mép vùng nội dung. Bấm lại giữa chừng thì quay đầu.
+  useLayoutEffect(() => {
+    if (was.current === expanded) return
+    was.current = expanded
+    const now = jump.current
+    jump.current = false
+    const el = aside.current
+    const row = el?.parentElement
+    const main = row?.querySelector<HTMLElement>(':scope > main')
+    const from = flight.current && el && row ? el.getBoundingClientRect().left - row.getBoundingClientRect().left : expanded ? hold.current?.offsetLeft : main?.offsetLeft
+    flight.current?.()
+    const to = expanded ? main?.offsetLeft : hold.current?.offsetLeft
+    if (now || !el || from === undefined || to === undefined || !canMove()) {
+      if (!expanded) setCover(false)
+      return
+    }
+    const end = beginMotion()
+    const anim = el.animate([{ left: `${from}px` }, { left: `${to}px` }], { duration: SLIDE_MS, easing: SLIDE_EASE, fill: 'both' })
+    const stop = (): void => {
+      flight.current = null
+      anim.onfinish = null
+      anim.cancel()
+      end()
+    }
+    flight.current = stop
+    anim.onfinish = () => {
+      if (!expanded) flushSync(() => setCover(false))
+      stop()
+    }
+  }, [expanded, aside])
+  useEffect(() => () => flight.current?.(), [])
 
   // Esc thu nhỏ lại (trừ khi đang gõ trong ô nhập).
   useEffect(() => {
@@ -120,14 +164,14 @@ export function Dock({ workspace: ws, info }: { workspace: Workspace; info: bool
   return (
     <>
       {/* Phóng to: khung phủ cả vùng nội dung; ô giữ chỗ giữ nguyên độ rộng cũ để lưới ô / terminal bên dưới không đổi cỡ. */}
-      {expanded && <div className="shrink-0" style={{ width: normalWidth }} />}
+      {cover && <div ref={hold} className="shrink-0" style={{ width: normalWidth }} />}
       <aside
         ref={aside}
         data-dock
-        className={`flex shrink-0 flex-col border-l border-line bg-bg ${expanded ? 'absolute inset-y-0 right-0 z-30' : 'relative'}`}
-        style={expanded ? { left: coverLeft } : { width: normalWidth }}
+        className={`flex shrink-0 flex-col border-l border-line bg-bg ${cover ? 'absolute inset-y-0 right-0 z-30' : 'relative'}`}
+        style={cover ? { left: coverLeft } : { width: normalWidth }}
       >
-        {!expanded && (
+        {!cover && (
           // Phần lớn thanh kéo nằm bên trái mép khung: phần nằm trên vùng trang sẽ bị view che.
           <div
             role="separator"
@@ -140,7 +184,9 @@ export function Dock({ workspace: ws, info }: { workspace: Workspace; info: bool
             <div className={`mx-auto h-full w-[2px] transition-colors ${dragging ? 'bg-accent' : 'bg-transparent group-hover:bg-accent/60'}`} />
           </div>
         )}
-        <DockBody ws={ws} expanded={expanded} onExpand={() => setExpanded(!expanded)} />
+        <div ref={slide.inner} className="flex min-h-0 flex-1 flex-col">
+          <DockBody ws={ws} expanded={expanded} onExpand={() => setExpanded(!expanded)} />
+        </div>
         {dragging && <div className="fixed inset-0 z-[60] cursor-col-resize" />}
       </aside>
     </>

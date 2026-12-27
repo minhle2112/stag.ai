@@ -7,6 +7,7 @@ import { dragWith, Popover } from '../canvas/frame'
 import { SelectionAsk } from '../ask/SelectionAsk'
 import { Icon, type IconName } from '../Icon'
 import { IconButton } from '../shell/IconButton'
+import { useSlide } from '../shell/useSlide'
 import { SaveBadge, type EditorStatus } from '../vault/SourceEditor'
 import { collapseAll, FileTree } from './FileTree'
 import { canEdit, FileView, focusScroller, hasSource } from './FileView'
@@ -142,7 +143,9 @@ function Pane({ ws, tabKey, base }: { ws: Workspace; tabKey: string; base: strin
   }
 
   // Khung hẹp: cây che đi khi mở file, con trỏ đang ở trong cây thì chuyển sang nội dung (không thì rơi về body).
-  const treeBox = useRef<HTMLDivElement>(null)
+  // Cây trượt ra / vào; khung hẹp thì cây phủ lên nội dung nên hiện / ẩn ngay.
+  const slide = useSlide(tree, String(narrow))
+  const treeBox = slide.outer
   const content = useRef<HTMLDivElement | null>(null)
   const refocus = useRef(false)
   useLayoutEffect(() => {
@@ -270,7 +273,7 @@ function Pane({ ws, tabKey, base }: { ws: Workspace; tabKey: string; base: strin
           ))}
         </div>
         {/* Ẩn chứ không tháo: giữ chữ đang lọc và kết quả tìm khi mở file ở khung hẹp. */}
-        <div ref={treeBox} hidden={!tree} style={narrow ? undefined : { width: treeWidth }} className={narrow ? 'absolute inset-0 z-10 bg-bg' : 'relative shrink-0 border-l border-line'}>
+        <div ref={treeBox as React.RefObject<HTMLDivElement>} hidden={!slide.mounted} style={narrow ? undefined : { width: treeWidth }} className={narrow ? 'absolute inset-0 z-10 bg-bg' : 'relative shrink-0 border-l border-line'}>
           {!narrow && (
             <div
               role="separator"
@@ -292,7 +295,9 @@ function Pane({ ws, tabKey, base }: { ws: Workspace; tabKey: string; base: strin
               <div className="mx-auto h-full w-[2px] bg-transparent transition-colors group-hover:bg-accent/60 group-focus-visible:bg-accent" />
             </div>
           )}
-          <FileTree ws={ws} base={base} selected={rel} onPick={pick} />
+          <div ref={slide.inner} className="h-full">
+            <FileTree ws={ws} base={base} selected={rel} onPick={pick} />
+          </div>
         </div>
       </div>
     </div>

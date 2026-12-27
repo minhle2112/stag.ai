@@ -52,7 +52,7 @@ export function dropQueued(queued: string[], echoed: string): string[] {
 export function applyEvent(map: Record<string, ChatSlice>, ev: ChatEvent): Record<string, ChatSlice> {
   const cur = map[ev.agentId]
   if (ev.type === 'reset') {
-    return { ...map, [ev.agentId]: { ...(cur ?? emptySlice()), items: ev.items, state: ev.state, loaded: true, queued: [] } }
+    return { ...map, [ev.agentId]: { ...(cur ?? emptySlice()), items: ev.items, state: ev.state, loaded: true, queued: ev.live ? (cur?.queued ?? []) : [] } }
   }
   if (ev.type === 'catalog') return { ...map, [ev.agentId]: { ...(cur ?? emptySlice()), catalog: ev.catalog } }
   // Chưa nạp snapshot: sự kiện lẻ đã nằm trong snapshot sắp tới (IPC giữ thứ tự), bỏ qua.

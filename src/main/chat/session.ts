@@ -164,6 +164,12 @@ export abstract class ChatSessionBase {
     this.lastPhase = phase
   }
 
+  /** Danh sách vừa bị thay cả (/clear): gửi lại từ đầu, bỏ các mục đang chờ gửi. */
+  protected resendAll(): void {
+    this.pending.clear()
+    this.opts.emit({ type: 'reset', items: this.model.items.slice(), state: this.model.state, live: true })
+  }
+
   /** Chạy tiến trình (`args` thay cho opts.args nếu có). */
   protected spawnProcess(args?: string[]): void {
     if (this.killed || this.exited) return
@@ -502,6 +508,7 @@ export class ChatSession extends ChatSessionBase {
     }
     const before = this.model.state.sessionId
     const r = this.model.ingest(ev)
+    if (r.cleared) this.resendAll()
     for (const it of r.changed) {
       this.queue(it)
       // /effort, /model gõ tay: hỏi lại giá trị thật (kết quả chỉ là câu chữ).

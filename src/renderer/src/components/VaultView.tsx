@@ -17,6 +17,7 @@ import { GraphView } from './vault/GraphView'
 import { kindLabel, LiveBadges } from './vault/LiveBadge'
 import { renderNote } from './vault/markdown'
 import { SelectionAsk } from './ask/SelectionAsk'
+import { useSlide } from './shell/useSlide'
 import { NoteEditor } from './vault/NoteEditor'
 import { SaveBadge, type EditorStatus } from './vault/SourceEditor'
 import { NOTE_PROSE } from './vault/noteProse'
@@ -297,6 +298,8 @@ export function VaultView({ workspace }: { workspace: Workspace }): React.JSX.El
   // đủ rộng; có nút bật lại.
   const treeShown = searching || (treeOpen ?? width >= TREE_MIN)
   const linksShown = linksOpen ?? width >= LINKS_MIN
+  const links = useSlide(linksShown)
+  const nav = useSlide(treeShown)
   const noteInfo = doc ? index?.notes.find((n) => n.rel === doc.rel) : undefined
   const saved = noteInfo ? savedAt(noteInfo.mtime) : null
   const docTouches = current ? (allTouches.get(current.toLowerCase()) ?? []) : []
@@ -386,51 +389,53 @@ export function VaultView({ workspace }: { workspace: Workspace }): React.JSX.El
         </div>
 
         <div className="flex min-h-0 flex-1">
-          <nav className={`${treeShown ? 'flex' : 'hidden'} w-[232px] shrink-0 flex-col border-r border-line bg-bg`}>
-            {searching ? (
-              <div className="min-h-0 flex-1 overflow-y-auto pb-2">
-                <SearchResults hits={hits} query={query.trim()} selected={current} onOpen={openAt} />
-              </div>
-            ) : (
-              <>
-                <div className="flex h-[34px] shrink-0 items-center gap-2 border-b border-line px-2">
-                  <Seg
-                    value={side}
-                    onChange={setSide}
-                    options={[
-                      { value: 'tree', label: <Icon name="folder" size="s" />, tip: t('vault.treeTab') },
-                      {
-                        value: 'activity',
-                        label: (
-                          <>
-                            <Icon name="hist" size="s" />
-                            {recent.size > 0 && <span className="font-mono text-[11px]">{recent.size}</span>}
-                          </>
-                        ),
-                        tip: recent.size ? t('vault.activityTabRecent', { count: recent.size }) : t('vault.activityTab')
-                      }
-                    ]}
-                  />
-                  {index && <span className="ml-auto font-mono text-[11px] text-dim">{t('vault.noteCount', { count: index.notes.length })}</span>}
+          <nav ref={nav.outer} className={`${nav.mounted ? 'flex' : 'hidden'} w-[232px] shrink-0 flex-col border-r border-line bg-bg`}>
+            <div ref={nav.inner} className="flex min-h-0 w-full flex-1 flex-col self-end">
+              {searching ? (
+                <div className="min-h-0 flex-1 overflow-y-auto pb-2">
+                  <SearchResults hits={hits} query={query.trim()} selected={current} onOpen={openAt} />
                 </div>
-                <div className="min-h-0 flex-1 overflow-y-auto py-1.5">
-                  {side === 'activity' ? (
-                    <ActivityList
-                      events={events ?? []}
-                      now={now}
-                      selected={current}
-                      onOpen={(rel) => open(index?.notes.find((n) => n.rel.toLowerCase() === rel.toLowerCase())?.rel ?? rel)}
+              ) : (
+                <>
+                  <div className="flex h-[34px] shrink-0 items-center gap-2 border-b border-line px-2">
+                    <Seg
+                      value={side}
+                      onChange={setSide}
+                      options={[
+                        { value: 'tree', label: <Icon name="folder" size="s" />, tip: t('vault.treeTab') },
+                        {
+                          value: 'activity',
+                          label: (
+                            <>
+                              <Icon name="hist" size="s" />
+                              {recent.size > 0 && <span className="font-mono text-[11px]">{recent.size}</span>}
+                            </>
+                          ),
+                          tip: recent.size ? t('vault.activityTabRecent', { count: recent.size }) : t('vault.activityTab')
+                        }
+                      ]}
                     />
-                  ) : (
-                    <>
-                      {tree.length === 0 && <div className="px-3 text-dim">{t('vault.emptyVault')}</div>}
-                      <Tree nodes={tree} depth={0} selected={current} onSelect={open} recent={recent} now={now} />
-                    </>
-                  )}
-                  {error && <div className="mt-2 px-3 text-[11px] text-danger">{t('vault.indexError', { error })}</div>}
-                </div>
-              </>
-            )}
+                    {index && <span className="ml-auto font-mono text-[11px] text-dim">{t('vault.noteCount', { count: index.notes.length })}</span>}
+                  </div>
+                  <div className="min-h-0 flex-1 overflow-y-auto py-1.5">
+                    {side === 'activity' ? (
+                      <ActivityList
+                        events={events ?? []}
+                        now={now}
+                        selected={current}
+                        onOpen={(rel) => open(index?.notes.find((n) => n.rel.toLowerCase() === rel.toLowerCase())?.rel ?? rel)}
+                      />
+                    ) : (
+                      <>
+                        {tree.length === 0 && <div className="px-3 text-dim">{t('vault.emptyVault')}</div>}
+                        <Tree nodes={tree} depth={0} selected={current} onSelect={open} recent={recent} now={now} />
+                      </>
+                    )}
+                    {error && <div className="mt-2 px-3 text-[11px] text-danger">{t('vault.indexError', { error })}</div>}
+                  </div>
+                </>
+              )}
+            </div>
           </nav>
 
           <section data-rel={current ? notePath(workspace.path, vaultPath, current) : undefined} className="relative flex min-w-0 flex-1 flex-col bg-panel">
@@ -497,12 +502,14 @@ export function VaultView({ workspace }: { workspace: Workspace }): React.JSX.El
             )}
           </section>
 
-          <aside className={`${linksShown ? 'flex' : 'hidden'} w-[250px] shrink-0 flex-col overflow-y-auto border-l border-line bg-bg py-1`}>
-            {index ? (
-              <Backlinks index={index} current={current} vaultPath={vaultPath} changed={changed} onOpen={openAt} />
-            ) : (
-              <div className="px-3 py-2 text-dim">{t('vault.reading')}</div>
-            )}
+          <aside ref={links.outer} className={`${links.mounted ? 'flex' : 'hidden'} w-[250px] shrink-0 flex-col overflow-y-auto border-l border-line bg-bg py-1`}>
+            <div ref={links.inner}>
+              {index ? (
+                <Backlinks index={index} current={current} vaultPath={vaultPath} changed={changed} onOpen={openAt} />
+              ) : (
+                <div className="px-3 py-2 text-dim">{t('vault.reading')}</div>
+              )}
+            </div>
           </aside>
         </div>
       </div>

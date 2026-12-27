@@ -22,6 +22,8 @@ import { VoiceHotkeys } from './components/VoicePanel'
 import { CommandPalette } from './components/shell/CommandPalette'
 import { StatusBar } from './components/shell/StatusBar'
 import { TitleBar } from './components/shell/TitleBar'
+import { TopControls } from './components/shell/TopControls'
+import { useSlide } from './components/shell/useSlide'
 import { Tooltips } from './components/shell/Tooltips'
 import { WorkspaceFlowDialogs } from './components/shell/WorkspaceFlowDialogs'
 import { CreateProjectDialog } from './components/projects/CreateProjectDialog'
@@ -193,11 +195,21 @@ export function App(): React.JSX.Element {
   }, [active, visited])
 
   const main = settingsOpen ? null : tab
+  // Khung bên bật / tắt riêng theo màn hình: chuyển màn hình hay workspace thì hiện / ẩn ngay.
+  const scene = `${main}|${active?.id}`
+  const left = useSlide(sidebarOpen)
+  const infoCol = useSlide(info && !!active, scene)
+  const dock = useSlide(dockOpen && !!active, scene)
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="relative flex h-full flex-col">
       <div className="flex min-h-0 flex-1">
-        {sidebarOpen && <Sidebar />}
+        {left.mounted && (
+          // Nội dung dính mép phải: cột trượt ra / vào từ mép cửa sổ.
+          <div ref={left.outer as React.RefObject<HTMLDivElement>} className="flex shrink-0 justify-end">
+            <Sidebar />
+          </div>
+        )}
         <div className="flex min-w-0 flex-1 flex-col">
           <TitleBar />
           <div className="relative flex min-h-0 flex-1">
@@ -245,13 +257,22 @@ export function App(): React.JSX.Element {
               {settingsOpen && <SettingsPage />}
             </main>
 
-            {info && active && <InfoPanel ws={active} />}
-            {dockOpen && active && <Dock workspace={active} info={info} />}
+            {infoCol.mounted && active && (
+              <div ref={infoCol.outer as React.RefObject<HTMLDivElement>} className="flex shrink-0">
+                <InfoPanel ws={active} />
+              </div>
+            )}
+            {dock.mounted && active && <Dock workspace={active} info={info} slide={dock} />}
           </div>
         </div>
       </div>
 
       <StatusBar />
+
+      {/* Sau hai vùng kéo cửa sổ trong DOM: vùng `no-drag` chỉ trừ được vùng `drag` đứng trước nó. */}
+      <div className="absolute top-2 left-3 z-20">
+        <TopControls />
+      </div>
 
       <BrowserAskDialog />
       <ScopeAskDialog />

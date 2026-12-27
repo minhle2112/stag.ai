@@ -14,17 +14,26 @@ describe('itemsFromTranscript', () => {
       L({ type: 'assistant', timestamp: '2026-10-11T10:01:04Z', message: { id: 'm2', content: [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'ls' } }] } }),
       L({ type: 'user', timestamp: '2026-10-11T10:01:05Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu1', content: 'a.txt', is_error: false }] } }),
       L({ type: 'user', isMeta: true, message: { content: 'caveat' } }),
-      L({ type: 'user', message: { content: '<command-name>/clear</command-name>' } }),
       L({ type: 'assistant', isSidechain: true, message: { id: 'sub', content: [{ type: 'text', text: 'agent con' }] } })
     ].join('\n')
     const items = itemsFromTranscript(text)
-    // "/clear" hiện như lúc chạy: tin + dòng "Phiên mới".
-    expect(items.map((i) => i.kind)).toEqual(['user', 'assistant', 'user', 'assistant', 'user', 'notice'])
+    expect(items.map((i) => i.kind)).toEqual(['user', 'assistant', 'user', 'assistant'])
     expect(items[0]).toMatchObject({ origin: 'app' })
     expect(items[2]).toMatchObject({ origin: 'user', text: 'Sửa lỗi login' })
     const tool = items[3].kind === 'assistant' ? items[3].blocks : []
     expect(tool.map((b) => b.type)).toEqual(['thinking', 'tool'])
     expect(tool[1]).toMatchObject({ state: 'ok', output: 'a.txt' })
+  })
+
+  it('/clear: bỏ hội thoại trước đó và chính lệnh, chỉ còn dòng "Phiên mới" rồi tới tin sau', () => {
+    const text = [
+      L({ type: 'user', message: { content: 'Việc cũ' } }),
+      L({ type: 'assistant', message: { id: 'm1', content: [{ type: 'text', text: 'Xong' }] } }),
+      L({ type: 'user', message: { content: '<command-name>/clear</command-name>' } }),
+      L({ type: 'user', message: { content: '<local-command-stdout></local-command-stdout>' } }),
+      L({ type: 'user', message: { content: 'Việc mới' } })
+    ].join('\n')
+    expect(itemsFromTranscript(text).map((i) => (i.kind === 'user' ? i.text : i.kind))).toEqual(['notice', 'Việc mới'])
   })
 
   it('nhận tin từ agent khác và bỏ dòng đầu bị cắt dở khi đọc phần cuối file', () => {

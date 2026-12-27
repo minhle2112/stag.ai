@@ -7,7 +7,7 @@ import { useSidebarOpen, useUi } from '../../store/ui'
 import { useWorkspaces } from '../../store/workspaces'
 import { AppMenu } from './AppMenu'
 
-/** Bốn nút góc trên trái như Claude Desktop: menu, ẩn / hiện cột trái, lùi, tiến. Cột trái ẩn thì cụm này nằm ở thanh trên. */
+/** Bốn nút góc trên trái như Claude Desktop: menu, ẩn / hiện cột trái, lùi, tiến. Đứng yên một chỗ khi cột trái đóng / mở. */
 export function TopControls(): React.JSX.Element {
   const t = useT()
   const open = useSidebarOpen()

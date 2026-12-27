@@ -221,7 +221,7 @@ export type ChatControl =
 /** main → renderer. */
 export type ChatEvent =
   /** Thay toàn bộ danh sách (mở ô, tiếp tục phiên, nạp lịch sử). */
-  | { type: 'reset'; agentId: string; items: ChatItem[]; state: ChatState }
+  | { type: 'reset'; agentId: string; items: ChatItem[]; state: ChatState; /** Giữa phiên (/clear): tin đang xếp hàng vẫn còn. */ live?: boolean }
   /** Thêm một mục mới hoặc thay mục cùng `id` (stream: cùng id assistant được gửi lại nhiều lần). */
   | { type: 'upsert'; agentId: string; item: ChatItem }
   | { type: 'state'; agentId: string; state: ChatState }

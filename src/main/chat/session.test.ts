@@ -333,7 +333,11 @@ describe('ChatSession: context và phiên', () => {
     s.start([], 'cu', true)
     line(s, { type: 'system', subtype: 'init', session_id: 'cu' })
     s.send('/clear')
+    expect(s.model.items.map((i) => i.kind)).toEqual(['user'])
+    s.send('việc sau')
     line(s, { type: 'conversation_reset', new_conversation_id: 'khac', session_id: 'cu' })
+    // Xoá trắng như CLI; tin gửi sau /clear vẫn còn.
+    expect(s.model.items.map((i) => (i.kind === 'user' ? i.text : i.kind))).toEqual(['notice', 'việc sau'])
     line(s, { type: 'system', subtype: 'init', session_id: 'moi' })
     line(s, { type: 'result', subtype: 'success', result: '', local_command: 'clear', num_turns: 0 })
     expect(ids).toEqual(['moi'])

@@ -138,8 +138,9 @@ export function userItem(model: ChatModel, text: string, extra: number | UserExt
     // Hai thứ tự: lệnh có sẵn ghi tên trước, skill ghi command-message trước.
     const name = tag(text, 'command-name').replace(/^\//, '')
     if (!name) return
+    // Như lúc chạy: /clear xoá trắng, không hiện lại chính lệnh đó.
+    if (name === 'clear') return model.clearConversation()
     model.addUser(`/${name} ${tag(text, 'command-args')}`.trim(), 'user')
-    if (name === 'clear') model.addNotice('info', t('chat.newSession'))
     return
   }
   if (/^<local-command-std(out|err)>/.test(text)) {

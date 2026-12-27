@@ -207,6 +207,8 @@ export interface Ingested {
   stateChanged: boolean
   /** Có thẻ xin quyền mới (session cần nhớ gợi ý để trả lời). */
   ask?: { item: AskItem; suggestions: unknown[] }
+  /** Hội thoại vừa bị xoá trắng (/clear): gửi lại cả danh sách. */
+  cleared?: boolean
   /** Context vừa đổi mà không có lượt model nào để đo lại (nén, /clear): session hỏi CLI số token mới. */
   contextStale?: boolean
 }
@@ -433,8 +435,9 @@ export class ChatModel {
         return out
       }
       case 'conversation_reset':
-        // /clear: hội thoại mới trong cùng tiến trình (id phiên mới tới ở `init` kế tiếp). Hội thoại cũ vẫn hiện phía trên.
-        out.changed.push(this.addNotice('info', tr('chat.newSession')))
+        // /clear: hội thoại mới trong cùng tiến trình (id phiên mới tới ở `init` kế tiếp).
+        this.clearConversation()
+        out.cleared = true
         this.state = { ...this.state, contextUsed: undefined }
         out.stateChanged = true
         out.contextStale = true
@@ -468,6 +471,22 @@ export class ChatModel {
         }
       }
     }
+  }
+
+  /**
+   * /clear: xoá trắng như CLI, chỉ để lại dòng "Phiên mới" và những tin gửi SAU lệnh (gửi lúc lệnh còn chờ). Hội thoại cũ vẫn
+   * nằm trong transcript của nó trên đĩa.
+   */
+  clearConversation(): void {
+    const at = this.items.findLastIndex((it) => it.kind === 'user' && /^\/(clear|reset|new)\b/.test(it.text))
+    const kept = at < 0 ? [] : this.items.slice(at + 1)
+    for (const it of this.items.slice(0, this.items.length - kept.length)) {
+      this.byId.delete(it.id)
+      this.forget(it.id)
+    }
+    this.items = []
+    this.addNotice('info', tr('chat.newSession'))
+    this.items.push(...kept)
   }
 
   /** Mục bị bỏ khỏi bộ nhớ: bỏ luôn dữ liệu phụ theo id của nó (không thì các map lớn mãi trong phiên dài). */

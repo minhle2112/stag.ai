@@ -505,3 +505,13 @@ pre,
 .side-ui .ic {
   stroke-width: 1.2px;
 }
+
+/* Lúc cột trái / khung bên đang trượt (shell/useSlide.ts): tin nhắn và đoạn văn ngoài màn hình không phải xuống dòng lại từng
+   khung hình. `auto` nhớ chiều cao thật đã vẽ nên vị trí cuộn không nhảy. */
+[data-chat-items] > *,
+.md-body > * {
+  contain-intrinsic-size: auto 80px;
+}
+[data-sliding] > * {
+  content-visibility: auto;
+}

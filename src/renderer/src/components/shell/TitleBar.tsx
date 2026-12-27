@@ -7,12 +7,12 @@ import { useInfoColumn } from '../dock/dockWidth'
 import { ShareButton } from '../dock/ShareMenu'
 import { WorkspaceSwitcher } from '../WorkspaceSwitcher'
 import { IconButton } from './IconButton'
-import { TopControls } from './TopControls'
+import { SLIDE_EASE, SLIDE_MS } from './useSlide'
 import { useT } from '../../i18n'
 
 /**
  * Thanh tiêu đề tự vẽ (cao 44px, bên phải cột trái): nút chọn workspace và ba nút như Claude Desktop: chia sẻ hội thoại,
- * thông tin phiên, khung bên. Cột trái ẩn thì có thêm bốn nút của nó. Việc khác nằm ở menu ☰, Ctrl+K và phím tắt. Nút thu nhỏ / phóng to /
+ * thông tin phiên, khung bên. Việc khác nằm ở menu ☰, Ctrl+K và phím tắt. Nút thu nhỏ / phóng to /
  * đóng cũng tự vẽ (lớp phủ gốc của Windows gần như không đổi màu khi rê chuột).
  */
 export function TitleBar(): React.JSX.Element {
@@ -27,8 +27,11 @@ export function TitleBar(): React.JSX.Element {
   const holding = useComputer((s) => !!s.state?.holder)
 
   return (
-    <header className="drag flex h-11 shrink-0 items-center gap-2 border-b border-line bg-bg pl-3">
-      {!sidebar && <TopControls />}
+    // Cột trái ẩn: chừa chỗ cho bốn nút góc trên. Đổi lề cùng nhịp với cột (useSlide.ts).
+    <header
+      className={`drag flex h-11 shrink-0 items-center gap-2 border-b border-line bg-bg transition-[padding-left] motion-reduce:transition-none ${sidebar ? 'pl-3' : 'pl-[144px]'}`}
+      style={{ transitionDuration: `${SLIDE_MS}ms`, transitionTimingFunction: SLIDE_EASE }}
+    >
       <WorkspaceSwitcher />
       <div className="min-w-0 flex-1" />
       {active && (

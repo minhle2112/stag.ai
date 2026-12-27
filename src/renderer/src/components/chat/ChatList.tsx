@@ -134,7 +134,7 @@ export function ChatList({
               tabIndex={-1}
               className="absolute inset-0 overflow-y-auto outline-none! select-text"
             >
-              <div ref={inner} className="mx-auto flex w-full max-w-[860px] flex-col gap-3.5 px-4 pt-8 pb-5 @max-[420px]/chat:gap-2.5 @max-[420px]/chat:px-2.5">
+              <div ref={inner} data-chat-items className="mx-auto flex w-full max-w-[860px] flex-col gap-3.5 px-4 pt-8 pb-5 @max-[420px]/chat:gap-2.5 @max-[420px]/chat:px-2.5">
                 {rows.map((r) => (
                   <ChatRow key={r.key} row={r} ctx={ctx} primary={r.type === 'ask' && r.item.requestId === primaryAsk} />
                 ))}
