@@ -496,6 +496,9 @@ export interface GeneralSettings {
   confirmQuitRunning: boolean
   /** Mục usage tài khoản Claude ở thanh trạng thái (hỏi usage định kỳ bằng tài khoản Claude Code). */
   claudeUsage: boolean
+  /** Mục hạn mức Codex / Antigravity ở thanh trạng thái (hỏi chính CLI, không gọi model). */
+  codexUsage: boolean
+  antigravityUsage: boolean
   /** Chế độ màu (Cài đặt → Giao diện). */
   theme: ThemePref
   /** Ô terminal đổi màu theo app; tắt = terminal luôn nền tối, kể cả khi app sáng. */
@@ -777,6 +780,8 @@ export const DEFAULT_GENERAL: GeneralSettings = {
   closeAction: 'quit',
   confirmQuitRunning: true,
   claudeUsage: true,
+  codexUsage: true,
+  antigravityUsage: true,
   theme: 'dark',
   terminalFollowTheme: true,
   claudeThemeSync: true,

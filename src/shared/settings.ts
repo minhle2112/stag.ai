@@ -287,6 +287,8 @@ export function normalizeGeneral(raw: unknown): GeneralSettings {
     closeAction: oneOf(r.closeAction, CLOSE_ACTIONS, d.closeAction),
     confirmQuitRunning: bool(r.confirmQuitRunning, d.confirmQuitRunning),
     claudeUsage: bool(r.claudeUsage, d.claudeUsage),
+    codexUsage: bool(r.codexUsage, d.codexUsage),
+    antigravityUsage: bool(r.antigravityUsage, d.antigravityUsage),
     theme: oneOf(r.theme, THEME_PREFS, d.theme),
     terminalFollowTheme: bool(r.terminalFollowTheme, d.terminalFollowTheme),
     claudeThemeSync: bool(r.claudeThemeSync, d.claudeThemeSync),

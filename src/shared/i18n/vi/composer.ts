@@ -10,6 +10,9 @@ export default {
   'slash.allCommands': 'Tất cả lệnh',
   'slash.plugins': 'Plugin',
   'slash.compact': 'Nén phiên',
+  'slash.btw': 'Side chat',
+  'slash.btwTip': 'Hỏi thêm ở khung bên, không ngắt việc agent đang làm',
+  'slash.btwHint': '[câu hỏi]',
   'slash.loading': 'Đang tải danh sách lệnh…',
   'slash.empty': 'Không có lệnh nào khớp. Enter vẫn gửi như tin thường.',
 

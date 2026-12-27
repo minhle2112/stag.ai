@@ -27,6 +27,8 @@ export interface AgyChatOptions extends ChatSessionOptions {
   resumeId?: string
   /** Mức của một tool MCP: 'allow' = trả lời thay người dùng, 'deny' = từ chối, 'ask' / vắng = hiện thẻ. */
   toolPolicy?: (server: string, tool: string) => 'allow' | 'ask' | 'deny' | undefined
+  /** Side chat: nhánh tách từ `from` (vắng = phiên trống), chỉ dùng được tool `allows` cho phép và không bao giờ hỏi. */
+  side?: { from?: string; allows: (tool: string) => boolean }
 }
 
 /** Cờ `agy acp --help` (1.6.4) nhận mà không phá home riêng của phiên. true = có giá trị đi kèm. */
@@ -177,7 +179,7 @@ export class AgyChatSession extends ChatSessionBase {
   }
 
   override async control(c: ChatControl): Promise<void> {
-    if (c.type === 'stopTask') throw new Error(t('chat.controlUnsupported'))
+    if (c.type === 'stopTask' || this.agy.side) throw new Error(t('chat.controlUnsupported'))
     // Rời toàn quyền: thôi tự trả lời ngay, không đợi tới lượt mình.
     if (c.type === 'permission' && c.mode !== 'fullAccess') this.dropFull()
     await this.queued(async () => {
@@ -295,7 +297,8 @@ export class AgyChatSession extends ChatSessionBase {
     const caps = isObj(init) && isObj(init.agentCapabilities) && isObj(init.agentCapabilities.promptCapabilities) ? init.agentCapabilities.promptCapabilities : {}
     this.takesDocs = caps.embeddedContext === true
     const opened = this.agy.resumeId ? await this.reopen(this.agy.resumeId) : null
-    const res = opened ?? (await this.request('session/new', this.sessionParams()))
+    const from = this.agy.side?.from
+    const res = opened ?? (await (from ? this.request('session/fork', { ...this.sessionParams(), sessionId: from }) : this.request('session/new', this.sessionParams())))
     const r = isObj(res) ? res : {}
     const id = str(r.sessionId) || (opened ? this.agy.resumeId! : '')
     if (!id) throw new Error(t('chat.agy.noSession'))
@@ -450,7 +453,7 @@ export class AgyChatSession extends ChatSessionBase {
     const args = isObj(call.args) ? call.args : call.rawInput
     const card = name ? agyCard(name, args) : { name: str(call.title) || 'tool', input: isObj(args) ? args : {} }
     const key = rememberKey(card, this.agy.cwd)
-    const auto = isStagCall(name, args) ? 'allow' : this.autoAnswer(agyMcpCall(name, args), key)
+    const auto = this.agy.side ? (this.agy.side.allows(card.name) ? 'allow' : 'deny') : isStagCall(name, args) ? 'allow' : this.autoAnswer(agyMcpCall(name, args), key)
     if (auto) {
       this.respondAsk(rpcId, options, auto)
       return

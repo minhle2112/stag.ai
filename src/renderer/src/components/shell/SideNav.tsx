@@ -19,12 +19,12 @@ interface NavEntry {
   go: () => void
 }
 
-/** Bốn mục đầu cột trái: Mới (tạo agent), Tìm kiếm, Sản phẩm, Vault. */
+/** Các mục đầu cột trái: Mới (tạo agent), Tìm kiếm, Sản phẩm, Vault, Hoạt động (nhật ký + bộ nhớ agent, tab `log`). */
 function useNav(): NavEntry[] {
   const tab = useUi((s) => (s.settings === null ? s.tab : null))
   const wsId = useActiveWorkspace()?.id
   // Bấm lại mục đang mở = về màn hình agent (không còn nút riêng cho màn hình đó).
-  const view = (id: 'artifacts' | 'vault'): Pick<NavEntry, 'on' | 'go'> => ({ on: tab === id, go: () => useUi.getState().setTab(tab === id ? 'agents' : id) })
+  const view = (id: 'artifacts' | 'vault' | 'log'): Pick<NavEntry, 'on' | 'go'> => ({ on: tab === id, go: () => useUi.getState().setTab(tab === id ? 'agents' : id) })
   return [
     {
       id: 'new',
@@ -41,7 +41,8 @@ function useNav(): NavEntry[] {
     },
     { id: 'search', icon: 'search', label: 'shell.nav.search', tip: 'shell.nav.searchTip', on: false, go: () => useUi.getState().setPalette(true) },
     { id: 'artifacts', icon: 'fdiff', label: 'shell.nav.artifacts', tip: 'shell.rail.artifacts', ...view('artifacts') },
-    { id: 'vault', icon: 'vault', label: 'shell.nav.vault', tip: 'shell.rail.vault', ...view('vault') }
+    { id: 'vault', icon: 'vault', label: 'shell.nav.vault', tip: 'shell.rail.vault', ...view('vault') },
+    { id: 'activity', icon: 'activity', label: 'shell.nav.activity', tip: 'shell.rail.log', ...view('log') }
   ]
 }
 
@@ -68,7 +69,7 @@ export function SideNav(): React.JSX.Element {
   )
 }
 
-/** Hàng icon nhỏ ở đáy: Cài đặt, trang plugin, Nhật ký & bộ nhớ. */
+/** Hàng icon nhỏ ở đáy: Cài đặt, trang plugin. */
 export function SideFoot(): React.JSX.Element {
   const t = useT()
   const tab = useUi((s) => (s.settings === null ? s.tab : null))
@@ -93,9 +94,6 @@ export function SideFoot(): React.JSX.Element {
           </IconBtn>
         )
       })}
-      <IconBtn on={tab === 'log'} tip={t('shell.rail.log')} onClick={() => setTab(tab === 'log' ? 'agents' : 'log')}>
-        <Icon name="brain" />
-      </IconBtn>
     </div>
   )
 }

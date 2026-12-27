@@ -1,17 +1,20 @@
 import { create } from 'zustand'
 import { agentKind } from '@shared/types'
+import { sideId, type ChatSendRequest } from '@shared/chat'
 import { t } from '../i18n'
 import { useAgents } from './agents'
 import { useBrowser } from './browser'
+import { useChat } from './chat'
 import { useUi } from './ui'
 import { useWorkspaces } from './workspaces'
 
 /**
  * Khung bên phải (kiểu Claude Desktop): một dải tab chung cho Thay đổi, trang web, file, terminal, Máy tính. Mã tab:
- * `changes`, `computer`, `files:<n>` (mỗi tab một file), `web:<id tab browser>`, `term:<id agent terminal>`. Tab web và
+ * `changes`, `computer`, `files:<n>` (mỗi tab một file), `side:<id agent>` (side chat, /btw), `web:<id tab browser>`,
+ * `term:<id agent terminal>`. Tab web và
  * terminal có thật ở main (store browser / agents), ở đây chỉ giữ thứ tự; ba loại kia chỉ có ở đây.
  */
-export type PaneType = 'changes' | 'web' | 'files' | 'term' | 'computer'
+export type PaneType = 'changes' | 'web' | 'files' | 'term' | 'computer' | 'side'
 
 /** Một nửa của tab Files. */
 export interface FileHalf {
@@ -49,7 +52,11 @@ function read(): Record<string, DockWs> {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Record<string, Partial<DockWs>> | null
     const out: Record<string, DockWs> = {}
-    for (const [id, d] of Object.entries(v ?? {})) out[id] = { order: Array.isArray(d.order) ? d.order : [], active: d.active ?? null, files: d.files ?? {} }
+    for (const [id, d] of Object.entries(v ?? {})) {
+      // Side chat không sống qua lần chạy: nhánh hội thoại của nó mất khi app tắt.
+      const side = (k: unknown): boolean => typeof k === 'string' && k.startsWith('side:')
+      out[id] = { order: Array.isArray(d.order) ? d.order.filter((k) => !side(k)) : [], active: side(d.active) ? null : (d.active ?? null), files: d.files ?? {} }
+    }
     return out
   } catch {
     return {}
@@ -59,9 +66,11 @@ function read(): Record<string, DockWs> {
 export const paneType = (key: string): PaneType => key.split(':')[0] as PaneType
 
 /** Thứ tự tab đang có thật: giữ thứ tự đã nhớ, tab web / terminal mới thêm vào cuối. */
-export function dockKeys(d: DockWs | undefined, webIds: readonly string[], termIds: readonly string[]): string[] {
+export function dockKeys(d: DockWs | undefined, webIds: readonly string[], termIds: readonly string[], agentIds?: readonly string[]): string[] {
   const live = new Set([...webIds.map((x) => `web:${x}`), ...termIds.map((x) => `term:${x}`)])
-  const kept = (d?.order ?? []).filter((k) => live.has(k) || !/^(web|term):/.test(k))
+  // Side chat của agent đã xoá thì bỏ.
+  const gone = (k: string): boolean => k.startsWith('side:') && !!agentIds && !agentIds.includes(k.slice(5))
+  const kept = (d?.order ?? []).filter((k) => live.has(k) || !(/^(web|term):/.test(k) || gone(k)))
   return [...kept, ...[...live].filter((k) => !kept.includes(k))]
 }
 
@@ -112,7 +121,7 @@ const terminalsOf = (wsId: string): string[] => (useAgents.getState().byWs[wsId]
 export function dockNow(wsId: string): { keys: string[]; active: string | null } {
   const d = useDock.getState().byWs[wsId]
   const web = useBrowser.getState().byWs[wsId]
-  const keys = dockKeys(d, web?.tabs.map((t) => t.id) ?? [], terminalsOf(wsId))
+  const keys = dockKeys(d, web?.tabs.map((t) => t.id) ?? [], terminalsOf(wsId), useAgents.getState().byWs[wsId]?.agents.map((a) => a.id))
   return { keys, active: activeKey(d?.active ?? null, keys, web?.activeTabId ?? null) }
 }
 
@@ -202,9 +211,19 @@ export async function openTerminal(wsId: string): Promise<void> {
   openPane(wsId, `term:${id}`)
 }
 
+/** Side chat (/btw) của một agent, kèm câu hỏi đầu nếu có. Nhánh hội thoại chỉ tách lúc hỏi câu đầu tiên. */
+export function openSide(wsId: string, agentId: string, ask?: Pick<ChatSendRequest, 'text' | 'images' | 'docs'>): void {
+  const id = sideId(agentId)
+  useChat.getState().ensure(id)
+  useChat.getState().clearError(id)
+  openPane(wsId, id)
+  if (ask) void useChat.getState().send(id, ask.text, ask.images, ask.docs)
+}
+
 /** Mở một loại tab: menu "+" (`fresh`: luôn thêm tab mới với web / file / terminal) và phím tắt (dùng lại tab đang có). */
 export async function openType(wsId: string, type: PaneType, fresh = false): Promise<void> {
   if (type === 'changes' || type === 'computer') return openPane(wsId, type)
+  if (type === 'side') return
   if (type === 'web') return openWeb(wsId, fresh)
   const { keys } = dockNow(wsId)
   const last = keys.filter((k) => paneType(k) === type).at(-1)
@@ -250,7 +269,8 @@ export async function closePane(wsId: string, key: string): Promise<void> {
     delete files[key]
     return { order: rest, files }
   })
-  if (key.startsWith('web:')) await window.stag.browser.closeTab(wsId, key.slice(4))
+  if (key.startsWith('side:')) await window.stag.chat.sideClose(id)
+  else if (key.startsWith('web:')) await window.stag.browser.closeTab(wsId, key.slice(4))
   else if (w)
     try {
       await useAgents.getState().remove(wsId, id)

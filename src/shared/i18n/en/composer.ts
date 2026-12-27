@@ -11,6 +11,9 @@ const en: EnNamespace<typeof vi> = {
   'slash.allCommands': 'All commands',
   'slash.plugins': 'Plugins',
   'slash.compact': 'Compact session',
+  'slash.btw': 'Side chat',
+  'slash.btwTip': 'Ask in the side panel without interrupting the agent',
+  'slash.btwHint': '[question]',
   'slash.loading': 'Loading commands…',
   'slash.empty': 'No matching command. Enter still sends this as a message.',
 

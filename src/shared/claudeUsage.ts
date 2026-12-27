@@ -68,7 +68,7 @@ function time(v: unknown): number | null {
   return Number.isFinite(t) ? t : null
 }
 
-const clampPct = (p: number): number => Math.max(0, Math.min(100, Math.round(p)))
+export const clampPct = (p: number): number => Math.max(0, Math.min(100, Math.round(p)))
 
 /** `{ utilization, resets_at, locked_reason }` (dạng five_hour / seven_day…) → UsageWindow; thiếu % → null. */
 function legacyWindow(v: unknown): UsageWindow | null {

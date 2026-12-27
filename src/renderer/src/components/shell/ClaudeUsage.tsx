@@ -1,27 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import {
-  formatAgo,
-  formatReset,
-  pacePercent,
-  SESSION_MS,
-  usageLevel,
-  usageWarning,
-  WEEK_MS,
-  type ClaudeUsageState,
-  type UsageLevel,
-  type UsageWindow
-} from '@shared/claudeUsage'
+import { useEffect, useState } from 'react'
+import { SESSION_MS, usageWarning, WEEK_MS, type ClaudeUsageState } from '@shared/claudeUsage'
+import { cliUsageWarning, windowName, windowShort, type CliUsageId, type CliUsageState } from '@shared/cliUsage'
 import { useSettings } from '../../store/settings'
-import { useUi } from '../../store/ui'
 import { tx, useT } from '../../i18n'
-
-const LEVEL_COLOR: Record<UsageLevel, string> = {
-  ok: 'var(--color-accent)',
-  high: 'var(--color-wait)',
-  max: 'var(--color-danger)',
-  na: 'var(--color-dim)'
-}
+import { UsageItem, type UsageSection } from './UsageItem'
 
 /** Ngôi sao cam của Claude. */
 function ClaudeGlyph(): React.JSX.Element {
@@ -32,81 +14,11 @@ function ClaudeGlyph(): React.JSX.Element {
   )
 }
 
-function Ring({ percent }: { percent: number }): React.JSX.Element {
-  const r = 5.2
-  const c = 2 * Math.PI * r
-  return (
-    <svg viewBox="0 0 14 14" width="14" height="14" className="shrink-0" aria-hidden>
-      <circle cx="7" cy="7" r={r} fill="none" strokeWidth="2.6" stroke="var(--color-line-2)" />
-      <circle
-        cx="7"
-        cy="7"
-        r={r}
-        fill="none"
-        strokeWidth="2.6"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeDasharray={`${(c * Math.min(percent, 100)) / 100} ${c}`}
-        transform="rotate(-90 7 7)"
-      />
-    </svg>
-  )
-}
-
-/** Vòng + số % + nhãn nhỏ ("5g" / "tuần"). */
-function RingStat({ w, label }: { w: UsageWindow; label: string }): React.JSX.Element {
-  const lv = usageLevel(w.percent)
-  return (
-    <span className="flex items-center gap-1" style={{ color: LEVEL_COLOR[lv] }}>
-      <Ring percent={w.percent} />
-      <span className={`font-mono text-[11.5px] ${lv === 'ok' ? 'text-fg' : ''}`}>{w.percent}%</span>
-      <span className="text-[10.5px] text-dim">{label}</span>
-    </span>
-  )
-}
-
-function Meter({ name, w, windowMs, now }: { name: string; w: UsageWindow; windowMs: number; now: number }): React.JSX.Element {
-  const t = useT()
-  const lv = usageLevel(w.percent)
-  const pace = pacePercent(w.resetsAt, windowMs, now)
-  const reset = formatReset(w.resetsAt, now)
-  return (
-    <div className="rounded-md px-2.5 py-[7px]">
-      <div className="mb-1.5 flex items-baseline gap-2">
-        <span className="flex-1 text-fg">{name}</span>
-        <span className="font-mono text-[12px]" style={lv === 'ok' ? undefined : { color: LEVEL_COLOR[lv] }}>
-          {w.percent}%
-        </span>
-      </div>
-      <div className="relative h-1.5 rounded-[3px] bg-line-2">
-        <i className="block h-full rounded-[3px]" style={{ width: `${Math.min(w.percent, 100)}%`, background: LEVEL_COLOR[lv] }} />
-        {pace !== null && (
-          <span
-            className="absolute -top-0.5 -bottom-0.5 w-0.5 rounded-[1px] bg-muted opacity-70"
-            style={{ left: `calc(${pace}% - 1px)` }}
-            data-tip={t('usage.item.paceTip')}
-          />
-        )}
-      </div>
-      {reset && <div className="mt-[5px] text-[11px] text-dim">{t('usage.item.reset', { when: reset })}</div>}
-    </div>
-  )
-}
-
-const CAP = 'px-2.5 pt-1.5 pb-0.5 text-[11px] font-semibold tracking-[0.07em] text-dim'
-const LINK = 'rounded-[5px] px-1.5 py-[3px] text-muted hover:bg-panel-3 hover:text-fg disabled:opacity-50'
-
-/** Mục "Claude" ở thanh trạng thái (kiểu B "Hai vòng"): % phiên 5 giờ + % tuần; bấm mở bảng chi tiết. */
+/** Mục "Claude" ở thanh trạng thái: % phiên 5 giờ + % tuần. */
 export function ClaudeUsageItem(): React.JSX.Element | null {
   const t = useT()
   const enabled = useSettings((s) => s.value.app.general.claudeUsage)
-  const openSettings = useUi((s) => s.openSettings)
   const [state, setState] = useState<ClaudeUsageState | null>(null)
-  const [open, setOpen] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [now, setNow] = useState(() => Date.now())
-  const btn = useRef<HTMLButtonElement>(null)
-  const [pos, setPos] = useState<{ left: number; bottom: number } | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -118,165 +30,89 @@ export function ClaudeUsageItem(): React.JSX.Element | null {
     }
   }, [])
 
-  // Giờ reset / "N phút trước" chạy theo đồng hồ.
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 30_000)
-    return () => clearInterval(t)
-  }, [])
-
-  useLayoutEffect(() => {
-    if (!open || !btn.current) return
-    const r = btn.current.getBoundingClientRect()
-    setPos({ left: Math.max(4, Math.min(r.left, window.innerWidth - 334)), bottom: window.innerHeight - r.top + 4 })
-  }, [open])
-
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open])
-
   if (!enabled || !state || state.status === 'off') return null
-
   const u = state.status === 'ok' ? state.usage : null
-  const tNow = Math.max(now, state.fetchedAt ?? 0)
-  const tip = u
-    ? [
-        u.session &&
-          (u.session.resetsAt
-            ? t('usage.item.tipSessionReset', { percent: u.session.percent, when: formatReset(u.session.resetsAt, tNow) })
-            : t('usage.item.tipSession', { percent: u.session.percent })),
-        u.week && t('usage.item.tipWeek', { percent: u.week.percent })
+  const sections: UsageSection[] = []
+  if (u?.session) sections.push({ cap: t('usage.item.currentSession'), meters: [{ name: t('usage.item.fiveHours'), w: u.session, ms: SESSION_MS }] })
+  if (u && (u.week || u.models.length))
+    sections.push({
+      cap: t('usage.item.thisWeek'),
+      meters: [
+        ...(u.week ? [{ name: t('usage.item.allModels'), w: u.week, ms: WEEK_MS }] : []),
+        ...u.models.map((m) => ({ name: t('usage.item.onlyModel', { model: m.label }), w: m, ms: WEEK_MS }))
       ]
-        .filter(Boolean)
-        .join(' · ')
-    : state.status === 'loading'
-      ? t('usage.item.loading')
-      : state.status === 'signedOut'
-        ? t('usage.item.signedOut')
-        : t('usage.item.failed')
-
-  async function refresh(): Promise<void> {
-    setBusy(true)
-    try {
-      setState(await window.stag.claudeUsage.refresh())
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const warn = u ? usageWarning(u, tNow) : null
-
+    })
   return (
-    <>
-      <button
-        ref={btn}
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        data-tip={open ? undefined : `Claude: ${tip}`}
-        className={`flex h-[22px] items-center gap-1.5 rounded px-2 hover:bg-panel-2 hover:text-fg ${open ? 'bg-panel-2 text-fg' : ''}`}
-      >
-        <ClaudeGlyph />
-        {u && (u.session || u.week) ? (
-          <>
-            {u.session && <RingStat w={u.session} label={t('usage.item.ringSession')} />}
-            {u.week && (
-              <span className={u.session ? 'ml-1' : ''}>
-                <RingStat w={u.week} label={t('usage.item.ringWeek')} />
-              </span>
-            )}
-          </>
-        ) : (
-          <span className="text-dim">{state.status === 'signedOut' ? t('usage.item.signIn') : 'Claude —'}</span>
-        )}
-      </button>
-      {open &&
-        pos &&
-        createPortal(
-          <>
-            <div className="fixed inset-0 z-40" onMouseDown={() => setOpen(false)} />
-            <div
-              className="fixed z-50 w-[330px] rounded-[10px] border border-line-2 bg-pop p-1.5 text-[12px] text-muted shadow-pop"
-              style={{ left: pos.left, bottom: pos.bottom }}
-            >
-              <div className="flex items-center gap-2 px-2 pt-1.5 pb-2">
-                <ClaudeGlyph />
-                <div className="min-w-0 flex-1">
-                  <div className="font-semibold text-fg">Claude</div>
-                  <div className="truncate text-[11px] text-dim">
-                    {state.account?.email ||
-                      (state.status === 'signedOut' ? t('usage.item.notSignedIn') : state.status === 'loading' ? t('usage.item.loading') : t('usage.item.account'))}
-                  </div>
-                </div>
-                {state.account?.plan && (
-                  <span className="rounded-full bg-accent/12 px-[7px] py-0.5 text-[10.5px] font-semibold text-accent">{state.account.plan}</span>
-                )}
-              </div>
+    <UsageItem
+      name="Claude"
+      glyph={<ClaudeGlyph />}
+      status={state.status}
+      rings={[
+        ...(u?.session ? [{ w: u.session, short: t('usage.item.ringSession'), name: t('usage.window.session') }] : []),
+        ...(u?.week ? [{ w: u.week, short: t('usage.item.ringWeek'), name: t('usage.window.week') }] : [])
+      ]}
+      sections={sections}
+      warn={(now) => (u ? usageWarning(u, now) : null)}
+      email={state.account?.email ?? ''}
+      plan={state.account?.plan ?? ''}
+      fetchedAt={state.fetchedAt}
+      error={state.error}
+      loginHint={tx('usage.item.loginHint', { command: <b>/login</b> })}
+      refresh={async () => setState(await window.stag.claudeUsage.refresh())}
+    />
+  )
+}
 
-              {state.status === 'signedOut' && (
-                <div className="mx-1.5 my-1 rounded-md border border-wait/25 bg-wait/8 px-2.5 py-2 leading-[1.45] text-wait-text">
-                  {state.error ? `${state.error} ` : ''}
-                  {tx('usage.item.loginHint', { command: <b>/login</b> })}
-                </div>
-              )}
-              {state.status === 'error' && (
-                <div className="mx-1.5 my-1 rounded-md border border-danger/25 bg-danger/10 px-2.5 py-2 leading-[1.45] text-danger-text">
-                  {t('usage.item.failedWith', { error: state.error ?? '' })}
-                </div>
-              )}
-              {warn && (
-                <div
-                  className={`mx-1.5 my-1 rounded-md border px-2.5 py-2 leading-[1.45] ${
-                    warn.tone === 'danger' ? 'border-danger/25 bg-danger/10 text-danger-text' : 'border-wait/25 bg-wait/8 text-wait-text'
-                  }`}
-                >
-                  {warn.text}
-                </div>
-              )}
+// Logo Codex và Antigravity: Lobe Icons 1.107.0 (https://github.com/lobehub/lobe-icons), MIT, Copyright (c) LobeHub.
+const CODEX_LOGO =
+  'M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z'
+const AGY_LOGO =
+  'M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z'
 
-              {u?.session && (
-                <>
-                  <div className={CAP}>{t('usage.item.currentSession')}</div>
-                  <Meter name={t('usage.item.fiveHours')} w={u.session} windowMs={SESSION_MS} now={tNow} />
-                </>
-              )}
-              {u && (u.week || u.models.length > 0) && (
-                <>
-                  <div className={CAP}>{t('usage.item.thisWeek')}</div>
-                  {u.week && <Meter name={t('usage.item.allModels')} w={u.week} windowMs={WEEK_MS} now={tNow} />}
-                  {u.models.map((m) => (
-                    <Meter key={m.label} name={t('usage.item.onlyModel', { model: m.label })} w={m} windowMs={WEEK_MS} now={tNow} />
-                  ))}
-                </>
-              )}
+function LogoGlyph({ d, className }: { d: string; className: string }): React.JSX.Element {
+  return (
+    <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" fillRule="evenodd" className={`shrink-0 ${className}`} aria-hidden>
+      <path clipRule="evenodd" d={d} />
+    </svg>
+  )
+}
 
-              <div className="mx-1 my-1.5 h-px bg-line" />
-              <div className="flex items-center gap-1.5 px-2 pt-1.5 pb-1 text-[11px] text-dim">
-                <span className="truncate" data-tip={u && state.error ? state.error : undefined}>
-                  {u ? `${formatAgo(state.fetchedAt, tNow)}${state.error ? t('usage.item.lastFailed') : ''}` : ''}
-                </span>
-                <span className="flex-1" />
-                <button type="button" className={LINK} disabled={busy} onClick={() => void refresh()}>
-                  {busy ? t('usage.item.asking') : t('usage.item.refresh')}
-                </button>
-                <button
-                  type="button"
-                  className={LINK}
-                  onClick={() => {
-                    setOpen(false)
-                    openSettings('general')
-                  }}
-                >
-                  {t('usage.item.settings')}
-                </button>
-              </div>
-            </div>
-          </>,
-          document.body
-        )}
-    </>
+const CLI: Record<CliUsageId, { name: string; glyph: React.JSX.Element; login: string }> = {
+  codex: { name: 'Codex', glyph: <LogoGlyph d={CODEX_LOGO} className="text-fg" />, login: 'codex login' },
+  antigravity: { name: 'Antigravity', glyph: <LogoGlyph d={AGY_LOGO} className="text-[#4285f4]" />, login: 'agy login' }
+}
+
+/** Mục "Codex" / "Antigravity": vòng % của nhóm chính, bảng chi tiết có mọi nhóm. */
+export function CliUsageItem({ id }: { id: CliUsageId }): React.JSX.Element | null {
+  const t = useT()
+  const [state, setState] = useState<CliUsageState | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    void window.stag.cliUsage.get(id).then((s) => alive && setState(s))
+    const off = window.stag.cliUsage.onChanged((from, s) => from === id && setState(s))
+    return () => {
+      alive = false
+      off()
+    }
+  }, [id])
+
+  if (!state || state.status === 'off' || state.status === 'hidden') return null
+  const { name, glyph, login } = CLI[id]
+  return (
+    <UsageItem
+      name={name}
+      glyph={glyph}
+      status={state.status}
+      rings={(state.groups[0]?.windows ?? []).map((w) => ({ w, short: windowShort(w.ms), name: windowName(w.ms) }))}
+      sections={state.groups.map((g) => ({ cap: (g.name || t('usage.item.limits')).toUpperCase(), meters: g.windows.map((w) => ({ name: windowName(w.ms), w, ms: w.ms })) }))}
+      warn={(now) => cliUsageWarning(state.groups, now)}
+      email={state.email}
+      plan={state.plan}
+      fetchedAt={state.fetchedAt}
+      error={state.error}
+      loginHint={tx('usage.item.cliLoginHint', { command: <b>{login}</b> })}
+      refresh={async () => setState(await window.stag.cliUsage.refresh(id))}
+    />
   )
 }

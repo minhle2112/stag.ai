@@ -59,7 +59,7 @@ import {
 import type { Board, HookPayload } from './board'
 import type { BrowserService } from './browser'
 import type { DevServerService } from './devServer'
-import { ADAPTER_LABEL, independentSessionEnv, type AdapterService } from './adapters'
+import { ADAPTER_LABEL, independentSessionEnv, runCli, type AdapterService } from './adapters'
 import { codexAppServerUserArgs, codexArgs, codexConfigArgs, codexHome, codexThreadPermission, findCodexRollout, parseCodexContext } from './codex'
 import { AGY_STAG_SERVER, AgyHomes, agyArgs, agyTranscriptFile } from './antigravity'
 import { agyLogParser, agyScreenInterrupted, isAgyPrompt, parseAgyContext, parseAgyInterrupt } from './agyTranscript'
@@ -78,6 +78,7 @@ import { AgentMail, MAIL_GAP_MS, mailReady, USER_SENDER } from './agentMail'
 import { loadHistory } from './chat/history'
 import { isClaudeFolderTrusted } from './trust'
 import { BYPASS_FLAG, claudePermissionArgs } from './chat/control'
+import { SideChats, sideModel, type SideContext } from './chat/side'
 import { ChatSession, type ChatSessionBase, type ChatSessionOptions } from './chat/session'
 import { clearsOverride, EFFORT_ID_RE, parseChatControl } from './chat/control'
 import { CodexChatSession } from './chat/codexSession'
@@ -114,7 +115,7 @@ import { agentNameProblem, sameAgentName } from '@shared/agentName'
 import { agentFolder, CHUNG, crossProjectAsk, joinRoot, placeOf, projectOf, projectPair, projectSection, teamPreset, uniqueAgentName } from '@shared/projects'
 import { effectiveConnectors, OAUTH_SECRET_PREFIX, toolPolicy } from '@shared/connectors'
 import { effectiveSkills } from '@shared/skills'
-import type { ChatContextUsage, ChatControl, ChatItem, ChatPermissionAnswer, ChatSendRequest, ChatSnapshot } from '@shared/chat'
+import { sideId, sideParent, type ChatContextUsage, type ChatControl, type ChatItem, type ChatPermissionAnswer, type ChatSendRequest, type ChatSnapshot } from '@shared/chat'
 import { MODEL_RE, resolveAgentApi, resolveMemory, resolveModel, resolveScope, splitArgs } from '@shared/settings'
 
 /** Việc đầu của agent chưa chạy (hộp tạo agent, agent_create / agent_open / agent_handoff): lời mở của phiên mới đầu tiên. */
@@ -459,7 +460,8 @@ export class AgentService {
       dirty = true
     }
     delete this.data.openSessions
-    void this.agyHomes.cleanAll()
+    // Home của phiên cũ dọn xong rồi mới xoá các nhánh side chat còn sót.
+    void this.agyHomes.cleanAll().then(() => this.side.sweep())
     // Bản cũ chưa ghi danh sách trên: đoán theo lastSessionId (chỉ đúng với Claude).
     for (const agent of this.data.agents) {
       const ws = this.workspaces.get(agent.workspaceId)
@@ -1142,8 +1144,64 @@ export class AgentService {
     return p === 'block' ? 'deny' : p
   }
 
+  /** Side chat (/btw) của từng agent, xem chat/side.ts. */
+  readonly side = new SideChats({
+    context: (agentId) => this.sideContext(agentId),
+    busy: (agentId) => this.board.statusOf(agentId)?.activity === 'working',
+    emit: (owner, agentId, e) => {
+      if (!owner.isDestroyed()) owner.send(IPC.chatEvent, { ...e, agentId: sideId(agentId) })
+    },
+    agyHome: async (id, owner, rules) => {
+      const hub = this.hub
+      if (!hub) throw new Error(t('app.agent.chatNotRunning'))
+      const token = hub.issueToken(owner, id)
+      const dispose = (): void => {
+        hub.revokeToken(token.token)
+        void this.agyHomes.clean(id)
+      }
+      try {
+        const home = await this.agyHomes.prepare(id, { rules, servers: {}, noUserServers: true, hookUrl: hub.endpoints().hookUrl })
+        return { env: { ...token.env, STAG_AGENT_ID: owner, ...home.env }, dispose }
+      } catch (e) {
+        dispose()
+        throw e
+      }
+    },
+    forgetAgy: async (ids) => {
+      const r = await runCli((await this.adapters.exe('antigravity')).path, ['conversations', 'clean', '--yes', ...ids], { ...independentSessionEnv(process.env), ...this.adapters.env('antigravity') })
+      if (!r.ok) throw new Error(r.err.trim().slice(0, 300))
+    },
+    forksFile: () => join(app.getPath('userData'), 'side-chats.json')
+  })
+
+  private async sideContext(agentId: string): Promise<SideContext> {
+    const ctx = this.context(agentId)
+    const kind = ctx && agentKind(ctx.agent)
+    if (!ctx || !kind || !isCliKind(kind)) throw new Error(t('app.agent.notFound'))
+    const { agent, ws } = ctx
+    const cwd = this.cwdOf(agent, ws)
+    if (kind === 'claude' && !(await isClaudeFolderTrusted(cwd, homedir(), this.claudeEnv()))) throw new Error(t('app.agent.untrusted'))
+    const live = this.running.get(agentId)?.chat?.model.state
+    const last = live?.sessionId || agent.lastSessionId
+    // Phiên mới mở, chưa có lượt nào thì chưa có gì trên đĩa để tách nhánh.
+    const file = !last ? null : kind === 'codex' ? await findCodexRollout(last, new Date(), codexHome(), 60) : kind === 'antigravity' ? agyTranscriptFile(last) : transcriptPath(cwd, last, homedir(), this.claudeEnv())
+    const parentId = file && (await exists(file)) ? last : undefined
+    return {
+      agent,
+      kind,
+      cwd,
+      command: (await this.adapters.exe(kind)).path,
+      env: { ...independentSessionEnv(process.env), ...this.adapters.sessionEnv(kind, agent) },
+      ...(parentId ? { parentId } : {}),
+      model: sideModel(this.settings.modelFor(kind, agent), live),
+      ...(kind === 'codex' ? { codexArgs: [...(await codexConfiguredServers(cwd))].flatMap((n) => ['-c', `mcp_servers.${n}.enabled=false`]) } : {})
+    }
+  }
+
   /** Hội thoại của ô chat (phiên đang chạy, hoặc phiên gần nhất đọc từ transcript khi chưa có tiến trình). */
   async chatSnapshot(agentId: string): Promise<ChatSnapshot> {
+    const main = sideParent(agentId)
+    if (main) return this.side.snapshot(main)
     const live = this.chats.get(agentId)
     if (live) return live.snapshot()
     const agent = this.data.agents.find((a) => a.id === agentId)
@@ -1158,7 +1216,9 @@ export class AgentService {
     return { items, state: { phase: 'off', sessionId: agent.lastSessionId } }
   }
 
-  chatSend(req: ChatSendRequest): void {
+  chatSend(req: ChatSendRequest, owner: WebContents): void | Promise<void> {
+    const main = sideParent(req.agentId)
+    if (main) return this.side.send(main, owner, req)
     const run = this.running.get(req.agentId)
     if (!run?.chat) throw new Error(t('app.agent.chatNotRunning'))
     const text = req.text.trim()
@@ -1233,6 +1293,8 @@ export class AgentService {
   }
 
   chatInterrupt(agentId: string): void {
+    const main = sideParent(agentId)
+    if (main) return this.side.interrupt(main)
     const chat = this.running.get(agentId)?.chat
     if (!chat) return
     const agent = this.data.agents.find((a) => a.id === agentId)
@@ -1284,6 +1346,8 @@ export class AgentService {
   }
 
   chatPermission(a: ChatPermissionAnswer): void {
+    const main = sideParent(a.agentId)
+    if (main) return this.side.answer(main, a)
     this.running.get(a.agentId)?.chat?.answer(a.requestId, a.behavior, !!a.remember, a.updatedInput)
   }
 
@@ -1417,6 +1481,7 @@ export class AgentService {
    * Trả về câu trả lời cho hook (PreToolUse: khoá phạm vi, xem scopeGuard.ts) hoặc undefined = không can thiệp.
    */
   async onHook(agentId: string, payload: HookPayload): Promise<unknown> {
+    if (sideParent(agentId)) return this.side.hook(payload)
     const ctx = this.context(agentId)
     if (!ctx?.run) return undefined
     // Soi dữ liệu hook khi phát triển (CLI đổi dạng payload giữa các phiên bản).
@@ -2511,6 +2576,7 @@ export class AgentService {
       if (await exists(archive)) await shell.trashItem(archive).catch((e) => console.error('[memory]', e))
     }
     this.stop(agentId)
+    this.side.close(agentId)
     if (ctx) await this.board.dropAgentTasks(ctx.ws, agentId)
     this.board.forget(agentId)
     this.browser.closeAgentTabs(agentId)
@@ -2529,6 +2595,7 @@ export class AgentService {
     for (const a of this.data.agents) {
       if (a.workspaceId !== workspaceId) continue
       this.stop(a.id)
+      this.side.close(a.id)
       this.mail.forget(a.id)
       if (this.data.firstTasks) delete this.data.firstTasks[a.id]
       this.chats.delete(a.id)
@@ -2596,6 +2663,7 @@ export class AgentService {
 
   /** Thoát app: dừng mọi phiên và xoá file phiên ngay (không chờ sự kiện thoát). */
   shutdown(): void {
+    this.side.shutdown()
     for (const run of this.running.values()) {
       run.transcript?.stop()
       this.kill(run)

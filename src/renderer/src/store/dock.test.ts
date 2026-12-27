@@ -8,6 +8,7 @@ const st = vi.hoisted(() => {
   const s = { web: { tabs: [] as Array<{ id: string }>, activeTabId: null as string | null }, agents: [] as Array<{ id: string; kind: string }>, running: {} as Record<string, boolean>, open: false, calls: [] as string[] }
   g.window = {
     stag: {
+      chat: { sideClose: async (id: string) => void s.calls.push(`sideClose ${id}`) },
       browser: {
         activate: (_w: string, id: string) => (s.calls.push(`activate ${id}`), (s.web.activeTabId = id)),
         closeTab: async (_w: string, id: string) => void (s.web.tabs = s.web.tabs.filter((t) => t.id !== id)),
@@ -28,9 +29,10 @@ vi.mock('./agents', () => ({
 }))
 vi.mock('./browser', () => ({ useBrowser: { getState: () => ({ byWs: { w: st.web }, load: async () => {} }) } }))
 vi.mock('./ui', () => ({ useUi: { getState: () => ({ setDockOpen: (o: boolean) => void (st.open = o), dockOpen: () => st.open }) } }))
+vi.mock('./chat', () => ({ useChat: { getState: () => ({ ensure: () => {}, clearError: () => {}, send: async (id: string, text: string) => void st.calls.push(`send ${id} ${text}`) }) } }))
 vi.mock('./workspaces', () => ({ useWorkspaces: { getState: () => ({ activeId: 'w' }) } }))
 
-import { closeHalf, closePane, dockNow, movePane, openFile, openPane, openType, setFile, setSplitRatio, sideOf, splitFiles, toggleType, useDock, wantsFocus } from './dock'
+import { closeHalf, closePane, dockNow, movePane, openFile, openPane, openSide, openType, setFile, setSplitRatio, sideOf, splitFiles, toggleType, useDock, wantsFocus } from './dock'
 
 const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 
@@ -49,6 +51,20 @@ describe('khung bên', () => {
     openPane('w', 'changes')
     expect(dockNow('w')).toEqual({ keys: ['changes'], active: 'changes' })
     expect(st.open).toBe(true)
+  })
+
+  it('side chat: một tab mỗi agent, đóng tab là bỏ nhánh, agent bị xoá thì tab mất theo', async () => {
+    openSide('w', 'a1')
+    openPane('w', 'changes')
+    openSide('w', 'a1', { text: 'vì sao?' })
+    expect(dockNow('w')).toEqual({ keys: ['side:a1', 'changes'], active: 'side:a1' })
+    expect(st.calls).toEqual(['send side:a1 vì sao?'])
+    await closePane('w', 'side:a1')
+    expect(st.calls.at(-1)).toBe('sideClose a1')
+    expect(dockNow('w')).toEqual({ keys: ['changes'], active: 'changes' })
+    openSide('w', 'a1')
+    st.agents = []
+    expect(dockNow('w').keys).toEqual(['changes'])
   })
 
   it('tab giữ thứ tự mở, tab web / terminal mới vào cuối', async () => {

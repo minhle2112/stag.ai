@@ -136,6 +136,7 @@ export function slashPanel(o: {
   const session: FlyItem[] = [
     ...(o.model ? [{ id: 'model', label: t('composer.model.title'), value: o.model.label, sub: modelPanel(o.model) }] : []),
     ...(o.perm ? [permItem(o.perm)] : []),
+    ...(o.commands.some((c) => c.name === 'btw') ? [{ id: 'btw', label: t('composer.slash.btw'), tip: t('composer.slash.btwTip'), onPick: () => o.onCommand({ name: 'btw', description: '' }) }] : []),
     { id: 'plugins', label: t('composer.slash.plugins'), onPick: o.onPlugins },
     ...(builtin.some((c) => c.name === 'compact') ? [{ id: 'compact', label: t('composer.slash.compact'), onPick: o.onCompact }] : [])
   ]

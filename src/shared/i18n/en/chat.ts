@@ -7,6 +7,7 @@ const en: EnNamespace<typeof vi> = {
   'codex.trustExit': 'codex app-server exited ({code}) before answering hooks/list',
   'codex.rpcError': '{method} failed: {error}',
   'codex.startFailed': "Couldn't start the Codex session: {message}",
+  'side.closed': 'This side chat was closed.',
   'controlUnsupported': 'This session does not support that action',
   'addFolder.pick': 'Choose another folder for the agent to work in',
   'addFolder.done': 'Added the folder {dir} for this session',

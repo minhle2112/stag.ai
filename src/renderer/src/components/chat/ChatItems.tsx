@@ -399,7 +399,7 @@ function FilesCard({ tools, root, wsId }: { tools: ToolBlock[]; root?: string; w
 // ---------- cuối lượt ----------
 
 /** "1m 42s · $0,21" + nút chép chữ trả lời của lượt. */
-function MetaLine({ turn, copyText }: { turn: Of<'turn'> | null; copyText: string }): React.JSX.Element | null {
+function MetaLine({ turn, copyText, onUse }: { turn: Of<'turn'> | null; copyText: string; onUse?: (text: string) => void }): React.JSX.Element | null {
   const t = useT()
   const line = turn ? turnLine(turn) : null
   const failed = !!turn && turn.outcome !== 'success'
@@ -408,6 +408,12 @@ function MetaLine({ turn, copyText }: { turn: Of<'turn'> | null; copyText: strin
     <div className={`flex items-center gap-2 text-[11px] ${failed ? 'text-wait' : 'text-dim'}`}>
       {line && <span className="font-mono">{line}</span>}
       {copyText && <CopyButton text={copyText} label={t('chat.copyAnswer')} />}
+      {copyText && onUse && (
+        <button type="button" onClick={() => onUse(copyText)} className="inline-flex h-5 items-center gap-1 rounded px-1.5 text-[11.5px] text-muted hover:bg-panel-3 hover:text-fg">
+          <Icon name="import" size={12} />
+          {t('dock.side.use')}
+        </button>
+      )}
     </div>
   )
 }
@@ -417,6 +423,7 @@ export interface RowCtx {
   agentName: string
   wsId: string
   root?: string
+  onUse?: (text: string) => void
 }
 
 /**
@@ -461,6 +468,6 @@ function RowBody({ row, ctx, primary }: { row: ViewRow; ctx: RowCtx; primary: bo
     case 'files':
       return <FilesCard tools={row.tools} root={ctx.root} wsId={ctx.wsId} />
     case 'meta':
-      return <MetaLine turn={row.turn} copyText={row.copyText} />
+      return <MetaLine turn={row.turn} copyText={row.copyText} onUse={ctx.onUse} />
   }
 }

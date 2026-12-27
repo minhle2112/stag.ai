@@ -186,6 +186,7 @@ export default {
   'menu.closeCell': 'Đóng ô',
   'menu.rename': 'Đổi tên…',
   'menu.toCli': 'Đổi sang ô CLI (terminal)',
+  'menu.side': 'Mở side chat',
   'menu.toChat': 'Đổi sang ô Chat',
   'menu.adapterSettings': 'Cài đặt adapter…',
   'menu.modelEffort': 'Model & effort…',

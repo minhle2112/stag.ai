@@ -46,7 +46,8 @@ export default {
   'nav.vault': 'Vault',
   'rail.artifacts': 'Sản phẩm · thứ agent nộp cho bạn xem · Ctrl+2',
   'rail.vault': 'Vault (bộ nhớ) · Ctrl+3',
-  'rail.log': 'Nhật ký & bộ nhớ · Ctrl+4',
+  'nav.activity': 'Hoạt động',
+  'rail.log': 'Hoạt động · nhật ký việc và bộ nhớ của agent · Ctrl+4',
   'rail.pluginPage': '{page} · plugin {plugin}',
   'rail.settings': 'Cài đặt · Ctrl+,',
 
@@ -74,7 +75,7 @@ export default {
   'palette.agents': 'Agent',
   'palette.artifacts': 'Sản phẩm',
   'palette.vault': 'Vault (bộ nhớ)',
-  'palette.log': 'Nhật ký & bộ nhớ',
+  'palette.log': 'Hoạt động',
   'palette.newAgent': 'Tạo agent',
   'palette.newProject': 'Tạo project…',
   'palette.openProject': 'Mở project {name}',

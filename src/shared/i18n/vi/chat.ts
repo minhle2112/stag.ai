@@ -5,6 +5,7 @@ export default {
   'codex.trustExit': 'codex app-server thoát ({code}) trước khi trả lời hooks/list',
   'codex.rpcError': '{method} lỗi: {error}',
   'codex.startFailed': 'Không mở được phiên Codex: {message}',
+  'side.closed': 'Nhánh này đã đóng.',
   'controlUnsupported': 'Phiên này không hỗ trợ thao tác đó',
   'addFolder.pick': 'Chọn thư mục cho agent làm việc thêm',
   'addFolder.done': 'Đã thêm thư mục {dir} cho phiên này',

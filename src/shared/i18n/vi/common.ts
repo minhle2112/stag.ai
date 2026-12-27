@@ -61,7 +61,7 @@ export default {
   'name.inspect': 'Soi',
   'name.browser': 'Trình duyệt',
   'name.vault': 'Vault',
-  'name.log': 'Nhật ký',
+  'name.log': 'Hoạt động',
   'name.settings': 'Cài đặt',
   'name.working': 'Đang làm',
   'name.rootProject': 'Chung',

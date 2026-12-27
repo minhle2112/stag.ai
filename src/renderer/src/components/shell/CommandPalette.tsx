@@ -55,7 +55,9 @@ const PANE_WORDS: Record<PaneType, string> = {
   web: 'trinh duyet browser web',
   files: 'file tep thu muc folder explorer',
   term: 'terminal shell dong lenh',
-  computer: 'may tinh computer'
+  computer: 'may tinh computer',
+  // Mở từ agent (/btw), không có mục chung.
+  side: ''
 }
 
 const SETTINGS: Array<[SettingsSection, PlainKey]> = [
@@ -144,7 +146,7 @@ function PaletteBody(): React.JSX.Element {
       { id: 'v-agents', group: 'view', label: t('shell.palette.agents'), shortcut: 'Ctrl+1', icon: 'grid', run: go(() => setTab('agents')), keywords: 'luoi cell' },
       { id: 'v-artifacts', group: 'view', label: t('shell.palette.artifacts'), shortcut: 'Ctrl+2', icon: 'fdiff', run: go(() => setTab('artifacts')), keywords: 'san pham artifacts tep file bao cao gop y' },
       { id: 'v-vault', group: 'view', label: t('shell.palette.vault'), shortcut: 'Ctrl+3', icon: 'vault', run: go(() => setTab('vault')), keywords: 'note do thi graph bo nho memory obsidian' },
-      { id: 'v-log', group: 'view', label: t('shell.palette.log'), shortcut: 'Ctrl+4', icon: 'brain', run: go(() => setTab('log')), keywords: 'log memory' }
+      { id: 'v-log', group: 'view', label: t('shell.palette.log'), shortcut: 'Ctrl+4', icon: 'activity', run: go(() => setTab('log')), keywords: 'activity log memory hoat dong nhat ky bo nho' }
     ]
     for (const { plugin, slot } of slotsOf(pluginItems, settingsValue, 'page', active?.id))
       cmds.push({

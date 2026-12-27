@@ -59,6 +59,12 @@ export function leadingCommand(commands: readonly ChatCommand[] | undefined, tex
   return m ? commandNamed(commands, m[1]) : undefined
 }
 
+/** `/btw câu hỏi` → câu hỏi ('' = chỉ mở side chat); tin khác → null. */
+export function sideQuestionOf(text: string): string | null {
+  const m = /^\/btw(?:\s+([\s\S]*))?$/i.exec(text.trim())
+  return m ? (m[1] ?? '').trim() : null
+}
+
 /** Lệnh agy hay dùng, theo thứ tự hiện. */
 const AGY_FIRST = ['compact', 'usage', 'plan', 'goal']
 

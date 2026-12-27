@@ -7,11 +7,11 @@ import { useUi } from '../../store/ui'
 import { useActiveWorkspace } from '../../store/workspaces'
 import { Icon } from '../Icon'
 import { PluginStatusItems } from '../PluginStatusBar'
-import { ClaudeUsageItem } from './ClaudeUsage'
+import { ClaudeUsageItem, CliUsageItem } from './ClaudeUsage'
 import { useWaitingAgents } from './useWaiting'
 import { useT } from '../../i18n'
 
-/** Thanh trạng thái dưới cùng (cao 24px): số agent đang chạy / chờ bạn, usage Claude, khoá phạm vi đang giữ, mục của plugin. */
+/** Thanh trạng thái dưới cùng (cao 24px): số agent đang chạy / chờ bạn, usage Claude / Codex / Antigravity, khoá phạm vi đang giữ, mục của plugin. */
 export function StatusBar(): React.JSX.Element {
   const t = useT()
   const ws = useActiveWorkspace()
@@ -41,6 +41,8 @@ export function StatusBar(): React.JSX.Element {
         </span>
       )}
       <ClaudeUsageItem />
+      <CliUsageItem id="codex" />
+      <CliUsageItem id="antigravity" />
       {locks.length > 0 && (
         <div className="relative">
           <button

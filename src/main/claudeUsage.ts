@@ -18,6 +18,9 @@ const API = 'https://api.anthropic.com'
 const POLL_MS = 3 * 60_000
 /** Server trả 429 → nghỉ lâu hơn. */
 const BACKOFF_MS = 10 * 60_000
+/** Bị 429 / lỗi khi chưa có số nào để hiện: thử lại sớm, đừng để mục trống cả chục phút. */
+const BACKOFF_EMPTY_MS = 2 * 60_000
+const RETRY_MS = [20_000, 60_000, BACKOFF_EMPTY_MS]
 /** Agent hết lượt → hỏi lại sau chừng này (để server kịp cộng lượt vừa xong), không dày hơn MIN_GAP_MS. */
 const POKE_DELAY_MS = 15_000
 const MIN_GAP_MS = 60_000
@@ -42,7 +45,15 @@ export interface ClaudeUsageDeps {
 }
 
 class AuthError extends Error {}
-class RateLimited extends Error {}
+class RateLimited extends Error {
+  constructor(
+    message: string,
+    /** Server bảo chờ bao lâu (ms), không nói → null. */
+    readonly waitMs: number | null
+  ) {
+    super(message)
+  }
+}
 
 export class ClaudeUsageService {
   private state: ClaudeUsageState = { status: 'loading', usage: null, account: null, fetchedAt: null }
@@ -50,6 +61,7 @@ export class ClaudeUsageService {
   private pokeTimer: NodeJS.Timeout | null = null
   private inflight: Promise<void> | null = null
   private lastAttempt = 0
+  private fails = 0
   private pausedUntil = 0
   private email = ''
   private fetch: Fetch
@@ -80,11 +92,15 @@ export class ClaudeUsageService {
 
   /** Một agent Claude vừa hết lượt: hỏi lại sau ít giây. */
   poke(): void {
+    this.later(POKE_DELAY_MS)
+  }
+
+  private later(ms: number, force = false): void {
     if (!this.timer || this.pokeTimer) return
     this.pokeTimer = setTimeout(() => {
       this.pokeTimer = null
-      void this.refresh()
-    }, POKE_DELAY_MS)
+      void this.refresh(force)
+    }, ms)
     this.pokeTimer.unref?.()
   }
 
@@ -125,13 +141,17 @@ export class ClaudeUsageService {
       if (!this.email || force) this.email = await this.request(creds.token, '/api/oauth/profile').then(profileEmail, () => this.email)
       if (!this.deps.enabled()) return
       const account: ClaudeAccount = { email: this.email, plan: creds.plan }
+      this.fails = 0
       this.set({ status: 'ok', usage, account, fetchedAt: this.now() })
     } catch (e) {
       if (!this.deps.enabled()) return
       if (e instanceof AuthError) return this.signedOut(t('usage.error.rejected'))
-      if (e instanceof RateLimited) this.pausedUntil = this.now() + BACKOFF_MS
+      const limited = e instanceof RateLimited
+      const wait = limited ? (e.waitMs ?? (this.state.usage ? BACKOFF_MS : BACKOFF_EMPTY_MS)) : 0
+      if (limited) this.pausedUntil = this.now() + wait
       // Giữ số lần trước (nếu có), chỉ báo lỗi.
       this.set({ ...this.state, status: this.state.usage ? 'ok' : 'error', error: e instanceof Error ? e.message : t('usage.error.unknown') })
+      if (!this.state.usage && this.fails < RETRY_MS.length) this.later(Math.max(wait, RETRY_MS[this.fails++]), true)
     }
   }
 
@@ -167,7 +187,10 @@ export class ClaudeUsageService {
       throw new Error(t('usage.error.connect'))
     }
     if (res.status === 401 || res.status === 403) throw new AuthError()
-    if (res.status === 429) throw new RateLimited(t('usage.error.rateLimited'))
+    if (res.status === 429) {
+      const s = Number(res.headers.get('retry-after') || NaN)
+      throw new RateLimited(t('usage.error.rateLimited'), Number.isFinite(s) && s >= 0 ? Math.min(Math.max(s * 1000, 30_000), 3600_000) : null)
+    }
     if (!res.ok) throw new Error(t('usage.error.status', { status: String(res.status) }))
     return res.json()
   }

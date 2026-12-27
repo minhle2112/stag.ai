@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { ChatItem, ChatTask } from '@shared/chat'
+import { sideParent, type ChatItem, type ChatTask } from '@shared/chat'
 import { PathScope } from '../../pathLinks'
 import { useChatUi } from '../../store/chatUi'
 import { Icon } from '../Icon'
@@ -27,7 +27,8 @@ export function ChatList({
   root,
   primaryAsk,
   canQuote,
-  onBlankClick
+  onBlankClick,
+  onUse
 }: {
   items: ChatItem[]
   phase: string
@@ -43,6 +44,8 @@ export function ChatList({
   canQuote: boolean
   /** Bấm vào chỗ trống (không chọn chữ, không bấm nút) → đưa con trỏ về ô soạn tin. */
   onBlankClick?: () => void
+  /** Side chat: đưa câu trả lời của một lượt vào ô soạn của agent chính. Phải là hàm cố định (useCallback). */
+  onUse?: (text: string) => void
 }): React.JSX.Element {
   const t = useT()
   const mode = useChatUi((s) => s.viewMode)
@@ -56,8 +59,8 @@ export function ChatList({
   const [away, setAway] = useState(false)
   // Tool + suy nghĩ liên tiếp gom thành khối "Đã làm N bước", cuối lượt có thẻ file + dòng số liệu.
   const rows = useMemo(() => buildRows(items, phase, { splitThinking: mode === 'thinking' }), [items, phase, mode])
-  const ctx = useMemo<RowCtx>(() => ({ agentId, agentName, wsId, root }), [agentId, agentName, wsId, root])
-  const scope = useMemo(() => ({ wsId, agentId }), [wsId, agentId])
+  const ctx = useMemo<RowCtx>(() => ({ agentId, agentName, wsId, root, onUse }), [agentId, agentName, wsId, root, onUse])
+  const scope = useMemo(() => ({ wsId, agentId: sideParent(agentId) ?? agentId }), [wsId, agentId])
 
   const follow = (): void => {
     const el = scroller.current

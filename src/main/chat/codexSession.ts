@@ -35,6 +35,8 @@ export interface CodexChatOptions extends ChatSessionOptions {
   hookUrl: string
   /** Biết thread id (để lần sau `thread/resume` / `codex resume`). */
   onSessionId?: (threadId: string) => void
+  /** Side chat: thread tạm (không lưu) tách từ `from`; vắng `from` = thread tạm trống. Không có hook của app. */
+  side?: { from?: string }
 }
 
 /** Hạn chờ một yêu cầu JSON-RPC của app (thread/start có thể chờ máy chủ MCP khởi động). */
@@ -331,6 +333,8 @@ export class CodexChatSession extends ChatSessionBase {
 
   /** Đổi model / effort / quyền từ lượt sau; dừng agent con hoặc lệnh chạy nền. */
   override async control(c: ChatControl): Promise<void> {
+    // Side chat luôn chỉ đọc.
+    if (this.codex.side) throw new Error(t('chat.controlUnsupported'))
     if (this.exited) throw new Error(t('chat.notRunning'))
     if (c.type === 'stopTask') await this.stopTask(c.taskId)
     else {
@@ -430,21 +434,23 @@ export class CodexChatSession extends ChatSessionBase {
   private async boot(): Promise<void> {
     const o = this.codex
     let trust: Array<{ key: string; hash: string }> = []
-    try {
-      trust = await codexHookTrust({ command: o.command, args: o.args, cwd: o.cwd, env: o.env, hookUrl: o.hookUrl })
-    } catch (e) {
-      console.error('[codex-chat] hooks/list', e)
-    }
+    if (!o.side)
+      try {
+        trust = await codexHookTrust({ command: o.command, args: o.args, cwd: o.cwd, env: o.env, hookUrl: o.hookUrl })
+      } catch (e) {
+        console.error('[codex-chat] hooks/list', e)
+      }
     // Người dùng dừng / xoá agent trong lúc chạy thử hook: không mở app-server nữa.
     if (this.killed || this.exited) return
-    if (!trust.length) this.queue(this.model.addNotice('warn', t('chat.codex.untrusted')))
+    if (!trust.length && !o.side) this.queue(this.model.addNotice('warn', t('chat.codex.untrusted')))
     this.spawnProcess([...o.args, ...codexHookTrustArgs(trust), 'app-server'])
     await this.request('initialize', { clientInfo: CLIENT_INFO, capabilities: CAPABILITIES })
     this.notify('initialized')
     this.onInited()
     const params = { ...o.thread }
     let res: unknown
-    if (o.resumeId) {
+    if (o.side) res = o.side.from ? await this.request('thread/fork', { threadId: o.side.from, ...params, ephemeral: true, excludeTurns: true }) : await this.request('thread/start', { ...params, ephemeral: true })
+    else if (o.resumeId) {
       try {
         res = await this.request('thread/resume', { threadId: o.resumeId, ...params, excludeTurns: true })
       } catch (e) {

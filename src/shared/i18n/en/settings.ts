@@ -12,6 +12,10 @@ const en: EnNamespace<typeof vi> = {
   'general.zoom': 'Zoom',
   'general.zoomDesc': 'Zoom the whole app in or out (terminal font size stays the same).',
   'general.usage': 'Claude usage in the status bar',
+  'general.usageCodex': 'Codex usage in the status bar',
+  'general.usageCodexDesc': 'Share of the limits used by the account signed in to Codex, checked every 5 minutes and after each Codex agent turn. No model calls. Hidden when Codex is not installed.',
+  'general.usageAgy': 'Antigravity usage in the status bar',
+  'general.usageAgyDesc': 'Share of the limits used by the account signed in to the Antigravity CLI, checked every 5 minutes and after each Antigravity agent turn. No model calls. Hidden when it is not installed.',
   'general.usageDesc':
     '5-hour session % and weekly % of the account signed in to Claude Code, refreshed every 3 minutes and after each turn of a Claude agent.',
   'general.startup': 'Startup',

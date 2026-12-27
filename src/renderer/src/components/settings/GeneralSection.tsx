@@ -51,6 +51,12 @@ export function GeneralSection(): React.JSX.Element {
         >
           <Switch label={t('settings.general.usage')} checked={g.claudeUsage} onChange={(claudeUsage) => set({ claudeUsage })} />
         </Row>
+        <Row label={t('settings.general.usageCodex')} desc={t('settings.general.usageCodexDesc')}>
+          <Switch label={t('settings.general.usageCodex')} checked={g.codexUsage} onChange={(codexUsage) => set({ codexUsage })} />
+        </Row>
+        <Row label={t('settings.general.usageAgy')} desc={t('settings.general.usageAgyDesc')}>
+          <Switch label={t('settings.general.usageAgy')} checked={g.antigravityUsage} onChange={(antigravityUsage) => set({ antigravityUsage })} />
+        </Row>
       </Group>
 
       <Group title={t('settings.general.startup')}>

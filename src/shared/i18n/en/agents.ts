@@ -193,6 +193,7 @@ const en: EnNamespace<typeof vi> = {
   'menu.closeCell': 'Close cell',
   'menu.rename': 'Rename…',
   'menu.toCli': 'Switch to CLI cell (terminal)',
+  'menu.side': 'Open side chat',
   'menu.toChat': 'Switch to Chat cell',
   'menu.adapterSettings': 'Adapter settings…',
   'menu.modelEffort': 'Model & effort…',

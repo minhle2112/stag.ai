@@ -23,7 +23,7 @@ interface Doc {
 const utf8 = (s: string): number => new TextEncoder().encode(s).length
 
 /**
- * "Nhật ký & bộ nhớ": nhật ký việc của hôm nay (`40 Log/<ngày>.md`, app tự ghi khi agent xong việc) hoặc note bộ nhớ của
+ * Trang "Hoạt động" (Activity): nhật ký việc của hôm nay (`40 Log/<ngày>.md`, app tự ghi khi agent xong việc) hoặc note bộ nhớ của
  * từng agent (`60 Agents/<tên>.md`), kèm thanh dung lượng note từng agent so với hạn mức (Cài đặt → Vault & bộ nhớ).
  */
 export function LogView({ workspace }: { workspace: Workspace }): React.JSX.Element {

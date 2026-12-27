@@ -51,6 +51,8 @@ import type { GeneralSettings, Workspace } from '@shared/types'
 import { MemoryKeeper } from './workLog'
 import { resolveMemory } from '@shared/settings'
 import { ClaudeUsageService, registerClaudeUsageIpc } from './claudeUsage'
+import { CliUsageService, readAgyUsage, readCodexUsage, registerCliUsageIpc } from './cliUsage'
+import { CLI_USAGE_IDS, type CliUsageId } from '@shared/cliUsage'
 import { registerThemeIpc, ThemeService } from './theme'
 import { WINDOW_BG } from '@shared/theme'
 import { homedir } from 'node:os'
@@ -92,10 +94,12 @@ const board = new Board(
   (workspaceId) => send(IPC.boardChanged, workspaceId),
   (e) => {
     notifier.onBoardEvent(e)
-    // Agent Claude hết lượt → hỏi lại usage tài khoản (thanh trạng thái).
+    // Agent hết lượt → hỏi lại usage tài khoản của loại đó (thanh trạng thái).
     if (e.kind === 'waiting' && e.reason === 'turn') {
       const a = agents.pluginView().find((v) => v.agent.id === e.agentId)?.agent
-      if (a && agentKind(a) === 'claude') claudeUsage.poke()
+      const kind = a && agentKind(a)
+      if (kind === 'claude') claudeUsage.poke()
+      else if (kind === 'codex' || kind === 'antigravity') cliUsage[kind].poke()
     }
     plugins.emit(
       e.kind === 'waiting'
@@ -140,6 +144,7 @@ const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'
   voice.touch()
   globalVoice.sync()
   claudeUsage.sync()
+  for (const id of CLI_USAGE_IDS) cliUsage[id].sync()
 })
 /** Màu app (Cài đặt → Giao diện): nativeTheme, nền cửa sổ, ô Trình duyệt, theme của Claude Code. */
 const theme = new ThemeService({
@@ -160,6 +165,19 @@ const claudeUsage = new ClaudeUsageService({
   changed: (s) => send(IPC.claudeUsageChanged, s),
   version: app.getVersion()
 })
+/** Hạn mức Codex / Antigravity ở thanh trạng thái: hỏi chính CLI bằng đường dẫn + biến môi trường của adapter. */
+const cliUsageOf = (id: CliUsageId): CliUsageService =>
+  new CliUsageService({
+    enabled: () => settings.general()[`${id}Usage`] && settings.get().app.adapters[id].enabled,
+    changed: (s) => send(IPC.cliUsageChanged, id, s),
+    read: async () => {
+      const exe = await adapters.exe(id).catch(() => null)
+      if (!exe) return { status: 'hidden' }
+      const env = { ...independentSessionEnv(process.env), ...adapters.env(id) }
+      return id === 'codex' ? readCodexUsage(exe.path, env) : readAgyUsage(exe.path, env)
+    }
+  })
+const cliUsage: Record<CliUsageId, CliUsageService> = { codex: cliUsageOf('codex'), antigravity: cliUsageOf('antigravity') }
 const notifier = new Notifier(
   () => settings.general(),
   (id) => workspaces.get(id)?.name,
@@ -756,8 +774,10 @@ app.whenReady().then(async () => {
   })
   registerVoiceIpc(voice, new VocabCache(), workspaces, voiceCloud, cloudUsage)
   registerClaudeUsageIpc(claudeUsage)
+  registerCliUsageIpc(cliUsage)
   registerComputerIpc(computer, agents)
   claudeUsage.sync()
+  for (const id of CLI_USAGE_IDS) cliUsage[id].sync()
   registerVoiceSystemIpc({
     secrets,
     aiUrl: /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(process.env.STAG_ANTHROPIC_URL ?? '') ? process.env.STAG_ANTHROPIC_URL : undefined,
@@ -814,6 +834,7 @@ function stopEverything(): void {
   voice.shutdown()
   voiceCloud.shutdown()
   claudeUsage.shutdown()
+  for (const id of CLI_USAGE_IDS) cliUsage[id].shutdown()
   globalVoice.dispose()
   keySender.dispose()
   overlay.dispose()

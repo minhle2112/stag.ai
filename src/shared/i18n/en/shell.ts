@@ -48,7 +48,8 @@ const en: EnNamespace<typeof vi> = {
   'nav.vault': 'Vault',
   'rail.artifacts': 'Artifacts · what agents hand in for you to review · Ctrl+2',
   'rail.vault': 'Vault (memory) · Ctrl+3',
-  'rail.log': 'Log & memory · Ctrl+4',
+  'nav.activity': 'Activity',
+  'rail.log': 'Activity · work log and agent memory · Ctrl+4',
   'rail.pluginPage': '{page} · plugin {plugin}',
   'rail.settings': 'Settings · Ctrl+,',
 
@@ -76,7 +77,7 @@ const en: EnNamespace<typeof vi> = {
   'palette.agents': 'Agents',
   'palette.artifacts': 'Artifacts',
   'palette.vault': 'Vault (memory)',
-  'palette.log': 'Log & memory',
+  'palette.log': 'Activity',
   'palette.newAgent': 'New agent',
   'palette.newProject': 'New project…',
   'palette.openProject': 'Open project {name}',

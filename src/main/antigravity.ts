@@ -539,6 +539,8 @@ export interface AgyHomeOptions {
   hookUrl: string
   /** Mức quyền của agent: toàn quyền (turbo) đi qua file --settings của phiên, xem sessionSettings. */
   permissionMode?: PermissionMode
+  /** Side chat: không nạp máy chủ MCP nào của người dùng. */
+  noUserServers?: boolean
 }
 
 export interface AgyHome {
@@ -639,7 +641,7 @@ export class AgyHomes {
     const rules = userRules?.trim() ? `${own.trimEnd()}\n\n---\n\n<!-- The user's own global rules (~/.gemini/GEMINI.md) -->\n\n${userRules}` : own
     await fs.writeFile(join(gem, 'GEMINI.md'), rules, 'utf8')
 
-    const mcp = mergeMcpConfig(await readText(join(real, 'config', 'mcp_config.json')), o.servers, o.deniedServers)
+    const mcp = mergeMcpConfig(o.noUserServers ? null : await readText(join(real, 'config', 'mcp_config.json')), o.servers, o.deniedServers)
     if (mcp.error) warnings.push(`~/.gemini/config/mcp_config.json: ${mcp.error}`)
     await fs.writeFile(join(cfg, 'mcp_config.json'), mcp.json, 'utf8')
     const hooks = mergeHooks(await readText(join(real, 'config', 'hooks.json')), agyHooks(o.hookUrl))

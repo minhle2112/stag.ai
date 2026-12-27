@@ -3,6 +3,7 @@ import type { InstalledPlugin, PluginCatalogEntry, PluginInstallRequest, PluginJ
 import type { VoiceAiInfo, VoiceCloudInfo, VoiceResult, VoiceStatus } from '@shared/voice'
 import type { DevServerList } from '@shared/launch'
 import type { ClaudeUsageState } from '@shared/claudeUsage'
+import type { CliUsageId, CliUsageState } from '@shared/cliUsage'
 import { CU_IPC, type ComputerAttach, type ComputerCommand, type ComputerState, type ComputerWindow } from '@shared/computer'
 import type { ThemeState } from '@shared/theme'
 import type { Locale } from '@shared/i18n/types'
@@ -132,6 +133,8 @@ const api = {
     control: (agentId: string, c: ChatControl): Promise<void> => ipcRenderer.invoke(IPC.chatControl, agentId, c),
     context: (agentId: string): Promise<ChatContextUsage> => ipcRenderer.invoke(IPC.chatContext, agentId),
     addFolder: (agentId: string): Promise<string | null> => ipcRenderer.invoke(IPC.chatAddFolder, agentId),
+    /** Đóng side chat (/btw) của agent và bỏ nhánh hội thoại đó. */
+    sideClose: (agentId: string): Promise<void> => ipcRenderer.invoke(IPC.chatSideClose, agentId),
     /** Đường dẫn thật của một File kéo thả / chọn từ máy ('' = không có, vd. ảnh dán). */
     pathOf: (file: File): string => webUtils.getPathForFile(file),
     onEvent(cb: (e: ChatEvent) => void): () => void {
@@ -596,6 +599,16 @@ const api = {
       const fn = (_e: IpcRendererEvent, s: ClaudeUsageState): void => cb(s)
       ipcRenderer.on(IPC.claudeUsageChanged, fn)
       return () => ipcRenderer.removeListener(IPC.claudeUsageChanged, fn)
+    }
+  },
+  /** Hạn mức Codex / Antigravity (thanh trạng thái). */
+  cliUsage: {
+    get: (id: CliUsageId): Promise<CliUsageState> => ipcRenderer.invoke(IPC.cliUsageGet, id),
+    refresh: (id: CliUsageId): Promise<CliUsageState> => ipcRenderer.invoke(IPC.cliUsageRefresh, id),
+    onChanged(cb: (id: CliUsageId, s: CliUsageState) => void): () => void {
+      const fn = (_e: IpcRendererEvent, id: CliUsageId, s: CliUsageState): void => cb(id, s)
+      ipcRenderer.on(IPC.cliUsageChanged, fn)
+      return () => ipcRenderer.removeListener(IPC.cliUsageChanged, fn)
     }
   },
   /** Computer use: ô Máy tính, bảng @ cửa sổ, thanh tiêu đề. */

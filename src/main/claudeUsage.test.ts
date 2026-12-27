@@ -105,4 +105,33 @@ describe('ClaudeUsageService', () => {
     await on.svc.refresh()
     expect(on.calls.filter((c) => c.url.endsWith('/usage'))).toHaveLength(1)
   })
+
+  it('asks again soon when the first try fails, and waits as long as the server says after a 429', async () => {
+    await writeCreds({ accessToken: TOKEN, expiresAt: now + 3600_000 })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    try {
+      let reply = (): Response => json({}, 500)
+      const { svc, calls } = make((url) => (url.endsWith('/usage') ? reply() : json(PROFILE)))
+      const asked = (): number => calls.filter((c) => c.url.endsWith('/usage')).length
+      // Đọc file đăng nhập là I/O thật: chờ bằng refresh() (trả lại lần hỏi đang chạy).
+      svc.sync()
+      await svc.refresh()
+      expect(svc.get().status).toBe('error')
+      reply = () => new Response('{}', { status: 429, headers: { 'retry-after': '90' } })
+      vi.advanceTimersByTime(20_000)
+      await svc.refresh()
+      expect(asked()).toBe(2)
+      reply = () => json(USAGE)
+      vi.advanceTimersByTime(80_000)
+      await svc.refresh()
+      expect(asked()).toBe(2)
+      vi.advanceTimersByTime(10_000)
+      await svc.refresh()
+      expect(asked()).toBe(3)
+      expect(svc.get().status).toBe('ok')
+      svc.shutdown()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

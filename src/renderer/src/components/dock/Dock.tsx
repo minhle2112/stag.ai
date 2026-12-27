@@ -1,12 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useShallow } from 'zustand/react/shallow'
+import { sideId } from '@shared/chat'
 import { CHUNG } from '@shared/projects'
 import { computerToolsOn } from '@shared/settings'
 import { agentKind, type BrowserTab, type Workspace } from '@shared/types'
 import { useT } from '../../i18n'
 import { useAgents } from '../../store/agents'
 import { useBrowser } from '../../store/browser'
+import { useChat } from '../../store/chat'
 import { activeKey, closePane, dockKeys, halfOf, movePane, openPane, openType, paneType, sideOf, useDock, type PaneType } from '../../store/dock'
 import { useSettings } from '../../store/settings'
 import { useSidebarOpen, useUi } from '../../store/ui'
@@ -21,6 +23,7 @@ import { beginMotion, canMove, SLIDE_EASE, SLIDE_MS, type Slide } from '../shell
 import { ChangesPane } from './ChangesPane'
 import { PANE_MIN, reserved } from './dockWidth'
 import { FilesPane } from './FilesPane'
+import { SidePane } from './SidePane'
 import { PANE_TYPES, useKeyLabel } from './paneTypes'
 import { startTabDrag } from './tabDrag'
 import { TerminalPane } from './TerminalPane'
@@ -219,10 +222,13 @@ function DockBody({ ws, expanded, onExpand }: { ws: Workspace; expanded: boolean
   const dock = useDock((s) => s.byWs[wsId])
   const web = useBrowser((s) => s.byWs[wsId])
   const loadWeb = useBrowser((s) => s.load)
+  const agents = useAgents((s) => s.byWs[wsId]?.agents)
   const terms = useAgents(useShallow((s) => (s.byWs[wsId]?.agents ?? []).filter((a) => agentKind(a) === 'terminal')))
   const place = useAgents((s) => s.byWs[wsId]?.place ?? CHUNG)
   // Files và Thay đổi theo chỗ đang xem: thư mục của project, hoặc cả workspace.
   const base = ws.projects?.find((p) => p.id === place)?.folder ?? ''
+  /** Side chat đang trả lời: tab của nó quay vòng tròn. */
+  const answering = useChat(useShallow((s) => (agents ?? []).map((a) => sideId(a.id)).filter((id) => /^(busy|starting)$/.test(s.byAgent[id]?.state.phase ?? ''))))
   const row = useRef<HTMLDivElement>(null)
   /** Terminal đang đổi tên (nhấp đúp vào tab). */
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -231,7 +237,7 @@ function DockBody({ ws, expanded, onExpand }: { ws: Workspace; expanded: boolean
     void loadWeb(wsId)
   }, [wsId, loadWeb])
 
-  const keys = dockKeys(dock, web?.tabs.map((x) => x.id) ?? [], terms.map((a) => a.id))
+  const keys = dockKeys(dock, web?.tabs.map((x) => x.id) ?? [], terms.map((a) => a.id), agents?.map((a) => a.id))
   const active = activeKey(dock?.active ?? null, keys, web?.activeTabId ?? null)
 
   useEffect(() => {
@@ -240,6 +246,10 @@ function DockBody({ ws, expanded, onExpand }: { ws: Workspace; expanded: boolean
 
   const viewOf = (key: string): TabView => {
     const type = paneType(key)
+    if (type === 'side') {
+      const name = agents?.find((a) => sideId(a.id) === key)?.name ?? ''
+      return { key, icon: 'chat', label: t('dock.side.tab', { name }), tip: t('dock.side.tip', { name }), busy: answering.includes(key) }
+    }
     const spec = PANE_TYPES.find((p) => p.type === type) ?? PANE_TYPES[0]
     const base: TabView = { key, icon: spec.icon, label: t(spec.label) }
     if (type === 'web') {
@@ -295,6 +305,7 @@ function DockBody({ ws, expanded, onExpand }: { ws: Workspace; expanded: boolean
   }
 
   const type = active ? paneType(active) : null
+  const side = type === 'side' ? agents?.find((a) => sideId(a.id) === active) : undefined
   const term = type === 'term' ? terms.find((a) => `term:${a.id}` === active) : undefined
 
   return (
@@ -315,6 +326,7 @@ function DockBody({ ws, expanded, onExpand }: { ws: Workspace; expanded: boolean
         {type === 'files' && <FilesPane key={`${active}:${base}`} ws={ws} tabKey={active!} base={base} />}
         {type === 'web' && <BrowserPane key={wsId} workspace={ws} />}
         {type === 'computer' && <ComputerPane workspace={ws} />}
+        {side && <SidePane key={side.id} ws={ws} agent={side} />}
         {term && <TerminalPane key={term.id} ws={ws} agent={term} />}
       </div>
       {renaming && <RenameAgentDialog wsId={wsId} agentId={renaming} onClose={() => setRenaming(null)} />}

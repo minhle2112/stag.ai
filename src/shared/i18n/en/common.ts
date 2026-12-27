@@ -62,7 +62,7 @@ const en: EnNamespace<typeof vi> = {
   'name.inspect': 'Inspect',
   'name.browser': 'Browser',
   'name.vault': 'Vault',
-  'name.log': 'Log',
+  'name.log': 'Activity',
   'name.settings': 'Settings',
   'name.working': 'Working on',
   'name.rootProject': 'Shared',

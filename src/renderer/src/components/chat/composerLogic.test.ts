@@ -16,6 +16,7 @@ import {
   filterCommands,
   insertAt,
   leadingCommand,
+  sideQuestionOf,
   mentionFiles,
   mentionText,
   modelLabel,
@@ -212,5 +213,13 @@ describe('Antigravity', () => {
     const sent = ['goal', 'compact', 'schedule', 'browser', 'plan', 'grill-me', 'agy-customizations', 'usage'].map((n) => cmd(n))
     expect(agyOrder(sent).map((c) => c.name)).toEqual(['compact', 'usage', 'plan', 'goal', 'schedule', 'browser', 'grill-me', 'agy-customizations'])
     expect(sent[0].name).toBe('goal')
+  })
+})
+
+describe('/btw', () => {
+  it('tách câu hỏi; tin thường và lệnh khác thì không', () => {
+    expect(sideQuestionOf('/btw')).toBe('')
+    expect(sideQuestionOf(' /BTW  vì sao\nlại thế? ')).toBe('vì sao\nlại thế?')
+    for (const x of ['/btwx hỏi', 'btw hỏi', 'hỏi /btw này', '/compact']) expect(sideQuestionOf(x)).toBeNull()
   })
 })

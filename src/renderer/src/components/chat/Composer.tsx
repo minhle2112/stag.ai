@@ -9,6 +9,7 @@ import { filterWindows, useOpenWindows } from '../computer/WindowPicker'
 import type { IndexedFile } from '../dock/fileSearch'
 import { registerComposer, useChat, type ComposerHandle } from '../../store/chat'
 import { NO_QUOTES, useChatUi } from '../../store/chatUi'
+import { openSide } from '../../store/dock'
 import { useSettings } from '../../store/settings'
 import { useUi } from '../../store/ui'
 import { beginVoice, endVoice, useVoice, useVoiceFor } from '../../store/voice'
@@ -45,6 +46,7 @@ import {
   modelLabel,
   relativeTo,
   shownEffort,
+  sideQuestionOf,
   slashQuery,
   stepIndex,
   type CommandMatch
@@ -136,7 +138,12 @@ export function Composer({
   const [slashSel, setSlashSel] = useState(0)
   const slashDismissed = useRef(false)
   const listed = catalog?.commands
-  const commands = useMemo(() => (kind === 'antigravity' && listed ? agyOrder(listed) : listed), [kind, listed])
+  // /btw do app làm (side chat ở khung bên), thay bản cùng tên của CLI nếu có.
+  const commands = useMemo(() => {
+    if (!listed) return listed
+    const btw = { name: 'btw', description: t('composer.slash.btwTip'), argumentHint: t('composer.slash.btwHint'), builtin: true }
+    return [btw, ...(kind === 'antigravity' ? agyOrder(listed) : listed).filter((c) => c.name !== 'btw')]
+  }, [kind, listed, t])
   // Chưa có danh mục (phiên Claude đang mở; agy gửi danh sách lệnh sau model / quyền): hiện "đang tải". Có danh mục mà không
   // có lệnh nào thì không mở bảng.
   const slashLoading = kind === 'antigravity' ? !listed : !catalog && kind === 'claude'
@@ -211,15 +218,19 @@ export function Composer({
     if (winsRef.current.some((w) => !w.attach)) return false
     const picked = winsRef.current.filter((w) => w.attach?.ok)
     const said = useChatUi.getState().quotes[agentId] ?? NO_QUOTES
+    const side = sideQuestionOf(typed)
     const body = composeBody({
-      typed,
+      typed: side ?? typed,
       quotes: said,
       context: picked.map((w) => w.attach!.context).filter(Boolean).join('\n'),
-      command: !!leadingCommand(commands, typed)
+      command: side === null && !!leadingCommand(commands, typed)
     })
     const winImgs: ChatImage[] = picked.filter((w) => w.attach!.image).map((w) => ({ mediaType: 'image/jpeg', data: w.attach!.image! }))
-    if (!body && !imgs.length && !docsRef.current.length) return false
-    void useChat.getState().send(agentId, body, [...imgs.map((i) => i.image), ...winImgs], docsRef.current)
+    const pics = [...imgs.map((i) => i.image), ...winImgs]
+    const blank = !body && !pics.length && !docsRef.current.length
+    if (side !== null) openSide(wsId, agentId, blank ? undefined : { text: body, images: pics, docs: docsRef.current })
+    else if (blank) return false
+    else void useChat.getState().send(agentId, body, pics, docsRef.current)
     setText('')
     setImages([])
     setWins([])

@@ -5,6 +5,7 @@ import { chatKind } from '../kinds'
 import { leaves } from '../layout'
 import { agentPlace, openAgent, useAgents } from '../store/agents'
 import { useBoard } from '../store/board'
+import { openSide } from '../store/dock'
 import { runSlot, slotsOf, usePlugins } from '../store/plugins'
 import { useSettings } from '../store/settings'
 import { useUi } from '../store/ui'
@@ -142,6 +143,7 @@ export function AgentMenuPanel({
           void Promise.resolve(stop(agent.id)).catch((e) => window.alert(String((e as Error).message ?? e)))
         )}
       {shown && item(t('agents.menu.closeCell'), () => hide(ws.id, agent.id))}
+      {chatKind(agentKind(agent)) && item(t('agents.menu.side'), () => openSide(ws.id, agent.id))}
       {item(t('agents.menu.rename'), onRename)}
       {chatKind(agentKind(agent)) &&
         !running &&

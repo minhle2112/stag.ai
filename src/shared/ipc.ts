@@ -77,6 +77,8 @@ export const IPC = {
   chatContext: 'chat:context',
   /** Mở hộp chọn thư mục rồi thêm nó vào phiên chat đang chạy → đường dẫn, null = người dùng huỷ. */
   chatAddFolder: 'chat:add-folder',
+  /** Đóng side chat (/btw) của một agent; gửi / ngắt / trả lời đi qua các kênh trên với id sideId(agentId). */
+  chatSideClose: 'chat:side-close',
   agentReorder: 'agent:reorder',
   browserDevTools: 'browser:devtools',
   vaultIndex: 'vault:index',
@@ -309,6 +311,10 @@ export const IPC = {
   claudeUsageGet: 'claude-usage:get',
   claudeUsageRefresh: 'claude-usage:refresh',
   claudeUsageChanged: 'claude-usage:changed',
+  /** Hạn mức Codex / Antigravity (shared/cliUsage.ts), tham số đầu = CliUsageId; main → renderer: cliUsageChanged(id, state). */
+  cliUsageGet: 'cli-usage:get',
+  cliUsageRefresh: 'cli-usage:refresh',
+  cliUsageChanged: 'cli-usage:changed',
   /** Màu app (shared/theme.ts): lấy trạng thái (themeGetSync cho script đầu trang), đổi nhanh sáng / tối; main → renderer: themeChanged. */
   themeGet: 'theme:get',
   themeGetSync: 'theme:get-sync',

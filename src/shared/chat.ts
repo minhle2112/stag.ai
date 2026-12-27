@@ -242,6 +242,12 @@ export interface ChatDoc {
   data: string
 }
 
+const SIDE = 'side:'
+/** Side chat (/btw) của một agent dùng chung đường đi của ô chat (sự kiện, gửi, ngắt, xin quyền) dưới id riêng này. */
+export const sideId = (agentId: string): string => `${SIDE}${agentId}`
+/** Agent chính của một id side chat; id thường → null. */
+export const sideParent = (id: string): string | null => (id.startsWith(SIDE) ? id.slice(SIDE.length) : null)
+
 export interface ChatSendRequest {
   agentId: string
   text: string
