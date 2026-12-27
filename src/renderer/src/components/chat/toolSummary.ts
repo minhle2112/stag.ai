@@ -1,7 +1,8 @@
-// Tóm tắt tool của Claude Code cho thẻ tool và thẻ xin quyền: tên thân thiện, một dòng tóm tắt tham số, và dữ liệu
+// Tóm tắt tool (tên theo quy ước Claude Code; tool của agy qua agyTools.ts) cho thẻ tool và thẻ xin quyền: tên thân thiện, một dòng tóm tắt tham số, và dữ liệu
 // có cấu trúc để vẽ phần mở rộng (lệnh, diff, checklist…). Thuần logic → test được trong Node.
 import type { IconName } from '../icons'
 import { t as tr, type PlainKey } from '@shared/i18n'
+import { agyLead, agyMeta, agyText, canonName, canonTool } from './agyTools'
 
 // ---------- tiện ích ----------
 
@@ -189,7 +190,7 @@ export function parseQuestions(input: unknown): AskQuestion[] {
       return {
         question: str(r.question),
         header: str(r.header),
-        multiSelect: r.multiSelect === true,
+        multiSelect: r.multiSelect === true || r.is_multi_select === true,
         options: options
           .map((o) => (typeof o === 'string' ? { label: o, description: '' } : { label: str(rec(o).label), description: str(rec(o).description) }))
           .filter((o) => o.label)
@@ -265,6 +266,7 @@ export function toolDisplayName(name: string): string {
 
 const LABEL: Record<string, { icon: IconName; label: PlainKey }> = {
   Bash: { icon: 'term', label: 'chat.tool.label.bash' },
+  PowerShell: { icon: 'term', label: 'chat.tool.label.bash' },
   BashOutput: { icon: 'term', label: 'chat.tool.label.bashOutput' },
   KillShell: { icon: 'term', label: 'chat.tool.label.killShell' },
   Read: { icon: 'file', label: 'chat.tool.label.read' },
@@ -343,12 +345,14 @@ export interface DescribeOpts {
 }
 
 /** Mô tả một lần gọi tool. `input` có thể còn dang dở khi đang stream ({}), nên mọi trường đều tuỳ chọn. */
-export function describeTool(name: string, input: unknown, opts: DescribeOpts = {}): ToolView {
+export function describeTool(rawName: string, rawInput: unknown, opts: DescribeOpts = {}): ToolView {
+  const { name, input } = canonTool(rawName, rawInput)
   const i = rec(input)
   const p = (v: unknown): string => shortenPath(str(v), opts.root)
 
   switch (name) {
-    case 'Bash': {
+    case 'Bash':
+    case 'PowerShell': {
       const command = str(i.command)
       const description = str(i.description)
       return {
@@ -464,7 +468,7 @@ export function describeTool(name: string, input: unknown, opts: DescribeOpts = 
       return {
         icon: 'search',
         label: lbl(name),
-        summary: clip([pattern, path ? `trong ${shortenPath(path, opts.root)}` : ''].filter(Boolean).join(' '), SUMMARY_MAX),
+        summary: clip([pattern, path ? tr('chatView.inPath', { path: shortenPath(path, opts.root) }) : ''].filter(Boolean).join(' '), SUMMARY_MAX),
         stats: null,
         detail: { kind: 'search', pattern, path, extra }
       }
@@ -502,7 +506,8 @@ export function describeTool(name: string, input: unknown, opts: DescribeOpts = 
         label: tr('chat.tool.label.question'),
         summary: clip(questions[0]?.question ?? '', SUMMARY_MAX),
         stats: null,
-        detail: { kind: 'questions', questions, answers: answersOf(i) }
+        // Không đọc được câu hỏi nào: hiện nguyên tham số còn hơn một khối trống.
+        detail: questions.length || !Object.keys(i).length ? { kind: 'questions', questions, answers: answersOf(i) } : { kind: 'json', json: jsonOf(input) }
       }
     }
     case 'ExitPlanMode': {
@@ -524,7 +529,7 @@ export function describeTool(name: string, input: unknown, opts: DescribeOpts = 
         label: lbl('TodoWrite'),
         summary: items.length ? `${done}/${items.length}${active ? ` · ${clip(active.text, 80)}` : ''}` : '',
         stats: null,
-        detail: { kind: 'todo', items }
+        detail: items.length || !Object.keys(i).length ? { kind: 'todo', items } : { kind: 'json', json: jsonOf(input) }
       }
     }
   }
@@ -554,20 +559,72 @@ export function describeTool(name: string, input: unknown, opts: DescribeOpts = 
       detail: { kind: 'json', json: jsonOf(input) }
     }
   }
+  const agy = agyMeta(name)
+  if (agy) {
+    const text = agyText(name, input)
+    const lead = agyLead(name, input)
+    return {
+      icon: agy.icon,
+      label: tr(agy.label),
+      summary: clip(name === 'list_dir' ? p(lead) : lead ? firstLine(lead) : compactJson(input, SUMMARY_MAX), SUMMARY_MAX),
+      stats: null,
+      detail: text ? { kind: 'text', text } : { kind: 'json', json: jsonOf(input) }
+    }
+  }
+  // Tool lạ: mô tả, không thì tham số chữ đầu tiên, không nữa thì JSON một dòng; mở ra luôn thấy đủ JSON.
+  const lead = str(i.description) || Object.values(i).find((v): v is string => typeof v === 'string' && v.length > 0)
   return {
-    icon: 'code',
-    label: name,
-    summary: compactJson(input, SUMMARY_MAX),
+    icon: LABEL[name]?.icon ?? 'code',
+    label: LABEL[name] ? lbl(name) : name,
+    summary: clip(lead ? firstLine(lead) : compactJson(input, SUMMARY_MAX), SUMMARY_MAX),
     stats: null,
     detail: { kind: 'json', json: jsonOf(input) }
   }
 }
 
+// ---------- output ----------
+
+// eslint-disable-next-line no-control-regex
+const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
+
+/** Output để hiện: bỏ mã màu của terminal; JSON một dòng (tool MCP hay trả) thì xuống dòng cho dễ đọc. */
+export function readableOutput(text: string): string {
+  const s = text.replace(ANSI, '')
+  const t = s.trim()
+  if (!/^[[{]/.test(t) || t.includes('\n')) return s
+  try {
+    JSON.parse(t)
+  } catch {
+    return s
+  }
+  return indentJson(t)
+}
+
+/** Xuống dòng cho một chuỗi JSON hợp lệ, giữ nguyên từng giá trị: JSON.stringify làm hỏng id quá 2^53 và số như 1.0. */
+function indentJson(json: string): string {
+  let out = ''
+  let depth = 0
+  const nl = (): string => `\n${'  '.repeat(depth)}`
+  // Mỗi mẩu: chuỗi, ngoặc rỗng, một dấu, hoặc số / true / false / null.
+  for (const x of json.match(/"(?:[^"\\]|\\.)*"|\{\s*\}|\[\s*\]|[{}[\],:]|[^\s"{}[\],:]+/g) ?? []) {
+    if (x === '{' || x === '[') {
+      depth++
+      out += x + nl()
+    } else if (x === '}' || x === ']') {
+      depth--
+      out += nl() + x
+    } else if (x === ',') out += x + nl()
+    else if (x === ':') out += ': '
+    else out += /^[{[]/.test(x) ? x.replace(/\s/g, '') : x
+  }
+  return out
+}
+
 // ---------- giao diện "Hội thoại" ----------
 
-/** Tên ngắn cho một dòng bước / chip: "Bash", "task_done" (bỏ tiền tố mcp__server__). */
-export function stepName(name: string): string {
-  return parseMcpName(name)?.tool ?? name
+/** Tên ngắn cho một dòng bước / chip: "Bash", "task_done" (bỏ tiền tố mcp__server__). Có tham số thì tách được agy sửa / ghi file. */
+export function stepName(name: string, input?: unknown): string {
+  return parseMcpName(name)?.tool ?? agyMeta(name)?.step ?? canonTool(name, input).name
 }
 
 /** Kết quả ngắn bên phải một dòng bước: "214 dòng", "4 kết quả", "✓" / "✗"; null = để biểu tượng trạng thái lo. */
@@ -575,7 +632,11 @@ export function stepResult(name: string, state: string, output?: string): { text
   if (state === 'running') return null
   if (state === 'error' || state === 'denied') return { text: state === 'denied' ? tr('chat.tool.denied') : '✗', tone: 'err' }
   const out = (output ?? '').trim()
-  if (name === 'Read' && out) return { text: tr('chat.tool.lines', { count: countLines(out) }), tone: 'dim' }
+  if (name === 'Read' && out) {
+    // agy mở đầu bằng "Showing lines 1-20 of 90": đếm theo dòng đó, không tính chính nó.
+    const range = /^Showing lines (\d+)-(\d+) of \d+/.exec(out)
+    return { text: tr('chat.tool.lines', { count: range ? Number(range[2]) - Number(range[1]) + 1 : countLines(out) }), tone: 'dim' }
+  }
   if (name === 'Grep' || name === 'Glob') {
     if (!out || /^no (matches|files) found/i.test(out)) return { text: tr('chat.tool.results', { count: 0 }), tone: 'dim' }
     const head = /^Found (\d+) (files?|matches?|lines?)/i.exec(out)
@@ -585,7 +646,8 @@ export function stepResult(name: string, state: string, output?: string): { text
 }
 
 /** File một tool đã sửa / ghi: mỗi file một danh sách dòng diff. Tool không ghi file → []. */
-export function fileChanges(name: string, input: unknown): Array<{ path: string; rows: DiffRow[] }> {
+export function fileChanges(rawName: string, rawInput: unknown): Array<{ path: string; rows: DiffRow[] }> {
+  const { name, input } = canonTool(rawName, rawInput)
   const i = rec(input)
   switch (name) {
     case 'Edit':
@@ -631,11 +693,13 @@ export function mergeFileChanges(changes: Array<{ path: string; rows: DiffRow[] 
 }
 
 /** Tiêu đề thẻ xin quyền: "Tester muốn chạy lệnh", "Tester muốn dùng stag · task_done". */
-export function askHeadline(agent: string, name: string): string {
+export function askHeadline(agent: string, rawName: string, input?: unknown): string {
+  const name = input === undefined ? canonName(rawName) : canonTool(rawName, input).name
   if (name === 'AskUserQuestion') return tr('chat.ask.headQuestion', { agent })
   if (name === 'ExitPlanMode') return tr('chat.ask.headPlan', { agent })
-  if (LABEL[name]) {
-    const label = lbl(name)
+  const agy = agyMeta(name)
+  if (LABEL[name] || agy) {
+    const label = agy ? tr(agy.label) : lbl(name)
     return tr('chat.ask.headTool', { agent, action: `${label.charAt(0).toLowerCase()}${label.slice(1)}` })
   }
   return tr('chat.ask.headUse', { agent, tool: toolDisplayName(name) })
@@ -643,7 +707,7 @@ export function askHeadline(agent: string, name: string): string {
 
 /** Nhãn nút "Luôn cho phép": Bash kèm lệnh (rút gọn), còn lại theo tên tool. */
 export function rememberLabel(name: string, input: unknown): string {
-  if (name === 'Bash') {
+  if (name === 'Bash' || name === 'PowerShell') {
     const cmd = firstLine(str(rec(input).command))
     if (cmd) return tr('chat.ask.alwaysCmd', { cmd: clip(cmd, 32) })
   }

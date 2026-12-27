@@ -169,6 +169,28 @@ describe('describeTool', () => {
     expect(u.detail.kind).toBe('json')
   })
 
+  it('tool lạ có mô tả / tham số chữ thì tóm tắt bằng chữ đó; tham số đọc không ra thì hiện JSON', () => {
+    expect(describeTool('Skill', { skill: 'dataviz' }).summary).toBe('dataviz')
+    expect(describeTool('Monitor', { command: 'x', description: 'Canh log' }).summary).toBe('Canh log')
+    expect(describeTool('PowerShell', { command: 'ls' }).detail.kind).toBe('bash')
+    expect(describeTool('AskUserQuestion', { odd: 1 }).detail.kind).toBe('json')
+    expect(describeTool('TodoWrite', { odd: 1 }).detail.kind).toBe('json')
+    expect(describeTool('TodoWrite', {}).detail.kind).toBe('todo')
+  })
+
+  it('output dễ đọc: bỏ mã màu, xuống dòng JSON một dòng', async () => {
+    const { readableOutput } = await import('./toolSummary')
+    expect(readableOutput('\u001b[31mlỗi\u001b[0m x')).toBe('lỗi x')
+    expect(readableOutput('{"a":[1]}')).toBe('{\n  "a": [\n    1\n  ]\n}')
+    expect(readableOutput('[không phải json')).toBe('[không phải json')
+    // Giữ nguyên từng giá trị: id quá 2^53, 1.0, ký tự thoát; dấu trong chuỗi không bị coi là cấu trúc.
+    expect(readableOutput('{"id":1234567890123456789, "v":1.0,"s":"a, {\\"b\\"}: \\u00e1","e":{ },"l":[]}')).toBe(
+      '{\n  "id": 1234567890123456789,\n  "v": 1.0,\n  "s": "a, {\\"b\\"}: \\u00e1",\n  "e": {},\n  "l": []\n}'
+    )
+    const doc = { a: [1, { b: null, c: [true, -2.5e10] }], d: 'x\\y\n"z"', e: {} }
+    expect(readableOutput(JSON.stringify(doc))).toBe(JSON.stringify(doc, null, 2))
+  })
+
   it('input chưa đủ (đang stream) không làm hỏng', () => {
     expect(describeTool('Edit', {}).summary).toBe('')
     expect(describeTool('Bash', undefined).summary).toBe('')

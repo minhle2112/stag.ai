@@ -14,6 +14,9 @@ import { parsePath } from '../../pathLinks'
 const md = new MarkdownIt({ html: false, linkify: true, breaks: false })
 // Không tự biến "stag.ai" / "index.ts" thành link: chỉ link có http(s):// hoặc email.
 md.linkify.set({ fuzzyLink: false })
+// markdown-it chặn mọi link file:, mà agy viết mọi file nó nhắc tới thành [tên](file:///C:/…): cho qua (link không có href, bấm thì mở ở tab Files).
+const safeLink = md.validateLink.bind(md)
+md.validateLink = (url) => /^file:\/\/\/[a-z]:/i.test(url) || safeLink(url)
 
 const EXTERNAL = /^(https?:|mailto:)/i
 
@@ -44,13 +47,14 @@ function highlightDiff(lines: string[]): string[] {
 }
 
 /** HTML của một khối code có tiêu đề (đã escape hết nội dung). */
+/** Hàng đầu (tên ngôn ngữ, nút chép) là `select-none`: bôi đen qua khối code để trích thì không lẫn vào. */
 export function codeBlockHtml(code: string, info: string): string {
   const lang = info.trim().split(/\s+/)[0]?.toLowerCase() ?? ''
   const lines = splitLines(code)
   const rows = lang === 'diff' || lang === 'patch' ? highlightDiff(lines) : highlightLines(lines, `x.${LANG_EXT[lang] ?? ''}`)
   return (
     `<div class="cc-code my-2 overflow-hidden rounded-md border border-line bg-bg0">` +
-    `<div class="flex h-6 items-center gap-2 border-b border-line pr-1 pl-2.5 text-[11px] text-dim">` +
+    `<div class="flex h-6 items-center gap-2 select-none border-b border-line pr-1 pl-2.5 text-[11px] text-dim">` +
     `<span class="min-w-0 flex-1 truncate font-mono">${escapeHtml(lang)}</span>` +
     `<button type="button" data-copy class="inline-flex h-[18px] items-center gap-1 rounded px-1.5 text-[11px] text-muted hover:bg-panel-3 hover:text-fg">${COPY_SVG}<span data-copy-label>${escapeHtml(tr('chat.copy'))}</span></button>` +
     `</div>` +
@@ -155,9 +159,16 @@ export function withCaret(html: string): string {
   return m ? html.slice(0, m.index) + CARET + html.slice(m.index) : html + CARET
 }
 
-export function renderChatMarkdown(text: string, opts: { caret?: boolean } = {}): string {
+/** `breaks`: giữ xuống dòng đơn (kết quả lệnh viết theo dòng, không phải văn xuôi). */
+export function renderChatMarkdown(text: string, opts: { caret?: boolean; breaks?: boolean } = {}): string {
+  md.set({ breaks: !!opts.breaks })
   const html = md.render(text)
   return opts.caret ? withCaret(html) : html
+}
+
+/** Chữ có dùng cú pháp Markdown (tiêu đề, bảng, danh sách, code, chữ đậm) hay chỉ là chữ thường canh bằng khoảng trắng. */
+export function looksMarkdown(text: string): boolean {
+  return /^(#{1,6} |\||```|[-*+] |\d+\. )|\*\*\S|`[^`\n]+`/m.test(text)
 }
 
 /**
@@ -177,5 +188,5 @@ export const CHAT_PROSE = [
   '[&_blockquote]:my-1.5!',
   '[&_table]:m-0! [&_table]:text-[12px]!',
   '[&_:not(pre)>code]:text-[12px]! [&_:not(pre)>code]:bg-panel-3! [&_:not(pre)>code]:px-[5px]! [&_:not(pre)>code]:py-px! [&_:not(pre)>code]:rounded-[3px]!',
-  '[&>:last-child]:mb-0!'
+  '[&>:first-child]:mt-0! [&>:last-child]:mb-0!'
 ].join(' ')

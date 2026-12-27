@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { resolveModel } from '@shared/settings'
 import { agentKind, type Agent, type Workspace } from '@shared/types'
+import { chatKind } from '../../kinds'
 import { useChat } from '../../store/chat'
-import { useCompactFor, useSettings } from '../../store/settings'
+import { useChatUi } from '../../store/chatUi'
+import { useSettings } from '../../store/settings'
 import { useUi } from '../../store/ui'
 import { Icon } from '../Icon'
 import { StoppedDock, StoppedPanel, type StartSession } from '../StoppedPanel'
 import { ChatList } from './ChatList'
 import { Composer } from './Composer'
-import { ctxLimit } from '../../status'
-import { chatZoom, EMPTY_ITEMS, firstPendingAsk, OFF_STATE } from './chatLogic'
+import { chatZoom, EMPTY_ITEMS, firstPendingAsk, isImeKey, OFF_STATE } from './chatLogic'
 import { useT } from '../../i18n'
 
 export interface ChatCellProps {
@@ -31,18 +32,17 @@ function Spinner(): React.JSX.Element {
 }
 
 /**
- * Thân ô chat của một agent Claude Code: hội thoại vẽ từ dữ liệu có cấu trúc (thay cho TUI trong xterm) + ô soạn tin.
+ * Thân ô chat của một agent (Claude Code / Codex / Antigravity): hội thoại vẽ từ dữ liệu có cấu trúc (thay cho TUI trong xterm) + ô soạn tin.
  * Chiếm `absolute inset-0` trong vùng thân ô (dưới tiêu đề do AgentGrid vẽ).
  */
 export function ChatCell({ ws, agent, running, starting, error, onStart }: ChatCellProps): React.JSX.Element {
   const t = useT()
   const slice = useChat((s) => s.byAgent[agent.id])
   const ensure = useChat((s) => s.ensure)
-  const compact = useCompactFor(agent.id)
   const settings = useSettings((s) => s.value)
   const zoom = chatZoom(settings.app.general.terminalFontSize)
   const openSettings = useUi((s) => s.openSettings)
-  const kind = agentKind(agent) === 'codex' ? 'codex' : 'claude'
+  const kind = chatKind(agentKind(agent)) ?? 'claude'
   // Model / effort theo cài đặt (app → workspace → agent); phiên đang chạy báo model thật qua state.model.
   const cfg = useMemo(() => resolveModel(settings, kind, ws.id, agent.id), [settings, kind, ws.id, agent.id])
   const focusRef = useRef<(() => void) | null>(null)
@@ -58,10 +58,18 @@ export function ChatCell({ ws, agent, running, starting, error, onStart }: ChatC
   const booting = starting || (running && state.phase === 'starting')
   const empty = items.length === 0
 
+  // Ctrl+O (như Claude Code): đổi kiểu xem hội thoại khi con trỏ đang ở trong ô này.
+  const onKeyDown = (e: React.KeyboardEvent): void => {
+    if (e.key.toLowerCase() !== 'o' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return
+    if (isImeKey({ isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode })) return
+    e.preventDefault()
+    if (!e.repeat) useChatUi.getState().cycleViewMode()
+  }
+
   return (
     // Cỡ chữ (Cài đặt → Chung) phóng cả ô chat bằng `zoom`: chữ, khoảng cách và biểu tượng giữ đúng tỉ lệ; ô hẹp
     // tương đối hơn nên các mốc @container (ẩn chip, thu gọn) cũng đổi theo.
-    <div className="@container/chat absolute inset-0 flex min-h-0 flex-col bg-panel text-[13px]" style={zoom === 1 ? undefined : { zoom }}>
+    <div onKeyDown={onKeyDown} className="@container/chat absolute inset-0 flex min-h-0 flex-col bg-panel text-[13px]" style={zoom === 1 ? undefined : { zoom }}>
       {empty ? (
         <div className="relative min-h-0 flex-1">
           {!stopped && (
@@ -84,11 +92,14 @@ export function ChatCell({ ws, agent, running, starting, error, onStart }: ChatC
         <ChatList
           items={items}
           phase={state.phase}
+          tasks={state.tasks}
+          compacting={state.compacting}
           agentId={agent.id}
           agentName={agent.name}
           wsId={ws.id}
           root={ws.path}
           primaryAsk={pending?.requestId ?? null}
+          canQuote={!stopped}
           onBlankClick={() => focusRef.current?.()}
         />
       )}
@@ -104,9 +115,8 @@ export function ChatCell({ ws, agent, running, starting, error, onStart }: ChatC
 
       {!stopped && (
         <Composer
-          agentId={agent.id}
-          agentName={agent.name}
-          wsId={ws.id}
+          ws={ws}
+          agent={agent}
           modelHint={cfg.model}
           effort={cfg.effort}
           onModel={() => openSettings('adapters', { adapter: kind, agentId: agent.id })}
@@ -115,7 +125,6 @@ export function ChatCell({ ws, agent, running, starting, error, onStart }: ChatC
           pending={pending}
           queued={slice?.queued ?? EMPTY_QUEUE}
           error={slice?.error}
-          ctxLimit={ctxLimit(compact, state.contextSize)}
           offLabel={starting ? t('chat.starting') : undefined}
           focusRef={focusRef}
         />

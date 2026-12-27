@@ -104,7 +104,7 @@ export default {
     'Claude Code chưa được xác nhận tin cậy thư mục dự án này. Đổi agent sang ô CLI, mở phiên một lần và chọn "Yes, I trust this folder", rồi quay lại ô chat.',
   'agent.deleted': 'Agent đã bị xoá',
   'agent.chatNotRunning': 'Ô chat chưa có phiên đang chạy',
-  'agent.chatOnly': 'Ô chat chỉ có cho Claude Code và Codex',
+  'agent.chatOnly': 'Ô chat chỉ có cho Claude Code, Codex và Antigravity',
   'agent.stopFirst': 'Dừng phiên đang chạy trước khi đổi giao diện ô',
   'agent.hookTimeout': 'stag.ai: chưa ai duyệt trong app (Cài đặt → Connector → Duyệt) — hỏi ở đây.',
   'agent.hookAllowed': 'stag.ai: người dùng đã cho phép trong app.',

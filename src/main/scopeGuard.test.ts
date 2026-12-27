@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SCOPE, type Agent, type ScopeLockSettings, type Workspace } from '@shared/types'
+import { agyHookPayload, agyHookReply } from './antigravity'
 import { Board } from './board'
 import { editTargets, looksLikeWrite, ScopeGuard, shellCwds, withoutDataHeredocs, type ScopeConflict } from './scopeGuard'
 import { overlapWarning } from './mcp'
@@ -241,6 +242,42 @@ describe('ScopeGuard — Codex (app hỏi)', () => {
     await vi.waitFor(async () => expect((await board.snapshot(ws)).scopeAsks).toHaveLength(1))
     guard.endSession('b')
     expect((await p2)?.hookSpecificOutput.permissionDecision).toBe('deny')
+  })
+})
+
+describe('ScopeGuard — Antigravity (app hỏi)', () => {
+  const pre = (stepIdx: number, name: string, args: Record<string, unknown>) => agyHookPayload('PreToolUse', { conversationId: 'c-1', workspacePaths: [root], stepIdx, toolCall: { name, args } })
+
+  // agy bỏ qua 'ask' của hook với tool sửa file (ghi luôn): phải chờ người dùng trả lời trong app rồi mới đáp hook.
+  it('write_file: hỏi trong app; cho sửa → hook im lặng, từ chối → deny', async () => {
+    const write = (n: number) => guard.preToolUse(ws, B, 'antigravity', pre(n, 'write_file', { Path: join(root, 'src', 'auth', 'login.ts'), Content: 'x', Overwrite: true }))
+    const p1 = write(4)
+    await vi.waitFor(async () => expect((await board.snapshot(ws)).scopeAsks).toHaveLength(1))
+    expect(board.statusOf('b')).toMatchObject({ activity: 'waiting', reason: 'permission' })
+    board.answerScope((await board.snapshot(ws)).scopeAsks[0].id, false)
+    expect(agyHookReply('PreToolUse', await p1)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('the user did not allow you to edit src/auth/login.ts') })
+
+    const p2 = write(6)
+    await vi.waitFor(async () => expect((await board.snapshot(ws)).scopeAsks).toHaveLength(1))
+    board.answerScope((await board.snapshot(ws)).scopeAsks[0].id, true)
+    expect(agyHookReply('PreToolUse', await p2)).toBeNull()
+    expect(await write(8)).toBeUndefined()
+  })
+
+  it('run_command: cũng hỏi trong app, kèm lệnh', async () => {
+    const p = guard.preToolUse(ws, B, 'antigravity', pre(2, 'run_command', { CommandLine: 'rm src/auth/x.ts', Cwd: root }))
+    await vi.waitFor(async () => expect((await board.snapshot(ws)).scopeAsks).toHaveLength(1))
+    expect((await board.snapshot(ws)).scopeAsks[0]).toMatchObject({ file: 'src/auth/', command: 'rm src/auth/x.ts' })
+    guard.endSession('b')
+    expect((await p)?.hookSpecificOutput.permissionDecision).toBe('deny')
+  })
+
+  it('không đọc được bảng việc: sửa file cho qua như Codex, lệnh ghi thì agy hỏi trong ô của nó', async () => {
+    const broken = new ScopeGuard({ snapshot: async () => Promise.reject(new Error('EBUSY')) } as unknown as Board, () => cfg)
+    expect(await broken.preToolUse(ws, B, 'antigravity', pre(1, 'write_file', { Path: join(root, 'a.ts') }))).toBeUndefined()
+    expect((await broken.preToolUse(ws, B, 'antigravity', pre(2, 'run_command', { CommandLine: 'rm a.ts' })))?.hookSpecificOutput.permissionDecision).toBe('ask')
+    cfg.mode = 'block'
+    expect((await broken.preToolUse(ws, B, 'antigravity', pre(3, 'write_file', { Path: join(root, 'a.ts') })))?.hookSpecificOutput.permissionDecision).toBe('deny')
   })
 })
 

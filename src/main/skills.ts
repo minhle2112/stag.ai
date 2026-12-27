@@ -7,6 +7,7 @@ import JSZip from 'jszip'
 import { t } from '@shared/i18n'
 import { parseSkillMd, setSkillName, SKILL_NAME_RE, skillMd, skillProblem, type EffectiveSkills } from '@shared/skills'
 import type { InheritedSkill, LibrarySkill, SkillCatalogEntry, SkillDoc, SkillFile, SkillScan, SkillSource } from '@shared/types'
+import { realGeminiDir } from './antigravity'
 import { codexHome, tomlString } from './codex'
 import { claudeConfigDir } from './context'
 import { exists, readText } from './fsutil'
@@ -15,14 +16,14 @@ import { isObject, JsonFile } from './jsonFile'
 /**
  * Skill (Cài đặt → Skill):
  * - Thư viện của stag.ai: userData/skills/<tên>/SKILL.md (+ file kèm). Tạo trong app, nhập thư mục / .zip,
- *   cài từ danh mục kèm app (resources/skill-catalog), chép skill có sẵn của Claude Code / Codex.
+ *   cài từ danh mục kèm app (resources/skill-catalog), chép skill có sẵn của Claude Code / Codex / Antigravity.
  * - Đưa vào phiên: chép skill bật cho agent vào userData/skill-sessions/<phiên>/.claude/skills/ (bản riêng của phiên,
  *   agent sửa cũng không hỏng thư viện; nằm ngoài dự án để agent khác trong cùng dự án không vô tình nạp).
  *   Claude Code: `--add-dir <thư mục phiên>` (nạp `.claude/skills` của thư mục thêm, đã thử với 2.1.295).
  *   Codex / adapter ngoài: không có cách thêm thư mục skill cho một phiên → liệt kê trong luật phiên (tên, mô tả,
  *   đường dẫn SKILL.md), agent tự mở file khi việc khớp — giống cách Codex tự giới thiệu skill của nó.
  * - Skill có sẵn của CLI chỉ tắt bớt: Claude `skillOverrides` / `enabledPlugins` trong file --settings của phiên,
- *   Codex `-c skills.config=[{name=…,enabled=false}]`.
+ *   Codex `-c skills.config=[{name=…,enabled=false}]`, Antigravity home riêng của phiên (AgyHomes trong antigravity.ts).
  */
 
 /** Giới hạn một skill (chép / nhập): đủ cho skill có script / tài liệu kèm, chặn nhầm cả một dự án. */
@@ -510,10 +511,54 @@ export function codexSkillsFromList(result: unknown): InheritedSkill[] {
   return out.sort((a, b) => (a.scope === b.scope ? a.name.localeCompare(b.name) : a.scope.localeCompare(b.scope)))
 }
 
-export async function scanSkills(runtime: 'claude' | 'codex', cwd: string, codexExe?: () => Promise<string>, env: NodeJS.ProcessEnv = process.env): Promise<SkillScan> {
+// ---- skill có sẵn của Antigravity ----
+
+/** Thư mục cấu hình trong dự án mà agy nhận (`skills/<tên>/SKILL.md` bên trong). */
+const AGY_PROJECT_DIRS = ['.agents', '.agent', '_agents', '_agent']
+
+/** Từ `cwd` lên tới gốc repo (thư mục có `.git`); không phải repo thì chỉ `cwd`, giống agy. */
+async function upToRepoRoot(cwd: string): Promise<string[]> {
+  const dirs: string[] = []
+  for (let d = resolve(cwd); ; d = dirname(d)) {
+    dirs.push(d)
+    if (await exists(join(d, '.git'))) return dirs
+    if (dirname(d) === d) return [resolve(cwd)]
+  }
+}
+
+/**
+ * Skill agy tự nạp cho `cwd` (đọc đĩa, không chạy agy). Đã thử từng thư mục với 1.6.4: `~/.gemini/config/skills`,
+ * `~/.gemini/antigravity-cli/skills`, `~/.gemini/skills`, `~/.agents/skills` và `.agents/skills` (+ `.agent`, `_agents`…)
+ * của dự án; `~/.gemini/antigravity/skills`, `.gemini/skills`, `.claude/skills` của dự án thì không. Khoá bật / tắt theo tên
+ * thư mục (agy loại skill theo tên thư mục), một khoá cho mọi bản cùng tên. Bỏ ngoài: skill kèm agy và skill trong plugin
+ * của agy (app không tắt được).
+ */
+export async function scanAgySkills(cwd: string, env: NodeJS.ProcessEnv = process.env): Promise<InheritedSkill[]> {
+  const gemini = realGeminiDir(env)
+  const fixed = join(gemini, 'antigravity-cli', 'skills')
+  const out: InheritedSkill[] = []
+  const add = async (root: string, scope: 'user' | 'project'): Promise<void> => {
+    for (const s of await skillsIn(root)) {
+      const toggleKey = `antigravity:${basename(s.dir)}`
+      const seen = out.find((x) => x.toggleKey === toggleKey && x.scope === scope)
+      if (seen) {
+        if (root === fixed) seen.softOff = true
+        continue
+      }
+      out.push({ runtime: 'antigravity', name: s.name, description: s.description, scope, path: join(s.dir, 'SKILL.md'), toggleKey, ...(root === fixed ? { softOff: true } : {}) })
+    }
+  }
+  const home = dirname(gemini)
+  for (const root of [join(gemini, 'config', 'skills'), fixed, join(gemini, 'skills'), join(home, '.agents', 'skills')]) await add(root, 'user')
+  for (const d of await upToRepoRoot(cwd)) if (relative(home, d)) for (const n of AGY_PROJECT_DIRS) await add(join(d, n, 'skills'), 'project')
+  return out
+}
+
+export async function scanSkills(runtime: InheritedSkill['runtime'], cwd: string, codexExe?: () => Promise<string>, env: NodeJS.ProcessEnv = process.env): Promise<SkillScan> {
   const scannedAt = now()
   try {
-    const skills = runtime === 'claude' ? await scanClaudeSkills(cwd, homedir(), env) : await scanCodexSkills(await codexExe!(), cwd, env)
+    const skills =
+      runtime === 'claude' ? await scanClaudeSkills(cwd, homedir(), env) : runtime === 'antigravity' ? await scanAgySkills(cwd, env) : await scanCodexSkills(await codexExe!(), cwd, env)
     return { runtime, cwd, skills, error: null, scannedAt }
   } catch (e) {
     return { runtime, cwd, skills: [], error: (e as Error).message, scannedAt }

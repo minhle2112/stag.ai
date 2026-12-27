@@ -18,6 +18,9 @@ import artifacts from './artifacts'
 import vault from './vault'
 import agents from './agents'
 import chat from './chat'
+import composer from './composer'
+import chatView from './chatView'
+import chatPanels from './chatPanels'
 import canvas from './canvas'
 import browser from './browser'
 import inspect from './inspect'
@@ -51,6 +54,9 @@ export const vi = {
   vault,
   agents,
   chat,
+  composer,
+  chatView,
+  chatPanels,
   canvas,
   browser,
   inspect,

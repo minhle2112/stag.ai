@@ -6,6 +6,7 @@ import type { AgentStatus } from '@shared/types'
 import {
   claudeConfigDir,
   contextPercent,
+  userPermissionMode,
   userStatusLine,
   mergeContext,
   parseStatusLine
@@ -89,6 +90,16 @@ describe('userStatusLine', () => {
     expect(await userStatusLine(join(dir, 'proj'), join(dir, 'home'))).toBe('project')
     await fs.writeFile(join(dir, 'proj', '.claude', 'settings.local.json'), sl('local'))
     expect(await userStatusLine(join(dir, 'proj'), join(dir, 'home'))).toBe('local')
+  })
+
+  it('permissions.defaultMode: cùng thứ tự, file hỏng bỏ qua', async () => {
+    const at = (): Promise<string | null> => userPermissionMode(join(dir, 'proj'), join(dir, 'home'))
+    expect(await at()).toBeNull()
+    await fs.writeFile(join(dir, 'home', 'settings.json'), '{"permissions":{"defaultMode":"acceptEdits"}}')
+    await fs.writeFile(join(dir, 'proj', '.claude', 'settings.json'), '{hỏng')
+    expect(await at()).toBe('acceptEdits')
+    await fs.writeFile(join(dir, 'proj', '.claude', 'settings.local.json'), '{"permissions":{"defaultMode":"plan"}}')
+    expect(await at()).toBe('plan')
   })
 
   it('CLAUDE_CONFIG_DIR đổi thư mục cấu hình', () => {

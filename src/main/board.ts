@@ -35,6 +35,12 @@ export interface HookPayload {
   /** Thư mục làm việc của phiên (đường dẫn tương đối trong tool_input tính từ đây). */
   cwd?: string
   notification_type?: string
+  /** Hook của một agent con: id hội thoại của nó (chỉ Antigravity; `session_id` vẫn là hội thoại chính). */
+  agent_id?: string
+  /** Stop của Antigravity: false = còn việc nền (agent con, lệnh nền), agy có thể tự làm tiếp. */
+  fully_idle?: boolean
+  /** Tool MCP của Antigravity: tên máy chủ và tool tách riêng (tên đã ghép thì không tách lại chắc chắn được). */
+  mcp_call?: { server: string; tool: string }
 }
 
 /** Chuyện đáng báo cho người dùng (thông báo Windows, xem notifier.ts). */
@@ -89,7 +95,7 @@ export class Board {
   private pending = new Map<string, NodeJS.Timeout>()
   /** Lần cuối người dùng gửi lời nhắn cho agent (ms, theo hook UserPromptSubmit). */
   private prompted = new Map<string, number>()
-  /** Câu hỏi khoá phạm vi đang chờ người dùng (agent Codex, xem scopeGuard.ts). */
+  /** Câu hỏi khoá phạm vi đang chờ người dùng (agent Codex, Antigravity; xem scopeGuard.ts). */
   private asks = new Map<string, { ask: ScopeAsk; workspaceId: string; done: (allow: boolean) => void }>()
 
   constructor(
@@ -384,7 +390,7 @@ export class Board {
     await this.save(ws)
   }
 
-  // ---- khoá phạm vi: hỏi người dùng thay cho agent Codex ----
+  // ---- khoá phạm vi: hỏi người dùng thay cho agent Codex / Antigravity ----
 
   /**
    * Hỏi người dùng có cho agent sửa file trong vùng khoá của agent khác. Trong lúc chờ, thẻ agent hiện

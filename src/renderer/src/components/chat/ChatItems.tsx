@@ -4,11 +4,19 @@ import { Icon } from '../Icon'
 import { Button } from '../Modal'
 import { AgentAvatar } from '../ui/AgentAvatar'
 import { AskCard } from './AskCard'
-import { formatDuration, jsonEqual, stepsActive, stepsSummary, turnLine, type StepEntry, type ViewRow } from './chatLogic'
+import { ChatImages } from './ChatImages'
+import { looksMarkdown } from './chatMarkdown'
+import { compactLine, formatDuration, rowEqual, stepsActive, stepsSummary, turnLine, type StepEntry, type ViewRow } from './chatLogic'
 import { Markdown } from './Markdown'
-import { DiffBox, DiffStat, StepRow } from './ToolCard'
-import { describeTool, fileChanges, firstLine, mergeFileChanges, shortenPath, stepName, type DiffRow } from './toolSummary'
-import { t as tr, useLocale, useT } from '../../i18n'
+import { QuoteRef } from './QuoteChip'
+import { messageParts } from './quotes'
+import { StepRow, ThinkingStep } from './StepRow'
+import { runningText } from './subagent'
+import { DiffBox, DiffStat, OutputBox } from './ToolCard'
+import { fileChanges, mergeFileChanges, shortenPath, type DiffRow } from './toolSummary'
+import { CopyButton, Fold } from './ui'
+import { useFold, ViewModeCtx } from './viewContext'
+import { useLocale, useT } from '../../i18n'
 import { openFilePath, PathScope } from '../../pathLinks'
 
 type Of<K extends ChatItem['kind']> = Extract<ChatItem, { kind: K }>
@@ -17,20 +25,23 @@ type ToolBlock = Extract<ChatBlock, { type: 'tool' }>
 /** Tin dài (bàn giao, lời mở): gập sau chừng này dòng / ký tự. */
 const LONG_LINES = 10
 const LONG_CHARS = 900
+/** Kết quả lệnh `/` dài hơn chừng này dòng thì gập. */
+const COMMAND_LINES = 30
 /** Chip tên tool tối đa trên dòng tóm tắt khối bước. */
 const MAX_CHIPS = 4
 /** Dòng diff thu gọn trên thẻ file. */
 const MINI_DIFF_ROWS = 4
 /** Thẻ file hiện sẵn; nhiều hơn thì gập. */
 const FILES_SHOWN = 3
+const NO_IMAGES: readonly [] = []
 
-/** Dòng gập mở: chevron xoay + nhãn mờ. */
-function Fold({ open, onClick, children }: { open: boolean; onClick: () => void; children: React.ReactNode }): React.JSX.Element {
+/** Đoạn trích dẫn trong tin của người dùng. */
+function QuoteBlock({ text, refText }: { text: string; refText?: string }): React.JSX.Element {
   return (
-    <button type="button" onClick={onClick} aria-expanded={open} className="inline-flex items-center gap-1 text-[12px] text-dim hover:text-muted">
-      <Icon name="cr" size={12} className={`transition-transform ${open ? 'rotate-90' : ''}`} />
-      {children}
-    </button>
+    <blockquote className="mb-1.5 border-l-2 border-line-3 pl-2.5 text-[12px] leading-[1.5] text-muted last:mb-0">
+      {refText && <QuoteRef text={refText} />}
+      <div className="break-words whitespace-pre-wrap">{text}</div>
+    </blockquote>
   )
 }
 
@@ -39,6 +50,7 @@ export const UserItem = memo(function UserItem({ item }: { item: Of<'user'> }): 
   const t = useT()
   const [open, setOpen] = useState(false)
   const long = item.text.length > LONG_CHARS || item.text.split('\n').length > LONG_LINES
+  const parts = useMemo(() => messageParts(item.text), [item.text])
 
   if (item.origin === 'app') {
     return (
@@ -53,20 +65,49 @@ export const UserItem = memo(function UserItem({ item }: { item: Of<'user'> }): 
 
   const peer = item.origin === 'agent'
   const collapsed = long && !open
+  const shown = item.imageData?.length ?? 0
+  const lost = Math.max(0, (item.images ?? 0) - shown)
   return (
     <div
-      className={`max-w-[82%] self-end rounded-[14px] rounded-br-[4px] px-3 py-2 text-fg ${
+      className={`group/msg relative max-w-[82%] self-end rounded-[14px] rounded-br-[4px] px-3 py-2 text-fg ${
         peer ? 'border border-info/25 bg-info/[0.08]' : 'bg-panel-3'
       }`}
     >
+      {item.text && (
+        <CopyButton text={item.text} label={t('chatView.copyMessage')} className="absolute right-full bottom-1 mr-1 opacity-0 group-hover/msg:opacity-100 focus-visible:opacity-100" />
+      )}
       {peer && item.from && (
         <div className="mb-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-info">
           <AgentAvatar name={item.from} size={14} />
           <span className="truncate">{item.from}</span>
         </div>
       )}
+      {/* Ảnh / tài liệu ở trên chữ, như lúc soạn. */}
+      {(shown > 0 || lost > 0) && (
+        <div className={item.text ? 'mb-1.5' : ''}>
+          <ChatImages images={item.imageData ?? NO_IMAGES} more={lost} />
+        </div>
+      )}
+      {!!item.docs?.length && (
+        <div className={`flex flex-wrap gap-1.5 ${item.text ? 'mb-1.5' : ''}`}>
+          {item.docs.map((d, i) => (
+            <span key={i} data-tip={d.length > 32 ? d : undefined} className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-md border border-line-2 bg-panel-2 px-2 py-0.5 text-[12px] text-muted">
+              <Icon name="file" size={12} className="shrink-0 text-dim" />
+              <span className="min-w-0 truncate">{d}</span>
+            </span>
+          ))}
+        </div>
+      )}
       <div className={`relative ${collapsed ? 'max-h-[13.5em] overflow-hidden' : ''}`}>
-        <div className="break-words whitespace-pre-wrap">{item.text}</div>
+        {parts.map((p, i) =>
+          'quote' in p ? (
+            <QuoteBlock key={i} text={p.quote} refText={p.ref} />
+          ) : (
+            <div key={i} className="mb-1.5 break-words whitespace-pre-wrap last:mb-0">
+              {p.text}
+            </div>
+          )
+        )}
         {collapsed && <div className={`pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t to-transparent ${peer ? 'from-panel' : 'from-panel-3'}`} />}
       </div>
       {long && (
@@ -76,15 +117,98 @@ export const UserItem = memo(function UserItem({ item }: { item: Of<'user'> }): 
           </Fold>
         </div>
       )}
-      {!!item.images && (
-        <div className="mt-1.5 inline-flex items-center gap-1 rounded bg-panel-2 px-1.5 py-0.5 text-[11px] text-muted">
-          <Icon name="img" size={12} />
-          {t('chat.images', { count: item.images })}
+    </div>
+  )
+})
+
+/** Kết quả lệnh `/` chạy tại chỗ (/context, /usage…): thẻ lặng có tên lệnh. Lệnh cần terminal: một dòng mờ. */
+const CommandItem = memo(function CommandItem({ item }: { item: Of<'command'> }): React.JSX.Element {
+  const t = useT()
+  const long = item.text.split('\n').length > COMMAND_LINES
+  const [open, toggle] = useFold(false)
+  const markdown = useMemo(() => looksMarkdown(item.text), [item.text])
+  const name = item.name?.replace(/^\//, '')
+  const body = item.text.trim()
+  if (item.unavailable) {
+    return (
+      <div className="px-2 text-center text-[12px] break-words text-dim" data-tip={body || undefined}>
+        {name ? t('chatView.cmd.unavailable', { name }) : t('chatView.cmd.unavailableAny')}
+      </div>
+    )
+  }
+  const collapsed = long && !open
+  return (
+    <div className="overflow-hidden rounded-[10px] border border-line bg-bg">
+      <div className="flex min-h-[30px] items-center gap-2 px-2.5 py-1 text-[12px] text-muted">
+        <Icon name="term" size={12} className="shrink-0 text-dim" />
+        <span className="min-w-0 flex-1 truncate font-mono">{name ? `/${name}` : t('chatView.cmd.result')}</span>
+        {body ? <CopyButton text={item.text} label={t('chatView.copyResult')} /> : <span className="text-dim">{t('chatView.cmd.done')}</span>}
+      </div>
+      {body && (
+        <div className="border-t border-line px-3 py-2">
+          <div className={`relative ${collapsed ? 'max-h-[420px] overflow-hidden' : ''}`}>
+            {markdown ? (
+              <Markdown text={item.text} breaks />
+            ) : (
+              // Chữ thường canh bằng khoảng trắng (/usage): giữ nguyên dòng và thụt đầu dòng.
+              <div className="text-[12px] leading-[1.55] break-words whitespace-pre-wrap text-fg">{body}</div>
+            )}
+            {collapsed && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-bg to-transparent" />}
+          </div>
+          {long && (
+            <div className="mt-1">
+              <Fold open={open} onClick={toggle}>
+                {open ? t('chat.collapse') : t('chat.expand')}
+              </Fold>
+            </div>
+          )}
         </div>
       )}
     </div>
   )
 })
+
+/** Mốc nén context: vạch mảnh có chữ ở giữa. */
+const CompactItem = memo(function CompactItem({ item }: { item: Of<'compact'> }): React.JSX.Element {
+  useLocale()
+  return (
+    <div role="separator" className="flex items-center gap-2.5 text-[11px] text-dim">
+      <span className="h-px min-w-3 flex-1 bg-line-2" />
+      <span className="min-w-0 text-center break-words">{compactLine(item)}</span>
+      <span className="h-px min-w-3 flex-1 bg-line-2" />
+    </div>
+  )
+})
+
+/** Suy nghĩ đứng riêng (kiểu xem Suy nghĩ): chữ nghiêng mờ có vạch bên trái, gập được. */
+function ThinkingRow({ text, active }: { text: string; active: boolean }): React.JSX.Element {
+  const t = useT()
+  const [open, toggle] = useFold(true)
+  return (
+    <div>
+      <div className="flex items-center gap-1.5">
+        <Fold open={open} onClick={toggle}>
+          {active ? t('chat.thinking') : t('chat.steps.thinking')}
+        </Fold>
+        {active && <span className="sdot in" />}
+      </div>
+      {open && text.trim() && (
+        <div className="mt-1 ml-[5px] border-l-2 border-line-2 pl-3 text-[12px] leading-[1.6] break-words whitespace-pre-wrap text-dim italic">{text.trim()}</div>
+      )}
+    </div>
+  )
+}
+
+/** Khối / mục mà giao diện chưa biết: tên loại + JSON đọc được, để không thứ gì biến mất. */
+function RawRow({ name, value }: { name: string; value: unknown }): React.JSX.Element {
+  const t = useT()
+  return (
+    <div className="flex flex-col gap-1.5 rounded-[10px] border border-dashed border-line-2 p-2">
+      <div className="text-[11px] text-dim">{t('chatView.unknown', { name })}</div>
+      <OutputBox text={JSON.stringify(value, null, 2)} />
+    </div>
+  )
+}
 
 const NOTICE_TONE = { info: 'text-muted', warn: 'text-wait', error: 'text-danger' } as const
 
@@ -117,126 +241,76 @@ function useTick(on: boolean): void {
   }, [on])
 }
 
-/** Dòng suy nghĩ trong khối bước: dòng đầu mờ, bấm mở toàn văn. */
-function ThinkingStep({ text, active }: { text: string; active: boolean }): React.JSX.Element {
+/**
+ * Mọi tool + suy nghĩ liên tiếp của một lượt: một dòng "Đã làm N bước" (chip tên tool bên phải), mặc định đóng.
+ * Đang chạy thì tự mở và tiêu đề thành "Đang chạy <lệnh> · 14s". Kiểu xem Chi tiết: mở sẵn.
+ */
+function StepsGroup({ entries, agentId, agentName, root }: { entries: StepEntry[]; agentId: string; agentName: string; root?: string }): React.JSX.Element {
   const t = useT()
-  const [open, setOpen] = useState(false)
-  const head = firstLine(text)
+  const locale = useLocale()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const s = useMemo(() => stepsSummary(entries), [entries, locale])
+  const active = stepsActive(entries)
+  const mode = useContext(ViewModeCtx)
+  const [open, toggle] = useFold(active || mode === 'verbose')
+  useTick(!!s.running)
+  const since = s.running ? Math.max(0, Date.now() - seenAt(s.running.toolUseId)) : 0
+  const chips = s.chips.slice(0, MAX_CHIPS)
+  const more = s.chips.length - chips.length
+
   return (
-    <div className="border-t border-line">
+    <div className="overflow-hidden rounded-[10px] border border-line bg-bg">
       <button
         type="button"
-        disabled={!text.trim()}
-        onClick={() => setOpen(!open)}
+        onClick={toggle}
         aria-expanded={open}
-        className="flex min-h-[30px] w-full items-center gap-2 px-2.5 py-1 text-left text-[12px] text-dim italic hover:bg-panel disabled:hover:bg-transparent"
+        className="flex min-h-[32px] w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] text-muted hover:text-fg"
       >
-        <span className="min-w-[42px] shrink-0 font-semibold not-italic">{t('chat.think')}</span>
-        <span className="min-w-0 flex-1 truncate">{head || t('chat.thinking')}</span>
-        {active && <span className="sdot in" />}
+        <Icon name="cr" size={12} className={`shrink-0 transition-transform ${open ? 'rotate-90' : ''}`} />
+        {active ? (
+          <>
+            <span className="sdot in" />
+            <span className="min-w-0 truncate">
+              {s.running ? (
+                <>
+                  {t('chat.running')} <span className="font-mono text-fg">{runningText(s.running, root)}</span>
+                  {since >= 1000 && <> · {formatDuration(since)}</>}
+                </>
+              ) : (
+                t('chat.thinking')
+              )}
+            </span>
+          </>
+        ) : (
+          <span className="min-w-0 truncate">{s.label}</span>
+        )}
+        {s.failed > 0 && <span className="shrink-0 text-danger">· {t('chat.errors', { count: s.failed })}</span>}
+        {chips.length > 0 && (
+          <span className="ml-auto flex shrink-0 gap-1 @max-[420px]/chat:hidden">
+            {chips.map((c) => (
+              <span key={c} className="max-w-[110px] truncate rounded-full bg-panel-3 px-1.5 py-px font-mono text-[10.5px] text-muted">
+                {c}
+              </span>
+            ))}
+            {more > 0 && <span className="rounded-full bg-panel-3 px-1.5 py-px font-mono text-[10.5px] text-dim">+{more}</span>}
+          </span>
+        )}
       </button>
-      {open && <div className="border-t border-line bg-panel px-3 py-2 text-[12px] leading-[1.55] break-words whitespace-pre-wrap text-dim italic select-text">{text}</div>}
+      {open &&
+        entries.map((e) =>
+          e.type === 'tool' ? (
+            <StepRow key={e.key} block={e.block} root={root} />
+          ) : e.type === 'thinking' ? (
+            <ThinkingStep key={e.key} text={e.text} active={e.active} />
+          ) : (
+            <div key={e.key} className="border-t border-line px-1.5 py-1.5">
+              <AskCard item={e.item} agentId={agentId} agentName={agentName} root={root} primary={false} />
+            </div>
+          )
+        )}
     </div>
   )
 }
-
-/** Chữ cho tool đang chạy: lệnh của Bash, còn lại "Read src/a.ts". */
-function runningText(b: ToolBlock, root?: string): string {
-  const v = describeTool(b.name, b.input, { root })
-  if (b.name === 'Bash') return v.summary || tr('chat.command')
-  return [stepName(b.name), v.summary].filter(Boolean).join(' ')
-}
-
-function entryEqual(a: StepEntry, b: StepEntry): boolean {
-  if (a.type !== b.type || a.key !== b.key) return false
-  if (a.type === 'thinking' && b.type === 'thinking') return a.text === b.text && a.active === b.active
-  if (a.type === 'ask' && b.type === 'ask') return a.item.state === b.item.state && a.item.tool === b.item.tool
-  if (a.type === 'tool' && b.type === 'tool') {
-    const x = a.block
-    const y = b.block
-    return x.state === y.state && x.output === y.output && x.truncated === y.truncated && x.name === y.name && jsonEqual(x.input, y.input)
-  }
-  return false
-}
-
-/**
- * Mọi tool + suy nghĩ liên tiếp của một lượt: một dòng "Đã làm N bước" (chip tên tool bên phải), mặc định đóng.
- * Đang chạy thì tự mở và tiêu đề thành "Đang chạy <lệnh> · 14s".
- */
-const StepsGroup = memo(
-  function StepsGroup({ entries, agentId, agentName, root }: { entries: StepEntry[]; agentId: string; agentName: string; root?: string }): React.JSX.Element {
-    const t = useT()
-    const locale = useLocale()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    const s = useMemo(() => stepsSummary(entries), [entries, locale])
-    const active = stepsActive(entries)
-    const [userOpen, setUserOpen] = useState<boolean | null>(null)
-    const open = userOpen ?? active
-    useTick(!!s.running)
-    const since = s.running ? Math.max(0, Date.now() - seenAt(s.running.toolUseId)) : 0
-    const chips = s.chips.slice(0, MAX_CHIPS)
-    const more = s.chips.length - chips.length
-
-    return (
-      <div className="overflow-hidden rounded-[10px] border border-line bg-bg">
-        <button
-          type="button"
-          onClick={() => setUserOpen(!open)}
-          aria-expanded={open}
-          className="flex min-h-[32px] w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] text-muted hover:text-fg"
-        >
-          <Icon name="cr" size={12} className={`shrink-0 transition-transform ${open ? 'rotate-90' : ''}`} />
-          {active ? (
-            <>
-              <span className="sdot in" />
-              <span className="min-w-0 truncate">
-                {s.running ? (
-                  <>
-                    {t('chat.running')} <span className="font-mono text-fg">{runningText(s.running, root)}</span>
-                    {since >= 1000 && <> · {formatDuration(since)}</>}
-                  </>
-                ) : (
-                  t('chat.thinking')
-                )}
-              </span>
-            </>
-          ) : (
-            <span className="min-w-0 truncate">{s.label}</span>
-          )}
-          {s.failed > 0 && <span className="shrink-0 text-danger">· {t('chat.errors', { count: s.failed })}</span>}
-          {chips.length > 0 && (
-            <span className="ml-auto flex shrink-0 gap-1 @max-[420px]/chat:hidden">
-              {chips.map((c) => (
-                <span key={c} className="max-w-[110px] truncate rounded-full bg-panel-3 px-1.5 py-px font-mono text-[10.5px] text-muted">
-                  {c}
-                </span>
-              ))}
-              {more > 0 && <span className="rounded-full bg-panel-3 px-1.5 py-px font-mono text-[10.5px] text-dim">+{more}</span>}
-            </span>
-          )}
-        </button>
-        {open &&
-          entries.map((e) =>
-            e.type === 'tool' ? (
-              <StepRow key={e.key} block={e.block} root={root} />
-            ) : e.type === 'thinking' ? (
-              <ThinkingStep key={e.key} text={e.text} active={e.active} />
-            ) : (
-              <div key={e.key} className="border-t border-line px-1.5 py-1.5">
-                <AskCard item={e.item} agentId={agentId} agentName={agentName} root={root} primary={false} />
-              </div>
-            )
-          )}
-      </div>
-    )
-  },
-  (a, b) =>
-    a.agentId === b.agentId &&
-    a.agentName === b.agentName &&
-    a.root === b.root &&
-    a.entries.length === b.entries.length &&
-    a.entries.every((e, i) => entryEqual(e, b.entries[i]))
-)
 
 // ---------- thẻ file đã sửa ----------
 
@@ -302,84 +376,61 @@ function FileCard({ path, rows, add, del, root, wsId }: { path: string; rows: Di
   )
 }
 
-const FilesCard = memo(
-  function FilesCard({ tools, root, wsId }: { tools: ToolBlock[]; root?: string; wsId: string }): React.JSX.Element | null {
-    const t = useT()
-    const files = useMemo(() => mergeFileChanges(tools.flatMap((x) => fileChanges(x.name, x.input))), [tools])
-    const [all, setAll] = useState(false)
-    if (!files.length) return null
-    const shown = all ? files : files.slice(0, FILES_SHOWN)
-    return (
-      <div className="overflow-hidden rounded-[10px] border border-line-2 bg-panel-2">
-        {shown.map((f) => (
-          <FileCard key={f.path} path={f.path} rows={f.rows} add={f.add} del={f.del} root={root} wsId={wsId} />
-        ))}
-        {files.length > FILES_SHOWN && (
-          <button type="button" onClick={() => setAll(!all)} className="block w-full border-t border-line px-2.5 py-1 text-left text-[11px] text-dim hover:text-fg">
-            {all ? t('chat.collapse') : t('chat.moreFiles', { count: files.length - FILES_SHOWN })}
-          </button>
-        )}
-      </div>
-    )
-  },
-  (a, b) => a.root === b.root && a.wsId === b.wsId && a.tools.length === b.tools.length && a.tools.every((t, i) => t.toolUseId === b.tools[i].toolUseId)
-)
+function FilesCard({ tools, root, wsId }: { tools: ToolBlock[]; root?: string; wsId: string }): React.JSX.Element | null {
+  const t = useT()
+  const files = useMemo(() => mergeFileChanges(tools.flatMap((x) => fileChanges(x.name, x.input))), [tools])
+  const [all, setAll] = useState(false)
+  if (!files.length) return null
+  const shown = all ? files : files.slice(0, FILES_SHOWN)
+  return (
+    <div className="overflow-hidden rounded-[10px] border border-line-2 bg-panel-2">
+      {shown.map((f) => (
+        <FileCard key={f.path} path={f.path} rows={f.rows} add={f.add} del={f.del} root={root} wsId={wsId} />
+      ))}
+      {files.length > FILES_SHOWN && (
+        <button type="button" onClick={() => setAll(!all)} className="block w-full border-t border-line px-2.5 py-1 text-left text-[11px] text-dim hover:text-fg">
+          {all ? t('chat.collapse') : t('chat.moreFiles', { count: files.length - FILES_SHOWN })}
+        </button>
+      )}
+    </div>
+  )
+}
 
 // ---------- cuối lượt ----------
 
 /** "1m 42s · $0,21" + nút chép chữ trả lời của lượt. */
-const MetaLine = memo(function MetaLine({ turn, copyText }: { turn: Of<'turn'> | null; copyText: string }): React.JSX.Element | null {
+function MetaLine({ turn, copyText }: { turn: Of<'turn'> | null; copyText: string }): React.JSX.Element | null {
   const t = useT()
-  const [copied, setCopied] = useState(false)
   const line = turn ? turnLine(turn) : null
   const failed = !!turn && turn.outcome !== 'success'
   if (!line && !copyText) return null
   return (
     <div className={`flex items-center gap-2 text-[11px] ${failed ? 'text-wait' : 'text-dim'}`}>
       {line && <span className="font-mono">{line}</span>}
-      {copyText && (
-        <button
-          type="button"
-          onClick={() => {
-            void navigator.clipboard.writeText(copyText)
-            setCopied(true)
-            setTimeout(() => setCopied(false), 1200)
-          }}
-          data-tip={copied ? t('common.copied') : t('chat.copyAnswer')}
-          aria-label={t('chat.copyAnswer')}
-          className="inline-flex h-5 items-center gap-1 rounded px-1 text-dim hover:bg-panel-3 hover:text-fg"
-        >
-          <Icon name={copied ? 'check' : 'copy'} size={12} />
-        </button>
-      )}
+      {copyText && <CopyButton text={copyText} label={t('chat.copyAnswer')} />}
     </div>
   )
-})
-
-const TextRow = memo(function TextRow({ text, caret }: { text: string; caret: boolean }): React.JSX.Element {
-  return <Markdown text={text} caret={caret} />
-})
+}
 
 export interface RowCtx {
   agentId: string
   agentName: string
   wsId: string
   root?: string
-  primaryAsk: string | null
 }
 
-/** Một dòng của hội thoại (đã gom bằng buildRows), kèm chỗ mở đường dẫn file bấm trong đó. */
-export function ChatRow({ row, ctx }: { row: ViewRow; ctx: RowCtx }): React.JSX.Element {
-  const { wsId, agentId } = ctx
-  const scope = useMemo(() => ({ wsId, agentId }), [wsId, agentId])
-  return (
-    <PathScope.Provider value={scope}>
-      <RowBody row={row} ctx={ctx} />
-    </PathScope.Provider>
-  )
-}
+/**
+ * Một dòng của hội thoại (đã gom bằng buildRows). Đây là chỗ chặn vẽ lại duy nhất: buildRows trả đối tượng mới mỗi lần
+ * stream, so nội dung ở đây nên chỉ dòng đổi thật mới chạy tiếp. `primary` = thẻ xin quyền đang nhận phím tắt.
+ */
+export const ChatRow = memo(
+  function ChatRow({ row, ctx, primary }: { row: ViewRow; ctx: RowCtx; primary: boolean }): React.JSX.Element | null {
+    return <RowBody row={row} ctx={ctx} primary={primary} />
+  },
+  (a, b) => a.ctx === b.ctx && a.primary === b.primary && rowEqual(a.row, b.row)
+)
 
-function RowBody({ row, ctx }: { row: ViewRow; ctx: RowCtx }): React.JSX.Element | null {
+function RowBody({ row, ctx, primary }: { row: ViewRow; ctx: RowCtx; primary: boolean }): React.JSX.Element | null {
   const t = useT()
   switch (row.type) {
     case 'user':
@@ -387,9 +438,17 @@ function RowBody({ row, ctx }: { row: ViewRow; ctx: RowCtx }): React.JSX.Element
     case 'notice':
       return <NoticeItem item={row.item} />
     case 'ask':
-      return <AskCard item={row.item} agentId={ctx.agentId} agentName={ctx.agentName} root={ctx.root} primary={row.item.requestId === ctx.primaryAsk} />
+      return <AskCard item={row.item} agentId={ctx.agentId} agentName={ctx.agentName} root={ctx.root} primary={primary} />
     case 'text':
-      return <TextRow text={row.text} caret={row.caret} />
+      return <Markdown text={row.text} caret={row.caret} />
+    case 'thinking':
+      return <ThinkingRow text={row.text} active={row.active} />
+    case 'command':
+      return <CommandItem item={row.item} />
+    case 'compact':
+      return <CompactItem item={row.item} />
+    case 'raw':
+      return <RawRow name={row.name} value={row.value} />
     case 'answering':
       return (
         <div className="inline-flex items-center gap-1.5 text-[12px] text-dim">

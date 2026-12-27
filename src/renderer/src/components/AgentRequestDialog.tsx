@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { permissionAbove, type AgentCreateDraft, type AgentRequest, type ProjectCreateDraft } from '@shared/agentApi'
+import { isCliKind, permissionAbove, type AgentCreateDraft, type AgentRequest, type ProjectCreateDraft } from '@shared/agentApi'
 import { CHUNG, joinRoot, placeOf } from '@shared/projects'
 import type { AgentKind } from '@shared/types'
 import { useAgentRequests } from '../store/agentRequests'
@@ -38,7 +38,7 @@ function Permission({ kind, mode }: { kind: AgentKind; mode: string }): React.JS
 
 function CreateBody({ d, fromName, fromPlace }: { d: AgentCreateDraft; fromName: string; fromPlace: string }): React.JSX.Element {
   const t = useT()
-  const cli = d.kind === 'claude' || d.kind === 'codex' || d.kind === 'antigravity'
+  const cli = isCliKind(d.kind)
   return (
     <Grid>
       <Row label={t('agents.req.name')}>

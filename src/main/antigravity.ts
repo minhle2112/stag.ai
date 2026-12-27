@@ -1,13 +1,13 @@
 import { promises as fs } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import type { AdapterModel, AdapterStatus, PermissionMode } from '@shared/types'
 import { t } from '@shared/i18n'
 import type { HookPayload } from './board'
 import { exists, readText } from './fsutil'
 
 /**
- * Agent chạy Google Antigravity CLI (`agy`, đã kiểm với 1.5.1). Khác Claude Code / Codex:
+ * Agent chạy Google Antigravity CLI (`agy`, đã kiểm với 1.5.1 → 1.6.4). Khác Claude Code / Codex:
  * - Không có cờ system prompt, không có cờ trỏ tới file MCP / hook khác. `--settings` chỉ nhận khoá của settings.json
  *   (không có mcpServers / hooks / luật).
  * - agy đọc cấu hình chung ở `%USERPROFILE%\.gemini\` (luật `GEMINI.md`, `config\mcp_config.json`, `config\hooks.json`);
@@ -21,7 +21,7 @@ import { exists, readText } from './fsutil'
  * - Tiếp tục phiên: `--conversation <id>`; id (conversationId) đến qua hook SessionStart.
  */
 
-/** Mức suy nghĩ `--effort` (theo `agy --help`, 1.5.1). */
+/** Mức suy nghĩ `--effort` (theo `agy --help`), từ thấp tới cao. Mỗi model chỉ nhận một phần, xem parseAgyModels. */
 export const AGY_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 
 /** Sự kiện hook app dùng. PreInvocation (trước mỗi lần gọi model) thay cho UserPromptSubmit. */
@@ -65,10 +65,20 @@ export function agyPermissionArgs(mode: PermissionMode): string[] {
   }
 }
 
-/** Cờ model / mức suy nghĩ ('' = không thêm cờ, agy dùng settings.json của người dùng). */
+/** Id model của `agy models` có mức suy nghĩ ở đuôi (`gemini-4-carbon-low`) → model gốc + mức. */
+export function agyModelParts(model: string): { base: string; effort: string } {
+  const m = /^(.+)-(low|medium|high|xhigh|max)$/.exec(model)
+  return m ? { base: m[1], effort: m[2] } : { base: model, effort: '' }
+}
+
+/**
+ * Cờ model / mức suy nghĩ ('' = không thêm cờ, agy dùng settings.json của người dùng). Cài đặt lưu từ trước có thể là id
+ * kèm mức (`…-low`): agy thoát ngay khi đuôi đó khác `--effort`, nên có chọn mức riêng thì gửi model gốc.
+ */
 export function agyModelArgs(m: { model: string; effort: string }): string[] {
   const out: string[] = []
-  if (m.model) out.push('--model', m.model)
+  const model = m.effort ? agyModelParts(m.model).base : m.model
+  if (model) out.push('--model', model)
   if (m.effort) out.push('--effort', m.effort)
   return out
 }
@@ -147,49 +157,71 @@ function pathArg(args: Loose): string | undefined {
   return undefined
 }
 
+/** agy bọc tool MCP trong call_mcp_tool {ServerName, ToolName, Arguments}. undefined = không phải tool MCP. */
+export function agyMcpCall(name: string, rawArgs: unknown): { server: string; tool: string } | undefined {
+  const args = obj(rawArgs)
+  const server = str(args.ServerName)
+  const tool = str(args.ToolName)
+  return name === 'call_mcp_tool' && server && tool ? { server, tool } : undefined
+}
+
+/**
+ * Tool của agy (tên + tham số trong hook, ACP, transcript đều như nhau) → tên + tham số theo quy ước Claude Code: tool sửa
+ * file → `Write` + `file_path`, lệnh shell → `Bash` + `command`, xem file → `Read`, tool MCP → `mcp__<server>__<tool>`.
+ */
+export function agyTool(name: string, rawArgs: unknown): { name: string; input: Loose } {
+  const args = obj(rawArgs)
+  if (AGY_EDIT_TOOLS.has(name) || AGY_READ_TOOLS.has(name)) {
+    const f = pathArg(args)
+    return { name: AGY_EDIT_TOOLS.has(name) ? 'Write' : 'Read', input: { ...args, ...(f ? { file_path: f } : {}) } }
+  }
+  if (AGY_SHELL_TOOLS.has(name)) {
+    const cmd = str(args.CommandLine) ?? str(args.Command) ?? str(args.command)
+    return { name: 'Bash', input: { ...args, ...(cmd ? { command: cmd } : {}) } }
+  }
+  if (name === 'ask_question') return { name: 'AskUserQuestion', input: args }
+  const mcp = agyMcpCall(name, args)
+  if (mcp) return { name: `mcp__${mcp.server}__${mcp.tool}`, input: obj(args.Arguments) }
+  return { name, input: args }
+}
+
 /**
  * Payload hook của agy → dạng Claude Code mà board / khoá phạm vi / Sản phẩm dùng. Tool sửa file → `Write` +
  * `file_path`, lệnh shell → `Bash` + `command`, xem file → `Read`. Stop vì người dùng huỷ (Esc) → `Interrupt`.
- * Không chuyển transcriptPath: transcript của agy khác định dạng Claude (TranscriptWatcher không đọc được).
+ * `transcript_path` là nhật ký của agy (transcript_full.jsonl), khác định dạng Claude: TranscriptWatcher theo nó bằng các
+ * hàm đọc của agyTranscript.ts. Đường dẫn đi qua home của phiên (junction), mất khi phiên đóng → muốn giữ lâu thì dùng
+ * agyTranscriptFile(conversationId).
+ *
+ * Agent con (invoke_subagent) bắn đủ bộ hook bằng conversationId của nó, kèm `rootConversationId` = hội thoại chính (đã thử
+ * với 1.6.4): `session_id` giữ hội thoại chính, id của nó đi ở `agent_id`, bỏ nhật ký của nó, Stop → `SubagentStop`.
  */
 export function agyHookPayload(event: AgyHookEvent, raw: unknown): HookPayload {
   const b = obj(raw)
   const ws = Array.isArray(b.workspacePaths) ? b.workspacePaths.find((p): p is string => typeof p === 'string' && !!p) : undefined
+  const conv = str(b.conversationId)
+  const root = str(b.rootConversationId)
+  const child = !!conv && !!root && root !== conv
+  const stop = child ? 'SubagentStop' : b.terminationReason === 'USER_CANCELED' ? 'Interrupt' : 'Stop'
   const out: HookPayload = {
-    hook_event_name: event === 'PreInvocation' ? 'UserPromptSubmit' : event === 'Stop' && b.terminationReason === 'USER_CANCELED' ? 'Interrupt' : event,
-    ...(str(b.conversationId) ? { session_id: str(b.conversationId) } : {}),
+    hook_event_name: event === 'PreInvocation' ? 'UserPromptSubmit' : event === 'Stop' ? stop : event,
+    ...(conv ? { session_id: child ? root : conv } : {}),
+    ...(child ? { agent_id: conv } : {}),
+    ...(event === 'Stop' && typeof b.fullyIdle === 'boolean' ? { fully_idle: b.fullyIdle } : {}),
+    ...(str(b.transcriptPath) && !child ? { transcript_path: str(b.transcriptPath) } : {}),
     ...(ws ? { cwd: ws } : {})
   }
   if (event === 'PreToolUse' || event === 'PostToolUse') {
     const call = obj(b.toolCall)
     const name = str(call.name) ?? ''
     const args = obj(call.args)
-    if (typeof b.stepIdx === 'number' || typeof b.stepIdx === 'string') out.tool_use_id = `${out.session_id ?? ''}:${b.stepIdx}`
-    if (AGY_EDIT_TOOLS.has(name)) {
-      const f = pathArg(args)
-      out.tool_name = 'Write'
-      out.tool_input = { ...args, ...(f ? { file_path: f } : {}) }
-    } else if (AGY_SHELL_TOOLS.has(name)) {
-      out.tool_name = 'Bash'
-      const cmd = str(args.CommandLine) ?? str(args.Command) ?? str(args.command)
-      out.tool_input = { ...args, ...(cmd ? { command: cmd } : {}) }
-      const cwd = str(args.Cwd) ?? str(args.cwd)
-      if (cwd) out.cwd = cwd
-    } else if (AGY_READ_TOOLS.has(name)) {
-      const f = pathArg(args)
-      out.tool_name = 'Read'
-      out.tool_input = { ...args, ...(f ? { file_path: f } : {}) }
-    } else if (name === 'ask_question') {
-      out.tool_name = 'AskUserQuestion'
-      out.tool_input = args
-    } else if (name === 'call_mcp_tool' && str(args.ServerName) && str(args.ToolName)) {
-      // Tool MCP: agy bọc trong call_mcp_tool {ServerName, ToolName, Arguments} → tên kiểu Claude `mcp__<server>__<tool>`.
-      out.tool_name = `mcp__${str(args.ServerName)}__${str(args.ToolName)}`
-      out.tool_input = obj(args.Arguments)
-    } else {
-      out.tool_name = name
-      out.tool_input = args
-    }
+    if (typeof b.stepIdx === 'number' || typeof b.stepIdx === 'string') out.tool_use_id = `${conv ?? ''}:${b.stepIdx}`
+    const tool = agyTool(name, args)
+    out.tool_name = tool.name
+    out.tool_input = tool.input
+    const mcp = agyMcpCall(name, args)
+    if (mcp) out.mcp_call = mcp
+    const cwd = tool.name === 'Bash' ? (str(args.Cwd) ?? str(args.cwd)) : undefined
+    if (cwd) out.cwd = cwd
   }
   return out
 }
@@ -245,11 +277,23 @@ export function parseJsonc(text: string): unknown {
   return JSON.parse(stripJsonc(text.replace(/^﻿/, '')))
 }
 
-/** Máy chủ dạng Claude (claudeServers: type stdio / http, url) → dạng mcp_config.json của agy (serverUrl). */
-export function agyServersFromClaude(servers: Record<string, unknown>): Record<string, Loose> {
+/** Thay `${TÊN}` bằng giá trị trong `values` ở mọi chuỗi; tên lạ giữ nguyên. Một lượt: giá trị có `${…}` không bị thay tiếp. */
+function fillVars<T>(v: T, values: Record<string, string>): T {
+  if (typeof v === 'string') return v.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (all, k: string) => (Object.hasOwn(values, k) ? values[k] : all)) as T
+  if (Array.isArray(v)) return v.map((x) => fillVars(x, values)) as T
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fillVars(x, values)])) as T
+  return v
+}
+
+/**
+ * Máy chủ dạng Claude (claudeServers: type stdio / http, url) → dạng mcp_config.json của agy (serverUrl). agy không thay
+ * `${TÊN}` trong file này (đã thử với 1.5.2 và 1.6.4: máy chủ nhận nguyên chữ `${…}`), nên `values` (connectorEnv: bí mật
+ * của connector) được viết thẳng vào; file nằm trong home riêng của phiên, xoá khi phiên đóng. Đừng ghi log kết quả.
+ */
+export function agyServersFromClaude(servers: Record<string, unknown>, values: Record<string, string> = {}): Record<string, Loose> {
   const out: Record<string, Loose> = {}
   for (const [name, raw] of Object.entries(servers)) {
-    const s = obj(raw)
+    const s = obj(fillVars(raw, values))
     if (typeof s.url === 'string') out[name] = { serverUrl: s.url, ...(s.headers ? { headers: s.headers } : {}) }
     else if (typeof s.command === 'string') out[name] = { command: s.command, args: Array.isArray(s.args) ? s.args : [], ...(s.env ? { env: s.env } : {}) }
   }
@@ -299,6 +343,36 @@ export function mergeHooks(userText: string | null, stag: Record<string, unknown
   return { json: JSON.stringify({ ...user, [AGY_STAG_HOOK]: stag }, null, 2), error }
 }
 
+/**
+ * `config/skills.json` / `plugins.json` của phiên: thêm `exclude` (tên thư mục skill bị tắt) và đổi `~/` thành home thật
+ * (trong phiên `~` là home riêng của app). `exclude` ở cấp đầu áp dụng cho `config/skills`, `~/.agents/skills`, thư mục
+ * khai trong `entries` và `.agents/skills` của dự án (đã thử với 1.6.4). null = không cần ghi file.
+ */
+export function sessionManifest(userText: string | null, realHome: string, exclude: string[] = []): { json: string | null; error: string | null } {
+  let user: Loose = {}
+  let error: string | null = null
+  if (userText?.trim()) {
+    try {
+      user = obj(parseJsonc(userText))
+    } catch (e) {
+      error = (e as Error).message
+    }
+  }
+  if (!exclude.length && (error || !Object.keys(user).length)) return { json: null, error }
+  const home = realHome.replace(/\\/g, '/').replace(/\/+$/, '')
+  const out: Loose = { ...user }
+  for (const k of ['entries', 'inherits']) {
+    const list = user[k]
+    if (!Array.isArray(list)) continue
+    out[k] = list.map((e) => {
+      const p = str(obj(e).path)
+      return p && /^~[\\/]/.test(p) ? { ...obj(e), path: `${home}/${p.slice(2)}` } : e
+    })
+  }
+  if (exclude.length) out.exclude = [...new Set([...(Array.isArray(user.exclude) ? user.exclude : []), ...exclude])]
+  return { json: JSON.stringify(out, null, 2), error }
+}
+
 // ---- kiểm tra CLI (Cài đặt → Adapter) ----
 
 /** Kết quả `agy models`: chưa đăng nhập → báo lỗi "Please sign in…". */
@@ -312,11 +386,65 @@ export function agyLogin(output: string, ok: boolean): AdapterStatus['login'] {
 const MODEL_ID = /^[A-Za-z0-9][\w.:/-]*$/
 const HEADER = /^(name|model|models|id|slug|available)$/i
 
+/** Tên đã nói đủ id (hoặc ngược lại) chưa: so theo từng chữ, "Gemini 4 Argon (Medium)" ⇔ `gemini-4-argon-medium`. */
+function modelLabel(name: string, id: string): string {
+  if (!name) return id
+  const words = (s: string): string[] => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+  const [n, i] = [words(name), words(id)]
+  return n.every((w) => i.includes(w)) || i.every((w) => n.includes(w)) ? name : `${name} (${id})`
+}
+
 /**
- * Danh sách model từ `agy models` (cần đăng nhập). Định dạng chưa chốt nên đọc rộng: dòng bảng / gạch đầu dòng, cột
- * đầu là slug, phần còn lại là tên hiển thị; bỏ dòng tiêu đề, dòng "Fetching…", dòng lỗi. JSON (mảng / {models}) cũng nhận.
+ * Danh sách model từ `agy models` (cần đăng nhập). agy 1.6 in một dòng cho mỗi cặp model + mức suy nghĩ
+ * (`gemini-4-carbon-low<tab>Gemini Carbon (Low)`), trong khi `--model` nhận id gốc kèm `--effort`: gộp lại thành một model
+ * với các mức nó thật sự nhận. Định dạng từng đổi nên vẫn đọc rộng: bảng / gạch đầu dòng, cột đầu là slug, phần còn lại là
+ * tên hiển thị; bỏ dòng tiêu đề, dòng "Fetching…", dòng lỗi. JSON (mảng / {models}) cũng nhận.
  */
 export function parseAgyModels(output: string): AdapterModel[] {
+  return groupModels(modelRows(output))
+}
+
+type ModelRow = { id: string; name: string }
+
+function groupModels(rows: ModelRow[]): AdapterModel[] {
+  // Danh sách không có đuôi mức nào = bản agy cũ / định dạng lạ: không rõ model nhận mức gì, cho chọn đủ.
+  const suffixed = rows.some((r) => agyModelParts(r.id).effort)
+  const out = new Map<string, { name: string; efforts: string[] }>()
+  for (const r of rows) {
+    const { base, effort } = agyModelParts(r.id)
+    const m = out.get(base) ?? { name: effort ? r.name.replace(/\s*\((?:low|medium|high|x-?high|max)\)$/i, '') : r.name, efforts: [] }
+    if (effort && !m.efforts.includes(effort)) m.efforts.push(effort)
+    out.set(base, m)
+  }
+  return [...out].map(([id, m]) => {
+    const efforts = suffixed ? AGY_EFFORTS.filter((e) => m.efforts.includes(e)) : AGY_EFFORTS
+    return { id, label: modelLabel(m.name, id), efforts, ...(efforts.length ? {} : { noEffort: true }) }
+  })
+}
+
+/** Mức cao nhất không vượt mức đã chọn trong các mức `offered` (đều cao hơn thì lấy mức thấp nhất). Mức lạ giữ nguyên. */
+export function nearestAgyEffort(effort: string, offered: readonly string[]): string {
+  const at = AGY_EFFORTS.indexOf(effort)
+  const list = AGY_EFFORTS.filter((e) => offered.includes(e))
+  if (at < 0 || !list.length || offered.includes(effort)) return effort
+  return list.filter((e) => AGY_EFFORTS.indexOf(e) <= at).pop() ?? list[0]
+}
+
+/**
+ * Mức suy nghĩ hợp với model: agy thoát ngay khi model không nhận mức đó (vd. `max` lưu từ trước, hay mức của cấp trên áp
+ * cho model khác). Model không nhận mức nào → bỏ. Chưa biết danh sách → giữ. `configModel` = id model trong cài đặt agy của
+ * người dùng (agyConfigModelId): phiên dùng nó khi không chọn model.
+ */
+export function fitAgyEffort(m: { model: string; effort: string }, models: AdapterModel[], configModel = ''): string {
+  if (!m.effort || !models.length) return m.effort
+  const known = models.find((x) => x.id === (m.model ? agyModelParts(m.model).base : configModel))
+  if (known?.noEffort) return ''
+  // Model lạ (người dùng tự gõ): để agy tự quyết. Không rõ model nào: mức phải có ở ít nhất một model.
+  if (m.model && !known) return m.effort
+  return nearestAgyEffort(m.effort, known ? known.efforts : AGY_EFFORTS.filter((e) => models.some((x) => x.efforts.includes(e))))
+}
+
+function modelRows(output: string): ModelRow[] {
   const trimmed = output.trim()
   if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
     try {
@@ -326,16 +454,13 @@ export function parseAgyModels(output: string): AdapterModel[] {
         return list.flatMap((m) => {
           const o = obj(m)
           const id = typeof m === 'string' ? m : (str(o.slug) ?? str(o.id) ?? str(o.name))
-          if (!id) return []
-          const name = str(o.displayName) ?? str(o.display_name) ?? str(o.label)
-          return [{ id, label: name && name !== id ? `${name} (${id})` : id, efforts: AGY_EFFORTS }]
+          return id ? [{ id, name: str(o.displayName) ?? str(o.display_name) ?? str(o.label) ?? '' }] : []
         })
     } catch {
       /* đọc như chữ thường */
     }
   }
-  const out: AdapterModel[] = []
-  const seen = new Set<string>()
+  const out: ModelRow[] = []
   for (const line of output.split(/\r?\n/)) {
     const l = line.replace(/^[\s*•>-]+/, '').trim()
     if (!l || /^(fetching|error|warning|please|usage)/i.test(l) || /^[-=─━\s|+]+$/.test(l)) continue
@@ -347,10 +472,8 @@ export function parseAgyModels(output: string): AdapterModel[] {
       if (/[-.:/]/.test(l.slice(0, sp))) [id, rest] = [l.slice(0, sp), [l.slice(sp + 1).trim()]]
     }
     id = id?.replace(/\s*\((default|current)\)$/i, '').replace(/^\(|\)$/g, '')
-    if (!id || HEADER.test(id) || !MODEL_ID.test(id) || seen.has(id)) continue
-    seen.add(id)
-    const name = rest.join(' ').replace(/\s*\((default|current)\)$/i, '').trim()
-    out.push({ id, label: name && name.toLowerCase() !== id.toLowerCase() ? `${name} (${id})` : id, efforts: AGY_EFFORTS })
+    if (!id || HEADER.test(id) || !MODEL_ID.test(id) || out.some((r) => r.id === id)) continue
+    out.push({ id, name: rest.join(' ').replace(/\s*\((default|current)\)$/i, '').trim() })
   }
   return out
 }
@@ -368,12 +491,37 @@ export function agyConfigModel(settingsText: string | null): string | null {
   }
 }
 
+/**
+ * settings.json của agy ghi tên hiển thị ("Gemini 4 Neon (High)"), khác cả id (`gemini-4-neon`) lẫn tên trong `agy models`
+ * ("Gemini Neon"): so theo từng chữ, không được thì bỏ số phiên bản và chỉ nhận khi còn đúng một model. null = không khớp.
+ */
+export function agyConfigModelId(name: string | null, models: AdapterModel[]): string | null {
+  if (!name) return null
+  const bare = name.replace(/\s*\((?:low|medium|high|x-?high|max)\)$/i, '')
+  const id = agyModelParts(bare).base
+  if (models.some((m) => m.id === id)) return id
+  const words = (s: string, digits: boolean): string =>
+    s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && (digits || !/^\d+$/.test(w))).sort().join(' ')
+  for (const digits of [true, false]) {
+    const want = words(bare, digits)
+    const hits = want ? models.filter((m) => [m.id, m.label, m.label.replace(` (${m.id})`, '')].some((s) => words(s, digits) === want)) : []
+    if (hits.length === 1) return hits[0].id
+  }
+  return null
+}
+
 /** Thư mục `.gemini` thật của người dùng (agy theo USERPROFILE). */
 export function realGeminiDir(env: NodeJS.ProcessEnv = process.env): string {
   return join(env.USERPROFILE || homedir(), '.gemini')
 }
 
 export const agySettingsFile = (env: NodeJS.ProcessEnv = process.env): string => join(realGeminiDir(env), 'antigravity-cli', 'settings.json')
+
+/** Nhật ký hội thoại của agy (JSONL, một dòng mỗi bước, có số token): cùng file cho ô CLI và ô chat. null = id lạ. */
+export function agyTranscriptFile(conversationId: string, env: NodeJS.ProcessEnv = process.env): string | null {
+  if (!/^[A-Za-z0-9-]{1,80}$/.test(conversationId)) return null
+  return join(realGeminiDir(env), 'antigravity-cli', 'brain', conversationId, '.system_generated', 'logs', 'transcript_full.jsonl')
+}
 
 // ---- home riêng của phiên ----
 
@@ -384,6 +532,10 @@ export interface AgyHomeOptions {
   servers: Record<string, Loose>
   /** Máy chủ của người dùng tắt cho agent này (Cài đặt → Connector, khoá `antigravity:<tên>`). */
   deniedServers?: string[]
+  /** Skill có sẵn của người dùng tắt cho agent này (tên thư mục; Cài đặt → Skill, khoá `antigravity:<tên>`). */
+  deniedSkills?: string[]
+  /** Quyền theo connector (agyConnectorPermissions): agy tự cho phép / hỏi tool MCP nào. */
+  permissions?: AgyPermissions
   hookUrl: string
   /** Mức quyền của agent: toàn quyền (turbo) đi qua file --settings của phiên, xem sessionSettings. */
   permissionMode?: PermissionMode
@@ -398,11 +550,12 @@ export interface AgyHome {
   warnings: string[]
 }
 
-/** Thư mục / file của `.gemini` thật mà app thay bằng bản của phiên. */
 /** Thư mục trạng thái của agy (hội thoại ở antigravity/conversations, cài đặt + log ở antigravity-cli): luôn trỏ về chỗ thật. */
 const SHARED_DIRS = ['antigravity', 'antigravity-cli']
-const OWN_GEMINI = new Set([...SHARED_DIRS, 'config', 'gemini.md'])
-const OWN_CONFIG = new Set(['mcp_config.json', 'hooks.json'])
+/** Thư mục / file của `.gemini` thật mà app thay bằng bản của phiên. */
+const OWN_GEMINI = new Set([...SHARED_DIRS, 'config', 'gemini.md', 'skills'])
+const MANIFESTS = ['skills.json', 'plugins.json']
+const OWN_CONFIG = new Set(['mcp_config.json', 'hooks.json', ...MANIFESTS])
 
 /**
  * Home riêng của từng phiên agy: userData/antigravity-sessions/<phiên>/.gemini/…
@@ -410,7 +563,9 @@ const OWN_CONFIG = new Set(['mcp_config.json', 'hooks.json'])
  * - `config/` → thư mục thật của phiên: mcp_config.json + hooks.json đã ghép; thư mục con của config thật → junction,
  *   file → bản chép (chỉ đọc trong phiên).
  * - `GEMINI.md` → luật phiên + GEMINI.md của người dùng (luật chung của họ vẫn áp dụng).
+ * - `skills/` → junction, hoặc từng skill một khi có skill bị tắt; `config/skills.json` loại các skill tắt còn lại.
  * - mục khác trong `.gemini` thật → junction (thư mục) / bản chép (file).
+ * - `.agents` ở home → junction về `~/.agents` thật (agy đọc `~/.agents/skills` theo USERPROFILE).
  * Dọn: gỡ junction trước (không bao giờ đi vào thư mục thật), rồi xoá phần còn lại.
  */
 export class AgyHomes {
@@ -460,12 +615,28 @@ export class AgyHomes {
       await fs.mkdir(join(real, d), { recursive: true })
       await link(join(real, d), join(gem, d))
     }
-    for (const e of await entries(real)) if (!OWN_GEMINI.has(e.name.toLowerCase())) await mirror(join(real, e.name), join(gem, e.name), e.isDirectory())
-    for (const e of await entries(join(real, 'config')))
-      if (!OWN_CONFIG.has(e.name.toLowerCase())) await mirror(join(real, 'config', e.name), join(cfg, e.name), e.isDirectory())
+    await mirrorAll(real, gem, (n) => OWN_GEMINI.has(n.toLowerCase()))
+    await mirrorAll(join(real, 'config'), cfg, (n) => OWN_CONFIG.has(n.toLowerCase()))
+    const denied = o.deniedSkills ?? []
+    const realHome = dirname(real)
+    if (await isDir(join(real, 'skills'))) {
+      if (denied.length) {
+        await fs.mkdir(join(gem, 'skills'))
+        await mirrorAll(join(real, 'skills'), join(gem, 'skills'), (n) => denied.includes(n))
+      } else await mirror(join(real, 'skills'), join(gem, 'skills'), true)
+    }
+    if (await isDir(join(realHome, '.agents'))) await mirror(join(realHome, '.agents'), join(home, '.agents'), true)
+    for (const f of MANIFESTS) {
+      const text = await readText(join(real, 'config', f))
+      const m = sessionManifest(text, realHome, f === 'skills.json' ? denied : [])
+      if (m.error) warnings.push(`~/.gemini/config/${f}: ${m.error}`)
+      const out = m.json ?? text
+      if (out !== null) await fs.writeFile(join(cfg, f), out, 'utf8')
+    }
 
     const userRules = await readText(join(real, 'GEMINI.md'))
-    const rules = userRules?.trim() ? `${o.rules.trimEnd()}\n\n---\n\n<!-- The user's own global rules (~/.gemini/GEMINI.md) -->\n\n${userRules}` : o.rules
+    const own = o.rules + (await softOffNote(real, denied))
+    const rules = userRules?.trim() ? `${own.trimEnd()}\n\n---\n\n<!-- The user's own global rules (~/.gemini/GEMINI.md) -->\n\n${userRules}` : own
     await fs.writeFile(join(gem, 'GEMINI.md'), rules, 'utf8')
 
     const mcp = mergeMcpConfig(await readText(join(real, 'config', 'mcp_config.json')), o.servers, o.deniedServers)
@@ -474,7 +645,7 @@ export class AgyHomes {
     const hooks = mergeHooks(await readText(join(real, 'config', 'hooks.json')), agyHooks(o.hookUrl))
     if (hooks.error) warnings.push(`~/.gemini/config/hooks.json: ${hooks.error}`)
     await fs.writeFile(join(cfg, 'hooks.json'), hooks.json, 'utf8')
-    await fs.writeFile(join(home, 'stag-settings.json'), sessionSettings(await readText(join(real, 'antigravity-cli', 'settings.json')), o.permissionMode), 'utf8')
+    await fs.writeFile(join(home, 'stag-settings.json'), sessionSettings(await readText(join(real, 'antigravity-cli', 'settings.json')), o.permissionMode, o.permissions), 'utf8')
     for (const w of warnings) console.warn('[antigravity]', w)
 
     return { home, env: { USERPROFILE: home, HOME: process.env.HOME || this.realHome() }, warnings }
@@ -499,8 +670,11 @@ export class AgyHomes {
  *
  * Toàn quyền = "always-proceed (turbo)" của agy: `toolPermission` + `agentMode: ""` (tắt Auto, vì Auto chạy lệnh trong
  * sandbox và tự hỏi lại lệnh rủi ro; đã thử với agy 1.6.3). Luật `deny` / `ask` của người dùng vẫn được giữ.
+ *
+ * `extra` = quyền theo connector của stag.ai; `ask` cho một tool thắng `allow` cả máy chủ (đã thử với 1.6.4).
+ * `agy acp` (ô chat) bỏ qua `--settings`: ở đó app tự trả lời câu xin quyền.
  */
-export function sessionSettings(userText: string | null | undefined, mode: PermissionMode = 'default'): string {
+export function sessionSettings(userText: string | null | undefined, mode: PermissionMode = 'default', extra: AgyPermissions = {}): string {
   let user: Loose = {}
   try {
     if (userText?.trim()) user = obj(parseJsonc(userText))
@@ -508,14 +682,45 @@ export function sessionSettings(userText: string | null | undefined, mode: Permi
     // settings.json của người dùng hỏng: chỉ dùng quyền của app.
   }
   const perms = obj(user.permissions)
-  const allow = Array.isArray(perms.allow) ? perms.allow.filter((x): x is string => typeof x === 'string') : []
-  const own = `mcp(${AGY_STAG_SERVER}/*)`
+  const merged = (k: 'allow' | 'ask', add: string[]): string[] => {
+    const cur = perms[k]
+    return [...new Set([...(Array.isArray(cur) ? cur.filter((x): x is string => typeof x === 'string') : []), ...add])]
+  }
+  const ask = merged('ask', extra.ask ?? [])
   const turbo = mode === 'fullAccess' ? { agentMode: '', toolPermission: 'always-proceed' } : {}
-  return JSON.stringify({ ...turbo, permissions: { ...perms, allow: allow.includes(own) ? allow : [...allow, own] } }, null, 2)
+  return JSON.stringify({ ...turbo, permissions: { ...perms, allow: merged('allow', [`mcp(${AGY_STAG_SERVER}/*)`, ...(extra.allow ?? [])]), ...(ask.length ? { ask } : {}) } }, null, 2)
+}
+
+/** Luật quyền của agy (`permissions` trong settings.json), dạng `mcp(<máy chủ>/<tool>)`. */
+export interface AgyPermissions {
+  allow?: string[]
+  ask?: string[]
+}
+
+/**
+ * Skill bị tắt mà agy vẫn đưa cho model: thư mục `antigravity-cli` phải trỏ nguyên về bản thật (hội thoại, sqlite,
+ * settings.json agy ghi vào), và `exclude` của skills.json chỉ bỏ được lệnh `/<tên>` của nó (1.6.4). Còn cách dặn trong luật.
+ */
+async function softOffNote(real: string, denied: string[]): Promise<string> {
+  const left: string[] = []
+  for (const n of denied) if (await exists(join(real, 'antigravity-cli', 'skills', n, 'SKILL.md'))) left.push(n)
+  if (!left.length) return ''
+  return `\n\nThe user turned off these skills for you: ${left.join(', ')}. Do not open or follow them, even when they are listed or match the task.\n`
 }
 
 async function entries(dir: string): Promise<import('node:fs').Dirent[]> {
   return fs.readdir(dir, { withFileTypes: true }).catch(() => [])
+}
+
+const isDir = (p: string): Promise<boolean> =>
+  fs.stat(p).then(
+    (s) => s.isDirectory(),
+    () => false
+  )
+
+/** Mọi mục của `src` (trừ `skip`) vào `dst`. Junction của người dùng (vd. skill cài bằng link) tính là thư mục. */
+async function mirrorAll(src: string, dst: string, skip: (name: string) => boolean): Promise<void> {
+  for (const e of await entries(src)) if (!skip(e.name)) await mirror(join(src, e.name), join(dst, e.name), e.isSymbolicLink() ? await isDir(join(src, e.name)) : e.isDirectory())
 }
 
 /** Junction (thư mục, không cần quyền admin) hoặc bản chép (file). */

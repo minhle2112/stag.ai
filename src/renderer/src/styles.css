@@ -487,3 +487,8 @@ pre,
     transition: none !important;
   }
 }
+
+/* Đoạn đang hỏi agent (ask/SelectionAsk.tsx): giữ màu khi con trỏ đã sang ô nhập. */
+::highlight(stag-ask) {
+  background-color: color-mix(in srgb, var(--color-accent) 26%, transparent);
+}

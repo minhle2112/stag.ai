@@ -69,6 +69,12 @@ export const IPC = {
   chatInterrupt: 'chat:interrupt',
   chatPermission: 'chat:permission',
   chatEvent: 'chat:event',
+  /** Đổi model / effort / quyền, dừng tác vụ của phiên chat đang chạy (ChatControl). */
+  chatControl: 'chat:control',
+  /** Bảng chi tiết context của phiên chat (ChatContextUsage). */
+  chatContext: 'chat:context',
+  /** Mở hộp chọn thư mục rồi thêm nó vào phiên chat đang chạy → đường dẫn, null = người dùng huỷ. */
+  chatAddFolder: 'chat:add-folder',
   agentReorder: 'agent:reorder',
   browserDevTools: 'browser:devtools',
   vaultIndex: 'vault:index',
@@ -116,6 +122,8 @@ export const IPC = {
   filesSearch: 'files:search',
   filesChanges: 'files:changes',
   filesDiff: 'files:diff',
+  filesRead: 'files:read',
+  filesWrite: 'files:write',
   /** Hội thoại của phiên gần nhất của agent thành Markdown: chép vào clipboard / lưu file. */
   agentExport: 'agent:export',
   /** main → renderer: phím tắt của app bấm lúc con trỏ đang ở trong trang của Browser (Ctrl+Shift+D/B/F, Ctrl+`). */

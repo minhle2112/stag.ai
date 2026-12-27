@@ -32,6 +32,10 @@ describe('renderChatMarkdown', () => {
     expect(html).toContain('text-danger">-bớt')
   })
 
+  it('tên ngôn ngữ và nút chép không lẫn vào chữ bôi đen', () => {
+    expect(codeBlockHtml('x', 'ts')).toMatch(/<div class="[^"]*\bselect-none\b[^"]*"><span[^>]*>ts<\/span><button/)
+  })
+
   it('ngôn ngữ lạ chỉ escape', () => {
     const html = codeBlockHtml('a < b', 'whatever')
     expect(html).toContain('a &lt; b')
@@ -114,5 +118,26 @@ describe('con trỏ stream', () => {
 
   it('không bật thì không có con trỏ', () => {
     expect(renderChatMarkdown('a')).not.toContain('cc-caret')
+  })
+
+  it('breaks chỉ có tác dụng cho lần gọi đó', () => {
+    expect(renderChatMarkdown('a\nb', { breaks: true })).toContain('<br>')
+    expect(renderChatMarkdown('a\nb')).not.toContain('<br>')
+  })
+
+  it('link file:///C:/… của agy thành link file bấm được, file: trỏ sang máy khác thì không', () => {
+    const html = renderChatMarkdown('Đã sửa [note.txt](file:///C:/proj/my%20app/note.txt)')
+    expect(html).toContain('>note.txt</a>')
+    expect(html).toContain('data-path="file:///C:/proj/my app/note.txt"')
+    expect(html).not.toContain('href=')
+    expect(renderChatMarkdown('[x](file://server/share/a.txt)')).not.toContain('<a')
+    expect(renderChatMarkdown('[x](javascript:alert(1))')).not.toContain('<a')
+  })
+
+  it('nhận ra chữ có Markdown hay chữ thường canh bằng khoảng trắng', async () => {
+    const { looksMarkdown } = await import('./chatMarkdown')
+    expect(looksMarkdown('## Context\n\n| a | b |')).toBe(true)
+    expect(looksMarkdown('dùng `npm`')).toBe(true)
+    expect(looksMarkdown('Current session: 9% used\n  88%  Start fresh · run /clear')).toBe(false)
   })
 })

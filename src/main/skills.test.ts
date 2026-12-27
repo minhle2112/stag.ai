@@ -9,6 +9,7 @@ import {
   codexSkillConfigEntries,
   codexSkillsFromList,
   findSkillDirs,
+  scanAgySkills,
   scanClaudeSkills,
   skillInstructions,
   SkillLibrary,
@@ -175,11 +176,46 @@ describe('skill có sẵn của Claude Code', () => {
   })
 
   it('file --settings: skillOverrides + enabledPlugins chỉ khi có tắt', () => {
-    expect(claudeSkillSettings({ library: [], denied: { claude: [], codex: ['x'] }, plugins: [] })).toEqual({})
-    expect(claudeSkillSettings({ library: [], denied: { claude: ['seo'], codex: [] }, plugins: ['shop@m'] })).toEqual({
+    expect(claudeSkillSettings({ library: [], denied: { claude: [], codex: ['x'], antigravity: [] }, plugins: [] })).toEqual({})
+    expect(claudeSkillSettings({ library: [], denied: { claude: ['seo'], codex: [], antigravity: [] }, plugins: ['shop@m'] })).toEqual({
       skillOverrides: { seo: 'off' },
       enabledPlugins: { 'shop@m': false }
     })
+  })
+})
+
+describe('skill có sẵn của Antigravity', () => {
+  it('các thư mục agy đọc: người dùng, dự án từ cwd tới gốc repo; khoá theo tên thư mục', async () => {
+    const home = join(tmp, 'home')
+    const repo = join(tmp, 'repo')
+    const cwd = join(repo, 'app')
+    await write(join(home, '.gemini', 'config', 'skills', 'both', 'SKILL.md'), md('both', 'From config.'))
+    await write(join(home, '.gemini', 'antigravity-cli', 'skills', 'both', 'SKILL.md'), md('both'))
+    await write(join(home, '.gemini', 'antigravity-cli', 'skills', 'cli-only', 'SKILL.md'), md('cli-only'))
+    await write(join(home, '.gemini', 'skills', 'folder', 'SKILL.md'), md('other-name'))
+    await write(join(home, '.agents', 'skills', 'shared', 'SKILL.md'), md('shared'))
+    await write(join(home, '.gemini', 'antigravity', 'skills', 'not-read', 'SKILL.md'), md('not-read'))
+    await write(join(repo, '.git', 'HEAD'), 'ref')
+    await write(join(repo, '.agents', 'skills', 'root-skill', 'SKILL.md'), md('root-skill'))
+    await write(join(cwd, '.agent', 'skills', 'app-skill', 'SKILL.md'), md('app-skill'))
+    await write(join(cwd, '.gemini', 'skills', 'not-read-2', 'SKILL.md'), md('not-read-2'))
+    await write(join(tmp, '.agents', 'skills', 'outside', 'SKILL.md'), md('outside'))
+    const list = await scanAgySkills(cwd, { USERPROFILE: home })
+    expect(list.map((s) => [s.name, s.scope, s.toggleKey, !!s.softOff])).toEqual([
+      ['both', 'user', 'antigravity:both', true],
+      ['cli-only', 'user', 'antigravity:cli-only', true],
+      ['other-name', 'user', 'antigravity:folder', false],
+      ['shared', 'user', 'antigravity:shared', false],
+      ['app-skill', 'project', 'antigravity:app-skill', false],
+      ['root-skill', 'project', 'antigravity:root-skill', false]
+    ])
+    expect(list[0]).toMatchObject({ runtime: 'antigravity', description: 'From config.', path: join(home, '.gemini', 'config', 'skills', 'both', 'SKILL.md') })
+  })
+  it('không phải repo: chỉ thư mục làm việc; ~/.agents không tính là của dự án', async () => {
+    const home = join(tmp, 'h2')
+    await write(join(home, '.agents', 'skills', 's', 'SKILL.md'), md('s'))
+    expect((await scanAgySkills(join(home, 'p'), { USERPROFILE: home })).map((s) => s.scope)).toEqual(['user'])
+    expect((await scanAgySkills(home, { USERPROFILE: home })).map((s) => s.scope)).toEqual(['user'])
   })
 })
 

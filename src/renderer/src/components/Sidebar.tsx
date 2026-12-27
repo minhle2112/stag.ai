@@ -14,6 +14,7 @@ import { AgentMenuPanel } from './AgentMenu'
 import { Icon } from './Icon'
 import { SidebarPluginLinks } from './PluginSlots'
 import { RenameAgentDialog } from './RenameAgentDialog'
+import { SideFoot, SideNav } from './shell/Rail'
 import { WorkspaceSwitcher } from './WorkspaceSwitcher'
 import { ProjectMark } from './projects/ProjectMark'
 import { t, useT } from '../i18n'
@@ -29,8 +30,8 @@ function readCollapsed(): string[] {
 }
 
 /**
- * Thanh bên: nút chọn workspace ở trên cùng (menu liệt kê mọi workspace), bên dưới chỉ có project và agent của
- * workspace đang xem. Mỗi agent chỉ có dấu trạng thái + tên; % context và "⋯" hiện khi rê chuột.
+ * Cột trái: Mới / Tìm kiếm / Sản phẩm / Vault, rồi nút chọn workspace (menu liệt kê mọi workspace) với project và agent
+ * của workspace đang xem, đáy là hàng icon Cài đặt / plugin / Nhật ký. Mỗi agent chỉ có tên + chấm trạng thái ở mép phải; % context và "⋯" hiện khi rê chuột.
  */
 export function Sidebar(): React.JSX.Element {
   useT()
@@ -39,6 +40,7 @@ export function Sidebar(): React.JSX.Element {
 
   return (
     <aside className="flex w-56 shrink-0 flex-col overflow-hidden border-r border-line bg-bg">
+      <SideNav />
       <div className="shrink-0 px-2 pt-2 pb-1">
         <WorkspaceSwitcher />
       </div>
@@ -55,6 +57,7 @@ export function Sidebar(): React.JSX.Element {
         )}
       </div>
       <SidebarPluginLinks />
+      <SideFoot />
     </aside>
   )
 }
@@ -152,29 +155,8 @@ function WorkspaceBody({ ws }: { ws: Workspace }): React.JSX.Element | null {
         </div>
       )}
 
-      {!hasProjects && team.length > 0 && <AddAgentRow wsId={ws.id} />}
       {!hasProjects && !ws.projectHintOff ? <MonorepoHint ws={ws} /> : <AddProjectRow wsId={ws.id} />}
     </div>
-  )
-}
-
-/** Dòng mờ "+ Agent" ở cuối danh sách (workspace có project: nút "+" của từng nhóm). */
-function AddAgentRow({ wsId }: { wsId: string }): React.JSX.Element {
-  const t = useT()
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        useUi.getState().setTab('agents')
-        useUi.getState().setNewAgent({ wsId })
-      }}
-      data-tip={`${t('shell.side.createAgent')} · Ctrl+Shift+N`}
-      data-tip-side="right"
-      className="mt-1 flex h-[30px] w-full items-center gap-2 rounded-md px-2 text-left text-dim hover:bg-panel-2 hover:text-fg"
-    >
-      <Icon name="plus" size="s" />
-      Agent
-    </button>
   )
 }
 
@@ -276,11 +258,10 @@ function AgentRow({
         onDoubleClick={() => setRenaming(true)}
         data-tip={tip}
         data-tip-side="right"
-        className={`group ${grouped ? 'ml-[18px]' : ''} flex h-[30px] cursor-pointer items-center gap-2.5 rounded-md pr-1 pl-2.5 hover:bg-panel-2 ${dragging ? 'opacity-40' : ''} ${
+        className={`group ${grouped ? 'ml-[18px]' : ''} flex h-[30px] cursor-pointer items-center gap-2 rounded-md pr-2.5 pl-2 hover:bg-panel-2 ${dragging ? 'opacity-40' : ''} ${
           selected ? 'bg-panel-3' : ''
         }`}
       >
-        <span className={`sdot ${view.mark}`} />
         <span className={`min-w-0 flex-1 truncate ${shown || running ? '' : 'text-dim'}`}>{agent.name}</span>
         {ctx && (
           // % context: bình thường chỉ hiện khi rê chuột; gần / quá ngưỡng tự nén thì luôn hiện.
@@ -304,6 +285,8 @@ function AgentRow({
         >
           <Icon name="more" size="s" />
         </button>
+        {/* Chấm trạng thái luôn ở sát mép phải; % và "⋯" hiện bên trái nó khi rê chuột. */}
+        <span className={`sdot ${view.mark}`} />
       </div>
 
       {menu && (
@@ -359,7 +342,7 @@ function PlaceRow({
       onClick={show}
       data-tip={project ? `${project.folder}${project.goal ? `\n${project.goal}` : ''}` : t('shell.side.rootTip')}
       data-tip-side="right"
-      className={`group flex h-[30px] cursor-pointer items-center gap-1.5 rounded-md pr-1 pl-0.5 font-semibold hover:bg-panel-2 ${current ? 'text-fg' : 'text-muted'}`}
+      className={`group flex h-[30px] cursor-pointer items-center gap-1.5 rounded-md pr-2.5 pl-0.5 font-semibold hover:bg-panel-2 ${current ? 'text-fg' : 'text-muted'}`}
     >
       <button
         type="button"
@@ -375,7 +358,6 @@ function PlaceRow({
       </button>
       <ProjectMark project={project} size={9} />
       <span className="min-w-0 truncate">{project ? project.name : t('common.name.rootProject')}</span>
-      {waiting > 0 && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-wait" data-tip={t('shell.side.waitingTip', { count: waiting })} />}
       <span className="flex-1" />
       <button
         type="button"
@@ -391,6 +373,7 @@ function PlaceRow({
         <Icon name="plus" size="s" />
       </button>
       <span className="invisible w-4 shrink-0 text-center font-mono text-[11px] font-normal text-dim group-hover:visible">{agents.length}</span>
+      {waiting > 0 && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-wait" data-tip={t('shell.side.waitingTip', { count: waiting })} />}
     </div>
   )
 }

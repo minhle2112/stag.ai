@@ -9,6 +9,9 @@ export interface DirEntry {
   ignored?: boolean
 }
 
+/** Bản để sửa bằng tay (chữ không BOM, xuống dòng \n). locked = không phải chữ UTF-8 hoặc thuộc .git. */
+export type FileEdit = { status: 'ok'; text: string } | { status: 'locked' | 'tooBig' | 'missing' }
+
 /** Mọi file dưới `base` (bỏ file bị .gitignore, .git, node_modules), để lọc theo tên. */
 export interface FileList {
   files: string[]

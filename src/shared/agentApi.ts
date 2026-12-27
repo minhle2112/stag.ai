@@ -260,12 +260,12 @@ export function parsePermission(raw: string): PermissionMode | null {
   return PERMISSION_MODES.find((x) => x.toLowerCase() === raw.trim().toLowerCase()) ?? null
 }
 
-/** Loại agent này có mức quyền này không ('fullAccess' chỉ có ở Codex và Antigravity). */
+/** Loại agent này có mức quyền này không ('fullAccess' chỉ có ở Claude Code, Codex và Antigravity). */
 export function permissionFits(kind: AgentKind, mode: PermissionMode): boolean {
-  return mode !== 'fullAccess' || kind === 'codex' || kind === 'antigravity'
+  return mode !== 'fullAccess' || isCliKind(kind)
 }
 
-export const FULL_ACCESS_UNSUPPORTED = 'permission_mode "fullAccess" only applies to "codex" and "antigravity" agents.'
+export const FULL_ACCESS_UNSUPPORTED = 'permission_mode "fullAccess" only applies to "claude", "codex" and "antigravity" agents.'
 
 /**
  * Tin nhắn agent gửi agent khác, gõ vào terminal của agent nhận. Đánh dấu rõ không phải lời người dùng (agent bị lừa

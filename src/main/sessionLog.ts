@@ -2,7 +2,7 @@ import { createReadStream, promises as fs } from 'node:fs'
 import { createInterface } from 'node:readline'
 
 /**
- * Đọc phiên của agent khác cho tool agent_log (Agent API): transcript JSONL của Claude Code hoặc rollout của Codex,
+ * Đọc phiên của agent khác cho tool agent_log (Agent API): transcript JSONL của Claude Code, rollout của Codex hoặc nhật ký của agy (agyTranscript.ts),
  * rút thành các lượt gọn (lời người dùng, lời agent, tên tool + file, lỗi). Không bao giờ đưa ra đầu ra thô của terminal.
  * Bí mật bị che trước khi trả về; kết quả ghi rõ là dữ liệu (có thể chứa chữ từ trang web / file → không phải lệnh).
  */
@@ -21,15 +21,15 @@ export interface LogOptions {
 }
 
 /** Mỗi lượt cắt tới chừng này ký tự. */
-const ENTRY_MAX = 700
+export const ENTRY_MAX = 700
 const TOOL_MAX = 160
 
-const clip = (s: string, max: number): string => {
+export const clip = (s: string, max: number): string => {
   const t = s.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t
 }
 
-const whole = (s: string): string => s.replace(/\r\n/g, '\n').trim()
+export const whole = (s: string): string => s.replace(/\r\n/g, '\n').trim()
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 

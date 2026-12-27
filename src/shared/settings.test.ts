@@ -136,13 +136,16 @@ describe('adapters', () => {
     })
     expect(app.adapters.claude.model).toBe('claude-opus-5-5[1m]')
     expect(app.adapters.claude.effort).toBe('')
-    expect(app.adapters.claude.defaultPermission).toBe('default')
+    expect(app.adapters.claude.defaultPermission).toBe('fullAccess')
     expect(app.adapters.claude.extraArgs).toBe('--a --b')
     expect(patchApp(app, { adapters: { claude: { model: 'rm -rf /' } } }).adapters.claude.model).toBe('claude-opus-5-5[1m]')
     expect(app.adapters.codex).toEqual(DEFAULT_ADAPTERS.codex)
     // Toàn quyền chỉ có ở Codex và Antigravity.
+    // Agent mới mặc định toàn quyền; mức người dùng đã lưu thì giữ.
+    for (const id of ['claude', 'codex', 'antigravity'] as const) expect(normalizeAdapters({})[id].defaultPermission).toBe('fullAccess')
+    expect(normalizeAdapters({ claude: { defaultPermission: 'auto' } }).claude.defaultPermission).toBe('auto')
     const full = patchApp(app, { adapters: { claude: { defaultPermission: 'fullAccess' }, codex: { defaultPermission: 'fullAccess' }, antigravity: { defaultPermission: 'fullAccess' } } })
-    expect(full.adapters.claude.defaultPermission).toBe('default')
+    expect(full.adapters.claude.defaultPermission).toBe('fullAccess')
     expect(full.adapters.codex.defaultPermission).toBe('fullAccess')
     expect(full.adapters.antigravity.defaultPermission).toBe('fullAccess')
     expect(normalizeAdapters(full.adapters).antigravity.defaultPermission).toBe('fullAccess')
@@ -217,6 +220,13 @@ describe('khoá phạm vi + trình duyệt (S5)', () => {
     expect(old.app.scope).toEqual({ mode: 'warn', guessShell: true, exempt: ['docs/**'] })
     expect(normalizeSettings({ ...old, app: patchApp(old.app, { scope: { mode: 'ask' } }) }).app.scope.mode).toBe('ask')
     expect(normalizeSettings({ version: 2, app: { scope: { mode: 'block' } } }).app.scope.mode).toBe('block')
+  })
+
+  it("file cũ có quyền chọn sẵn 'default' (mặc định cũ) → chuyển một lần sang toàn quyền; mức tự chọn hay chọn lại 'default' thì giữ", () => {
+    const old = normalizeSettings({ version: 2, app: { adapters: { claude: { defaultPermission: 'auto' }, codex: { defaultPermission: 'default' }, antigravity: {} } } })
+    expect([old.app.adapters.claude, old.app.adapters.codex, old.app.adapters.antigravity].map((a) => a.defaultPermission)).toEqual(['auto', 'fullAccess', 'fullAccess'])
+    const again = normalizeSettings({ ...old, app: patchApp(old.app, { adapters: { codex: { defaultPermission: 'default' } } }) })
+    expect(again.app.adapters.codex.defaultPermission).toBe('default')
   })
 
   it('ghi đè theo cấp: mode agent → workspace → app, exempt cộng dồn; tool trình duyệt bật / tắt theo cấp', () => {

@@ -10,7 +10,7 @@ import type { Settings, SkillsSettings } from './types'
 export const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/
 export const SKILL_DESC_MAX = 1024
 /** Khoá bật / tắt skill có sẵn của CLI / cả plugin Claude Code. */
-const INHERITED_KEY_RE = /^(claude|codex|claude-plugin):.{1,200}$/
+const INHERITED_KEY_RE = /^(claude|codex|antigravity|claude-plugin):.{1,200}$/
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
 
@@ -129,7 +129,7 @@ export interface EffectiveSkills {
   /** Skill trong thư viện của stag.ai đưa vào phiên. */
   library: string[]
   /** Skill có sẵn của CLI bị tắt (tên). */
-  denied: { claude: string[]; codex: string[] }
+  denied: { claude: string[]; codex: string[]; antigravity: string[] }
   /** Plugin Claude Code bị tắt (`plugin@marketplace`). */
   plugins: string[]
 }
@@ -141,12 +141,12 @@ export function effectiveSkills(s: Settings, library: string[], workspaceId?: st
     ...Object.keys((workspaceId && s.workspaces[workspaceId]?.skills) || {}),
     ...Object.keys((agentId && s.agents[agentId]?.skills) || {})
   ])
-  const out: EffectiveSkills = { library: library.filter((n) => skillOn(s, n, workspaceId, agentId)), denied: { claude: [], codex: [] }, plugins: [] }
+  const out: EffectiveSkills = { library: library.filter((n) => skillOn(s, n, workspaceId, agentId)), denied: { claude: [], codex: [], antigravity: [] }, plugins: [] }
   for (const k of keys) {
-    const m = /^(claude|codex|claude-plugin):(.+)$/.exec(k)
+    const m = /^(claude|codex|antigravity|claude-plugin):(.+)$/.exec(k)
     if (!m || skillOn(s, k, workspaceId, agentId)) continue
     if (m[1] === 'claude-plugin') out.plugins.push(m[2])
-    else out.denied[m[1] as 'claude' | 'codex'].push(m[2])
+    else out.denied[m[1] as 'claude' | 'codex' | 'antigravity'].push(m[2])
   }
   return out
 }

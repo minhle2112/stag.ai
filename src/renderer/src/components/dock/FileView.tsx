@@ -11,6 +11,8 @@ import { findHeadingEl } from '../vault/scroll'
 import { splitLines } from '../artifacts/code'
 import { renderNote } from '../vault/markdown'
 import { NOTE_PROSE } from '../vault/noteProse'
+import type { EditorStatus } from '../vault/SourceEditor'
+import { FileEditor } from './FileEditor'
 import { resolveRel } from './fileSearch'
 import { usePoll } from './FileTree'
 
@@ -24,6 +26,9 @@ export const hasSource = (rel: string): boolean => {
   return kind === 'markdown' || kind === 'html' || ['svg', 'csv', 'tsv'].includes(extOf(rel))
 }
 
+/** File chữ: sửa bằng tay được trong app. */
+export const canEdit = (rel: string): boolean => previewKind(rel) === 'text' || hasSource(rel)
+
 /** Chỗ đang cuộn, theo tab + file + kiểu xem: tab của khung bên tháo ra khi chuyển tab. */
 const scrolls = new Map<string, number>()
 /** Lần nhảy tới dòng đã làm, theo tab (không nhảy lại khi quay về tab). */
@@ -35,15 +40,20 @@ export function FileView({
   tabKey,
   rel,
   source,
+  editing,
   goto,
-  onOpen
+  onOpen,
+  onStatus
 }: {
   ws: Workspace
   tabKey: string
   rel: string
   source: boolean
+  /** Sửa bằng tay thay vì xem. */
+  editing: boolean
   goto: FileTab['goto']
   onOpen: (rel: string) => void
+  onStatus: (s: EditorStatus | null) => void
 }): React.JSX.Element {
   const t = useT()
   const host = useRef<HTMLDivElement>(null)
@@ -65,6 +75,12 @@ export function FileView({
   }
 
   const p = { ws, rel, version: version ?? '' }
+  if (editing)
+    return (
+      <div ref={host} data-rel={rel} className="h-full">
+        <FileEditor ws={ws} rel={rel} version={version ?? ''} gone={gone} onStatus={onStatus} />
+      </div>
+    )
   let view: React.ReactNode = null
   if (gone) view = <Note>{t('files.deleted')}</Note>
   else if (version === null) view = null
@@ -82,7 +98,7 @@ export function FileView({
 
   return (
     // `@container`: cột "cấu trúc" của CodeView tự ẩn theo bề rộng của khung này.
-    <div ref={host} onScrollCapture={onScroll} tabIndex={-1} data-scroller className="@container h-full overflow-auto outline-none">
+    <div ref={host} data-rel={rel} onScrollCapture={onScroll} tabIndex={-1} data-scroller className="@container h-full overflow-auto outline-none">
       {view}
     </div>
   )

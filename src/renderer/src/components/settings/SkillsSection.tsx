@@ -5,6 +5,7 @@ import { yamlFrontmatter } from '@codemirror/lang-yaml'
 import { syntaxHighlighting } from '@codemirror/language'
 import { EditorState } from '@codemirror/state'
 import { drawSelection, EditorView, keymap } from '@codemirror/view'
+import { CLI_ADAPTERS } from '@shared/settings'
 import { parseSkillMd, SKILL_DESC_MAX, SKILL_NAME_RE, skillOn, splitSkillMd } from '@shared/skills'
 import {
   agentKind,
@@ -19,6 +20,7 @@ import {
 } from '@shared/types'
 import { t, type PlainKey } from '@shared/i18n'
 import { fmtTime, useT } from '../../i18n'
+import { chatKind, CLI_LABEL } from '../../kinds'
 import { useAgents } from '../../store/agents'
 import { useSettings } from '../../store/settings'
 import { useSkills } from '../../store/skills'
@@ -27,7 +29,7 @@ import { useWorkspaces } from '../../store/workspaces'
 import { Button, Modal } from '../Modal'
 import { Seg } from '../ui/Seg'
 import { renderNote } from '../vault/markdown'
-import { noteHighlight, noteTheme } from '../vault/NoteEditor'
+import { noteHighlight, noteTheme } from '../vault/SourceEditor'
 import { errText } from './AdaptersSection'
 import { Badge, Callout, DetailHead, Empty, ErrorBar, Group, INPUT_MONO, InfoTip, Row, SearchBox, SectionTitle, SmallButton, TEXTAREA_TEXT, Tile, Tiles } from './controls'
 import { LevelBar, LevelToggle, setAtLevel, useAgentLevel, useLevel, type Level, type LevelKey } from './levels'
@@ -35,7 +37,7 @@ import { LevelBar, LevelToggle, setAtLevel, useAgentLevel, useLevel, type Level,
 /**
  * Settings → Skill (bố cục theo trang Skills của Paperclip):
  * - Đã cài: thư viện của stag.ai (app đưa vào phiên Claude Code qua --add-dir, Codex / adapter ngoài qua luật phiên)
- *   + skill Claude Code / Codex tự nạp (chỉ tắt bớt cho phiên agent).
+ *   + skill Claude Code / Codex / Antigravity tự nạp (chỉ tắt bớt cho phiên agent).
  * - Khám phá: danh mục kèm app (resources/skill-catalog).
  * Bật / tắt theo cấp app → workspace → agent (công tắc cấp ở tiêu đề trang).
  */
@@ -43,7 +45,6 @@ import { LevelBar, LevelToggle, setAtLevel, useAgentLevel, useLevel, type Level,
 type Tab = 'installed' | 'discover'
 type Detail = { type: 'lib'; name: string; edit?: boolean } | { type: 'cli'; skill: InheritedSkill } | { type: 'catalog'; slug: string }
 
-const RUNTIME: Record<CliAdapterId, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' }
 const SCOPE: Record<InheritedSkill['scope'], PlainKey> = {
   user: 'skills.scope.user',
   project: 'skills.scope.project',
@@ -59,7 +60,8 @@ const SOURCE: Record<SkillSource['kind'], PlainKey> = {
   zip: 'skills.source.zip',
   catalog: 'skills.source.catalog',
   claude: 'skills.source.claude',
-  codex: 'skills.source.codex'
+  codex: 'skills.source.codex',
+  antigravity: 'skills.source.antigravity'
 }
 
 /** Kết quả quét giữ lại khi chuyển trang. */
@@ -90,7 +92,7 @@ function importSummary(r: SkillImportResult): string {
   return parts.join(' ') || t('skills.import.nothing')
 }
 
-/** Quét skill Claude Code / Codex cho thư mục của workspace (Claude: đọc đĩa; Codex: hỏi `codex app-server`). */
+/** Quét skill từng CLI tự nạp cho thư mục của workspace (Claude, Antigravity: đọc đĩa; Codex: hỏi `codex app-server`). */
 function useSkillScans(wsId: string | undefined): { scans: Partial<Record<CliAdapterId, SkillScan>>; busy: Partial<Record<CliAdapterId, boolean>>; scan: (r: CliAdapterId) => void } {
   const [scans, setScans] = useState<Partial<Record<CliAdapterId, SkillScan>>>({ ...scanCache })
   const [busy, setBusy] = useState<Partial<Record<CliAdapterId, boolean>>>({})
@@ -107,7 +109,7 @@ function useSkillScans(wsId: string | undefined): { scans: Partial<Record<CliAda
   }
   useEffect(() => {
     // Quét lại khi đổi workspace (skill của dự án khác nhau).
-    for (const r of ['claude', 'codex'] as const) if (!scanCache[r] || scanCache[r]!.cwd === '' || wsId) scan(r)
+    for (const r of CLI_ADAPTERS) if (!scanCache[r] || scanCache[r]!.cwd === '' || wsId) scan(r)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wsId])
   return { scans, busy, scan }
@@ -118,7 +120,7 @@ function useAgentCount(): (key: string) => number {
   const settings = useSettings((s) => s.value)
   const byWs = useAgents((s) => s.byWs)
   return (key) => {
-    const only = key.startsWith('codex:') ? 'codex' : /^claude(-plugin)?:/.test(key) ? 'claude' : null
+    const only = /^claude(-plugin)?:/.test(key) ? 'claude' : (CLI_ADAPTERS.find((id) => key.startsWith(`${id}:`)) ?? null)
     let n = 0
     for (const [wsId, w] of Object.entries(byWs))
       for (const a of w.agents) {
@@ -331,7 +333,7 @@ function InstalledView(p: {
         )}
       </Group>
 
-      {(['claude', 'codex'] as const).map((r) => (
+      {CLI_ADAPTERS.map((r) => (
         <InheritedGroup key={r} runtime={r} lv={p.lv} scan={p.scans[r]} busy={!!p.busy[r]} rescan={() => p.scan(r)} match={match} onOpen={p.onOpen} onCopy={p.onCopy} />
       ))}
     </>
@@ -361,13 +363,13 @@ function InheritedGroup(p: {
   const help =
     p.runtime === 'claude'
       ? t('skills.inherited.helpClaude')
-      : t('skills.inherited.helpCodex')
+      : t(p.runtime === 'codex' ? 'skills.inherited.helpCodex' : 'skills.inherited.helpAntigravity')
 
   return (
     <Group
       title={
         <span className="inline-flex items-center gap-1.5">
-          {t('skills.inherited.title', { runtime: RUNTIME[p.runtime] })}
+          {t('skills.inherited.title', { runtime: CLI_LABEL[p.runtime] })}
           {all.length > 0 && <span className="font-normal tracking-normal">· {all.length}</span>}
           <InfoTip text={help} />
         </span>
@@ -394,7 +396,7 @@ function InheritedGroup(p: {
               name={s.name}
               by={t(SCOPE[s.scope])}
               description={s.description}
-              footer={[s.disabledInCli ? t('skills.inherited.disabledInCli') : t('skills.count.onFor', { count: count(s.toggleKey) })]}
+              footer={[s.disabledInCli ? t('skills.inherited.disabledInCli') : t('skills.count.onFor', { count: count(s.toggleKey) }), ...(s.softOff ? [t('skills.inherited.softOff')] : [])]}
               onOpen={() => p.onOpen({ type: 'cli', skill: s })}
               control={
                 <>
@@ -614,7 +616,7 @@ function SkillDetail(p: {
         ? `${t(SOURCE[lib.source.kind])}${lib.source.from ? ` · ${lib.source.from}` : ''}`
         : ''
       : detail.type === 'cli'
-        ? `${RUNTIME[detail.skill.runtime]} · ${t(SCOPE[detail.skill.scope])}${detail.skill.plugin ? ` · ${detail.skill.plugin}` : ''}`
+        ? `${CLI_LABEL[detail.skill.runtime]} · ${t(SCOPE[detail.skill.scope])}${detail.skill.plugin ? ` · ${detail.skill.plugin}` : ''}`
         : t('skills.detail.catalogSource')
 
   const tabs: Array<{ value: DetailTab; label: string }> = [
@@ -749,8 +751,8 @@ function SkillDetail(p: {
           <Side title={t('skills.detail.usedIn')}>
             {detail.type === 'cli'
               ? detail.skill.plugin
-                ? t('skills.detail.usedCliPlugin', { runtime: RUNTIME[detail.skill.runtime] })
-                : t('skills.detail.usedCli', { runtime: RUNTIME[detail.skill.runtime] })
+                ? t('skills.detail.usedCliPlugin', { runtime: CLI_LABEL[detail.skill.runtime] })
+                : t('skills.detail.usedCli', { runtime: CLI_LABEL[detail.skill.runtime] })
               : t('skills.detail.usedLib')}
           </Side>
           {detail.type === 'cli' && detail.skill.path && !library.some((l) => l.name === detail.skill.name) && (
@@ -811,7 +813,7 @@ function AgentsTab({ k, label }: { k: string; label: string }): React.JSX.Elemen
                 <Row
                   label={
                     <span className="font-normal">
-                      {a.name} <span className="text-dim">· {agentKind(a) === 'codex' ? 'Codex' : agentKind(a) === 'external' ? t('skills.agents.external') : 'Claude Code'}</span>
+                      {a.name} <span className="text-dim">· {chatKind(agentKind(a)) ? CLI_LABEL[chatKind(agentKind(a))!] : t('skills.agents.external')}</span>
                     </span>
                   }
                 >

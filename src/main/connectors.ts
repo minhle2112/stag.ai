@@ -4,23 +4,25 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { importServers, slugify, type EffectiveConnectors, type ParsedImport } from '@shared/connectors'
+import { importServers, looksSecret, slugify, type EffectiveConnectors, type ParsedImport } from '@shared/connectors'
 import type { CliAdapterId, Connector, ConnectorTestResult, InheritedScan, InheritedServer } from '@shared/types'
 import { codexHome, tomlString } from './codex'
 import { resolveCommand } from './externalAdapters'
+import { agyServersFromClaude, parseJsonc, realGeminiDir, type AgyPermissions } from './antigravity'
 import { claudeJsonPath } from './context'
 import { readText } from './fsutil'
 import { t } from '@shared/i18n'
 
 /**
  * Connector (máy chủ MCP) cho phiên agent: dịch sang cấu hình từng CLI, đưa bí mật qua biến môi trường,
- * quét máy chủ có sẵn của Claude Code / Codex, thử kết nối.
+ * quét máy chủ có sẵn của Claude Code / Codex / Antigravity, thử kết nối.
  *
- * Bí mật không nằm trong file cấu hình; dòng lệnh chỉ có tên biến, trừ một chỗ (xem dưới):
+ * Bí mật không nằm trong file cấu hình; dòng lệnh chỉ có tên biến, trừ hai chỗ (xem dưới):
  * - stdio: biến `KEY` của máy chủ được đặt thẳng vào môi trường phiên; Claude nhận `"KEY": "${KEY}"`,
  *   Codex nhận `env_vars = ["KEY"]` (chuyển tiếp từ môi trường).
  * - http: bí mật vào biến `STAG_SECRET_<TÊN>`; Claude nhận header `${STAG_SECRET_<TÊN>}`, Codex nhận
  *   `bearer_token_env_var` / `env_http_headers`.
+ * - Antigravity không thay biến trong mcp_config.json: giá trị thật được viết vào file trong home riêng của phiên (agyConnectorServers).
  * Giới hạn còn lại: Codex không thay biến trong `url`, nên URL chứa token (urlSecret) vẫn đi trên dòng lệnh Codex.
  * Môi trường phiên mang bí mật: lệnh shell của Codex không thấy (shell_environment_policy.set, xem codexConnectorArgs);
  * lệnh shell của Claude Code thì vẫn kế thừa (Claude cần biến trong môi trường của chính nó để thay `${…}`).
@@ -96,6 +98,33 @@ export function claudeServers(servers: Connector[], cmds: Commands): Record<stri
     }
   }
   return out
+}
+
+/**
+ * Connector cho mcp_config.json của phiên Antigravity: giá trị thật (`env` = connectorEnv), tool mức "Chặn" vào
+ * `disabledTools` (agy không đưa tool đó cho model, cả ô CLI lẫn chat; đã thử với 1.6.4).
+ */
+export function agyConnectorServers(servers: Connector[], cmds: Commands, env: Record<string, string>): Record<string, Loose> {
+  const out = agyServersFromClaude(claudeServers(servers, cmds), env)
+  for (const c of servers) {
+    const off = Object.entries(c.toolPolicy).filter(([, p]) => p === 'block').map(([tool]) => tool)
+    if (out[c.id] && off.length) out[c.id].disabledTools = off
+  }
+  return out
+}
+
+/** Quyền tool connector cho `--settings` của phiên Antigravity (ô CLI), cùng nghĩa với claudeSettingsExtra. */
+export function agyConnectorPermissions(servers: Connector[]): AgyPermissions {
+  const allow: string[] = []
+  const ask: string[] = []
+  for (const c of servers) {
+    if (c.approval === 'allow') allow.push(`mcp(${c.id}/*)`)
+    for (const [tool, p] of Object.entries(c.toolPolicy)) {
+      if (p === 'allow' && c.approval !== 'allow') allow.push(`mcp(${c.id}/${tool})`)
+      else if (p === 'ask' && c.approval === 'allow') ask.push(`mcp(${c.id}/${tool})`)
+    }
+  }
+  return { allow, ask }
 }
 
 /** Phần thêm vào file `--settings` của phiên Claude: quyền tool + tắt máy chủ có sẵn. */
@@ -187,7 +216,7 @@ export function codexConnectorArgs(eff: EffectiveConnectors, cmds: Commands, exi
   return out
 }
 
-// ---- máy chủ có sẵn của Claude Code / Codex ----
+// ---- máy chủ có sẵn của Claude Code / Codex / Antigravity ----
 
 interface RunResult {
   ok: boolean
@@ -288,9 +317,86 @@ export function parseCodexMcpList(out: string): InheritedServer[] {
     })
 }
 
-/** Quét máy chủ MCP có sẵn. Claude: `claude mcp list` (có kiểm tra sức khoẻ, mất vài giây); Codex: `codex mcp list --json`. */
+/** Địa chỉ để hiện: bỏ user:pass và phần sau `?` / `#` (hay chứa khoá). */
+function publicUrl(url: string): string {
+  try {
+    const u = new URL(url)
+    return `${u.origin}${u.pathname}${u.search ? '?…' : ''}`
+  } catch {
+    return url.replace(/[?#].*$/, '?…')
+  }
+}
+
+const HIDDEN = '•••'
+/** Tên tham số chứa khoá (`--path` khớp nhầm chữ PAT trong looksSecret). */
+const secretArg = (name: string): boolean => looksSecret(name) && !/path/i.test(name)
+/** Giá trị trông như khoá của các dịch vụ hay gặp. */
+const KEYISH = /^(sk-|gh[pousr]_|github_pat_|xox[abprs]-|AIza|eyJ|glpat-|ntn_|secret_|Bearer\s)/i
+
+/** Lệnh để hiện: che giá trị của tham số trông như khoá (`--api-key x`, `TOKEN=x`, `Authorization: x`). */
+function publicCommand(command: string, args: string[]): string {
+  const out = [command]
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]
+    const kv = /^([^=:\s]+)\s*([=:])(?!\/\/)/.exec(a)
+    if (/^https?:\/\//i.test(a)) out.push(publicUrl(a))
+    else if (kv && kv[1].length > 1 && secretArg(kv[1])) out.push(`${kv[1]}${kv[2]}${HIDDEN}`)
+    else if (KEYISH.test(a)) out.push(HIDDEN)
+    else {
+      out.push(a)
+      if (/^--?[\w-]+$/.test(a) && secretArg(a) && i + 1 < args.length && !args[i + 1].startsWith('-')) {
+        out.push(HIDDEN)
+        i++
+      }
+    }
+  }
+  return out.join(' ')
+}
+
+/** Máy chủ trong mcp_config.json của agy (chỉ có mức người dùng: agy không đọc file nào trong dự án, đã thử với 1.6.4). */
+export function parseAgyMcpConfig(text: string): InheritedServer[] {
+  return Object.entries(obj(obj(parseJsonc(text)).mcpServers)).flatMap(([name, raw]) => {
+    const s = agyServer(raw)
+    if (!s) return []
+    return [
+      {
+        key: `antigravity:${name}`,
+        runtime: 'antigravity' as const,
+        name,
+        source: 'antigravity' as const,
+        target: s.type === 'http' ? publicUrl(s.url) : publicCommand(s.command, s.args),
+        status: obj(raw).disabled === true ? t('connectors.inherited.agyOff') : t('connectors.inherited.agyOn'),
+        copyable: true
+      }
+    ]
+  })
+}
+
+type AgyServer = { type: 'http'; url: string; headers: Loose } | { type: 'stdio'; command: string; args: string[]; env: Loose }
+
+/** Một mục mcpServers của agy (`url` hoặc tên cũ `serverUrl`; `command` + `args` + `env`) → cấu hình kiểu Claude. */
+function agyServer(raw: unknown): AgyServer | null {
+  const s = obj(raw)
+  const url = s.serverUrl ?? s.url
+  if (typeof url === 'string' && url) return { type: 'http', url, headers: obj(s.headers) }
+  if (typeof s.command !== 'string' || !s.command) return null
+  return { type: 'stdio', command: s.command, args: Array.isArray(s.args) ? s.args.filter((a): a is string => typeof a === 'string') : [], env: obj(s.env) }
+}
+
+const agyMcpFile = (env: NodeJS.ProcessEnv): string => join(realGeminiDir(env), 'config', 'mcp_config.json')
+
+/** Quét máy chủ MCP có sẵn. Antigravity: đọc file (không chạy máy chủ nào, `exe` bỏ qua). Claude: `claude mcp list` (có kiểm tra sức khoẻ, mất vài giây); Codex: `codex mcp list --json`. */
 export async function scanInherited(runtime: CliAdapterId, exe: string, cwd: string, env: NodeJS.ProcessEnv): Promise<InheritedScan> {
   const scan: InheritedScan = { runtime, cwd, servers: [], error: null, scannedAt: new Date().toISOString() }
+  if (runtime === 'antigravity') {
+    try {
+      const text = await readText(agyMcpFile(env))
+      if (text?.trim()) scan.servers = parseAgyMcpConfig(text)
+    } catch (e) {
+      scan.error = `~/.gemini/config/mcp_config.json: ${(e as Error).message}`
+    }
+    return scan
+  }
   const r = await run(exe, runtime === 'claude' ? ['mcp', 'list'] : ['mcp', 'list', '--json'], cwd, env, runtime === 'claude' ? 120_000 : 30_000)
   if (!r.ok && !r.out.trim()) {
     scan.error = t('connectors.inherited.scanFailed', { command: `${runtime} mcp list`, error: r.err.trim().split(/\r?\n/)[0] || t('common.unknown') })
@@ -306,6 +412,14 @@ export async function inheritedConfig(runtime: CliAdapterId, name: string, exe: 
     const c = await claudeConfigs(cwd, homedir(), env)
     const found = c.local[name] ?? c.project[name] ?? c.user[name]
     return found ? obj(found) : null
+  }
+  if (runtime === 'antigravity') {
+    try {
+      const servers = obj(obj(parseJsonc((await readText(agyMcpFile(env))) || '{}')).mcpServers)
+      return Object.hasOwn(servers, name) ? agyServer(servers[name]) : null
+    } catch {
+      return null
+    }
   }
   const r = await run(exe, ['mcp', 'list', '--json'], cwd, env, 30_000)
   let list: CodexListItem[] = []

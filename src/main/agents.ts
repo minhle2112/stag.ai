@@ -61,24 +61,29 @@ import type { BrowserService } from './browser'
 import type { DevServerService } from './devServer'
 import { ADAPTER_LABEL, independentSessionEnv, type AdapterService } from './adapters'
 import { codexAppServerUserArgs, codexArgs, codexConfigArgs, codexHome, codexThreadPermission, findCodexRollout, parseCodexContext } from './codex'
-import { AGY_STAG_SERVER, AgyHomes, agyArgs, agyServersFromClaude } from './antigravity'
+import { AGY_STAG_SERVER, AgyHomes, agyArgs, agyTranscriptFile } from './antigravity'
+import { agyLogParser, agyScreenInterrupted, isAgyPrompt, parseAgyContext, parseAgyInterrupt } from './agyTranscript'
 import { externalArgs, spawnSpec, type ExternalAdapterStore } from './externalAdapters'
-import { claudeServers, claudeSettingsExtra, codexConfiguredServers, codexConnectorArgs, connectorEnv, resolveCommands } from './connectors'
+import { agyConnectorPermissions, agyConnectorServers, claudeServers, claudeSettingsExtra, codexConfiguredServers, codexConnectorArgs, connectorEnv, resolveCommands } from './connectors'
 import type { SecretStore } from './secrets'
 import type { OAuthService } from './oauth'
 import type { ApprovalQueue } from './approvals'
 import { claudeSkillSettings, codexSkillArgs, scanClaudeSkills, skillInstructions, type SkillLibrary } from './skills'
 import { reply as hookReply, type PreToolUseReply } from './scopeGuard'
-import { claudeConfigDir, contextPercent, findGitBash, INPUT_TYPING_MS, mergeContext, parseStatusLine, userStatusLine } from './context'
-import { exists, isDir, readText, today, writeIfMissing } from './fsutil'
+import { claudeConfigDir, contextPercent, findGitBash, INPUT_TYPING_MS, mergeContext, parseStatusLine, userPermissionMode, userStatusLine } from './context'
+import { exists, isDir, readText, samePath, today, writeIfMissing } from './fsutil'
 import { JsonFile } from './jsonFile'
 import type { StatusHub } from './hub'
 import { AgentMail, MAIL_GAP_MS, mailReady, USER_SENDER } from './agentMail'
 import { loadHistory } from './chat/history'
 import { isClaudeFolderTrusted } from './trust'
+import { BYPASS_FLAG, claudePermissionArgs } from './chat/control'
 import { ChatSession, type ChatSessionBase, type ChatSessionOptions } from './chat/session'
+import { clearsOverride, EFFORT_ID_RE, parseChatControl } from './chat/control'
 import { CodexChatSession } from './chat/codexSession'
 import { loadCodexHistory } from './chat/codexHistory'
+import { agyAcpUserArgs, AgyChatSession } from './chat/agySession'
+import { loadAgyHistory } from './chat/agyHistory'
 import { AgentRequestQueue, type AgentRequestAnswer } from './agentRequests'
 import type { CredentialService } from './credentials'
 import { createStagMcp, describeAgent, type AdapterInfo, type AgentInfo, type AgentLogInput, type ExtraTool, type ProjectInfo } from './mcp'
@@ -101,7 +106,7 @@ import type { PtyManager } from './pty'
 import type { SettingsStore } from './settings'
 import { resolveShell } from './shells'
 import { readTemplate } from './templates'
-import { TranscriptWatcher, transcriptPath } from './transcript'
+import { TranscriptWatcher, transcriptPath, type TranscriptHandlers } from './transcript'
 import { ensureIgnored, type WorkspaceStore } from './workspace'
 import { normalizeLayout } from './agentLayout'
 import { emptyGrid } from '@shared/grid'
@@ -109,8 +114,8 @@ import { agentNameProblem, sameAgentName } from '@shared/agentName'
 import { agentFolder, CHUNG, crossProjectAsk, joinRoot, placeOf, projectOf, projectPair, projectSection, teamPreset, uniqueAgentName } from '@shared/projects'
 import { effectiveConnectors, OAUTH_SECRET_PREFIX, toolPolicy } from '@shared/connectors'
 import { effectiveSkills } from '@shared/skills'
-import type { ChatItem, ChatPermissionAnswer, ChatSendRequest, ChatSnapshot } from '@shared/chat'
-import { MODEL_RE, resolveAgentApi, resolveMemory, resolveModel, resolveScope } from '@shared/settings'
+import type { ChatContextUsage, ChatControl, ChatItem, ChatPermissionAnswer, ChatSendRequest, ChatSnapshot } from '@shared/chat'
+import { MODEL_RE, resolveAgentApi, resolveMemory, resolveModel, resolveScope, splitArgs } from '@shared/settings'
 
 /** Việc đầu của agent chưa chạy (hộp tạo agent, agent_create / agent_open / agent_handoff): lời mở của phiên mới đầu tiên. */
 interface FirstTask {
@@ -153,9 +158,15 @@ interface Running extends AgentRun {
   rolloutKnown?: boolean
   /** Token hub của phiên (thu hồi khi phiên đóng). */
   token?: string
-  /** Ô chat: tiến trình stream-json (Claude) / app-server (Codex) thay cho pty (ptyId chỉ là nhãn `chat:<phiên>`). */
+  /** Ô chat: tiến trình stream-json (Claude) / app-server (Codex) / acp (Antigravity) thay cho pty (ptyId chỉ là nhãn `chat:<phiên>`). */
   chat?: ChatSessionBase
+  /** Antigravity: hội thoại của các agent con đang chạy, và hội thoại chính đã bắn Stop chưa (xem agyBoardHook). */
+  agySubs?: Set<string>
+  agyMainIdle?: boolean
 }
+
+/** Agent con Antigravity xong mà chừng này ms sau hội thoại chính không chạy tiếp: coi như hết lượt. */
+const AGY_RESUME_MS = 3000
 
 /** Phần gửi được qua IPC (Running còn giữ watcher, biến template… chỉ dùng trong main). */
 function publicRun({ agentId, sessionId, ptyId, startedAt, chat }: Running): AgentRun {
@@ -421,7 +432,10 @@ export class AgentService {
   attachHub(hub: StatusHub): void {
     this.hub = hub
     if (!this.mailTimer) {
-      this.mailTimer = setInterval(() => this.deliverMail(), 1500)
+      this.mailTimer = setInterval(() => {
+        this.checkAgyScreens()
+        this.deliverMail()
+      }, 1500)
       this.mailTimer.unref?.()
     }
   }
@@ -531,8 +545,8 @@ export class AgentService {
       permissionMode: terminal || req.kind === 'external' || !permissionFits(req.kind, req.permissionMode) ? 'default' : req.permissionMode,
       createdAt: new Date().toISOString(),
       ...(req.kind === 'external' ? { adapterId: req.adapterId } : {}),
-      // Ô chat: Claude Code (stream-json) và Codex (app-server); adapter ngoài / terminal chỉ có ô CLI.
-      ...(req.cell === 'chat' && (req.kind === 'claude' || req.kind === 'codex') ? { cell: 'chat' as const } : {}),
+      // Ô chat: Claude Code (stream-json), Codex (app-server), Antigravity (acp); adapter ngoài / terminal chỉ có ô CLI.
+      ...(req.cell === 'chat' && cli ? { cell: 'chat' as const } : {}),
       ...(req.projectId ? { projectId: req.projectId } : {})
     }
     this.data.agents.push(agent)
@@ -588,7 +602,7 @@ export class AgentService {
     const cwd = this.cwdOf(agent, ws)
     if (cwd !== ws.path && !(await isDir(cwd))) throw new Error(t('app.agent.noProjectDir', { path: cwd }))
     const kind = agentKind(agent)
-    const chatMode = (kind === 'claude' || kind === 'codex') && agent.cell === 'chat'
+    const chatMode = isCliKind(kind) && agent.cell === 'chat'
     const ext = kind === 'external' ? this.external.get(agent.adapterId ?? '') : undefined
     if (kind === 'external' && !ext) throw new Error(t('app.agent.adapterRemoved', { id: agent.adapterId ?? '' }))
     if (kind !== 'claude' && kind !== 'codex' && kind !== 'antigravity' && !ext) throw new Error(t('app.agent.unsupported'))
@@ -726,6 +740,8 @@ export class AgentService {
     }
     let command = exe
     let args: string[] | string
+    /** Ô chat Claude: phiên cho chuyển sang toàn quyền giữa chừng. */
+    let canBypass = false
     let statusEnv: Record<string, string> = {}
     // Biến người dùng thêm ở Cài đặt → Adapter (adapter ngoài: cả biến chứa đường dẫn luật phiên).
     let userEnv: Record<string, string> = ext ? {} : this.adapters.sessionEnv(kind as CliAdapterId, agent)
@@ -747,15 +763,25 @@ export class AgentService {
       transcriptFile = null
     } else if (kind === 'antigravity') {
       // Luật phiên + MCP + hook đi qua home riêng của phiên (dựng sau khi có token, xem dưới); dòng lệnh chỉ còn quyền,
-      // model và lời mở. Transcript của agy khác định dạng Claude: chưa theo dõi % context.
-      args = agyArgs({
-        permissionMode: agent.permissionMode,
-        resumeId: agyResume,
-        prompt: opening,
-        settingsFile: this.agyHomes.settingsFile(sessionId),
-        userArgs: this.adapters.launchArgs('antigravity', agent)
-      })
-      transcriptFile = null
+      // model và lời mở.
+      if (chatMode) {
+        // Ô chat: `agy acp`; model, mức suy nghĩ, quyền đặt qua yêu cầu của giao thức (xem chat/agySession.ts), không qua cờ.
+        const user = agyAcpUserArgs(splitArgs(this.settings.get().app.adapters.antigravity.extraArgs))
+        if (user.dropped.length) console.warn('[agy-chat] dropped arguments that acp does not accept:', user.dropped.join(' '))
+        args = user.args
+        // Context lấy thẳng từ usage_update, không cần theo nhật ký.
+        transcriptFile = null
+      } else {
+        args = agyArgs({
+          permissionMode: agent.permissionMode,
+          resumeId: agyResume,
+          prompt: opening,
+          settingsFile: this.agyHomes.settingsFile(sessionId),
+          userArgs: this.adapters.launchArgs('antigravity', agent)
+        })
+        // Phiên mới: conversationId chỉ biết qua hook đầu tiên (onHook chuyển sang đúng file).
+        transcriptFile = (agyResume && agyTranscriptFile(agyResume)) || join(ws.path, '.sessions', `${sessionId}.rollout-pending`)
+      }
     } else if (kind === 'codex') {
       const codexUser = [...codexConnectorArgs(conn, connCmds, await codexConfiguredServers(cwd), connEnv), ...(await codexSkillArgs(sk.denied.codex, cwd))]
       if (chatMode) {
@@ -778,9 +804,12 @@ export class AgentService {
       }
     } else {
       args = resume ? ['--resume', sessionId] : ['--session-id', sessionId]
+      canBypass = chatMode && (await this.adapters.supportsFlag(exe, BYPASS_FLAG, this.claudeEnv()))
       // Ô chat: một tiến trình sống suốt phiên, vào / ra bằng JSON từng dòng; xin quyền qua control_request (xem chat/session.ts).
-      if (chatMode)
-        args.unshift('-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-prompt-tool', 'stdio')
+      if (chatMode) {
+        const kids = (await this.adapters.supportsFlag(exe, '--forward-subagent-text', this.claudeEnv())) ? ['--forward-subagent-text'] : []
+        args.unshift('-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', ...kids, '--permission-prompt-tool', 'stdio')
+      }
       args.push('--name', agent.name, '--append-system-prompt', rules)
       // Có connector / tắt máy chủ, skill có sẵn → file --settings / --mcp-config riêng của phiên.
       // Computer use bật cho agent: thêm máy chủ `computer` (tool tự cho phép; app hỏi bạn ở request_access).
@@ -795,7 +824,9 @@ export class AgentService {
       )
       args.push(...this.hub.claudeArgs(own))
       if (sessionSkills.dir) args.push('--add-dir', sessionSkills.dir)
-      if (agent.permissionMode !== 'default') args.push('--permission-mode', agent.permissionMode)
+      args.push(...claudePermissionArgs(agent.permissionMode))
+      // Không có cờ này thì Claude Code từ chối chuyển sang toàn quyền giữa phiên. Chỉ mở đường chọn, không tự bật.
+      if (canBypass) args.push(BYPASS_FLAG)
       // Model, mức suy nghĩ, tham số thêm (Cài đặt → Adapter).
       args.push(...this.adapters.launchArgs('claude', agent))
       // `--` trước lời mở: `--mcp-config` nhận nhiều giá trị, không chặn lại thì nuốt luôn lời mở làm tên file.
@@ -815,7 +846,7 @@ export class AgentService {
     let agyEnv: Record<string, string> = {}
     if (kind === 'antigravity') {
       try {
-        agyEnv = await this.prepareAgyHome(agent, cwd, sessionId, rules + skillText, conn, connCmds, hubToken.token)
+        agyEnv = await this.prepareAgyHome(agent, cwd, sessionId, rules + skillText, conn, connCmds, connEnv, sk.denied.antigravity, hubToken.token)
         if (this.deleted(agent)) throw new Error(t('app.agent.deleted'))
       } catch (e) {
         // File phiên, skill, home của phiên: start() dọn (dropFailedStart).
@@ -856,22 +887,37 @@ export class AgentService {
             env,
             thread: { cwd, developerInstructions: rules + skillText, ...codexThreadPermission(agent.permissionMode) },
             resumeId: codexResume,
-            hookUrl: this.hub.endpoints().hookUrl,
-            onSessionId: (threadId) => {
-              if (agent.lastSessionId === threadId) return
-              agent.lastSessionId = threadId
-              void this.save().catch((e) => console.error('[agents] save', e))
-              this.apiEvent({ type: 'updated', agent: { ...agent } })
-            }
+            hookUrl: this.hub.endpoints().hookUrl
+          })
+        } else if (kind === 'antigravity') {
+          history = agyResume ? await loadAgyHistory(agyTranscriptFile(agyResume)) : kept
+          const m = this.settings.modelFor('antigravity', agent)
+          chat = new AgyChatSession({
+            ...this.chatCallbacks(owner, agent, ptyId),
+            command,
+            args: args as string[],
+            cwd,
+            env,
+            permissionMode: agent.permissionMode,
+            model: m.model,
+            effort: m.effort,
+            resumeId: agyResume,
+            toolPolicy: (server, tool) => this.mcpToolPolicy(agent, server, tool)
           })
         } else {
           const spec = spawnSpec(command, Array.isArray(args) ? args : [args])
           history = resume ? await loadHistory(transcriptPath(cwd, sessionId, homedir(), this.claudeEnv())) : kept
-          chat = new ChatSession({ ...this.chatCallbacks(owner, agent, ptyId), command: spec.command, args: spec.args, cwd, env })
+          chat = new ChatSession({ ...this.chatCallbacks(owner, agent, ptyId), command: spec.command, args: spec.args, cwd, env, canBypass, settingsMode: () => userPermissionMode(cwd, claudeConfigDir(this.claudeEnv())) })
         }
         chat.start(history, sessionId, resume)
         // Phiên mới: lời mở đi như lượt đầu tiên (tiếp tục phiên thì agent đứng chờ người dùng gõ).
-        if (!resume) chat.send(opening, { origin: typed ? 'user' : 'app', ...(typed && req.images?.length ? { images: req.images } : {}) })
+        if (!resume)
+          chat.send(opening, {
+            origin: typed ? 'user' : 'app',
+            ...(typed && req.images?.length ? { images: req.images } : {}),
+            // Codex không nhận PDF (ô soạn cũng không cho đính).
+            ...(typed && kind !== 'codex' && req.docs?.length ? { docs: req.docs } : {})
+          })
       } else {
         ptyId = this.ptys.spawn(
           owner,
@@ -892,7 +938,7 @@ export class AgentService {
         : TranscriptWatcher.open(transcriptFile, {
             onInterrupt: (i) => this.onInterrupt(agent.id, ptyId, i.at),
             onContext: (c) => this.onContext(agent.id, ptyId, { used: c.used, size: c.size, at: c.at }),
-            contextParser: kind === 'codex' ? parseCodexContext : undefined
+            ...transcriptParsers(kind)
           })
     const run: Running = {
       agentId: agent.id,
@@ -959,6 +1005,8 @@ export class AgentService {
     rules: string,
     conn: ReturnType<typeof effectiveConnectors>,
     connCmds: Awaited<ReturnType<typeof resolveCommands>>,
+    connEnv: Record<string, string>,
+    deniedSkills: string[],
     token: string
   ): Promise<Record<string, string>> {
     const { mcpUrl, hookUrl } = this.hub!.endpoints()
@@ -971,11 +1019,14 @@ export class AgentService {
     const home = await this.agyHomes.prepare(sessionId, {
       rules: rules + docNote,
       servers: {
-        ...agyServersFromClaude(claudeServers(conn.servers, connCmds)),
+        // agy không thay `${BIẾN}` trong mcp_config.json: bí mật của connector được viết thẳng vào file riêng của phiên.
+        ...agyConnectorServers(conn.servers, connCmds, connEnv),
         // Token viết thẳng (file riêng của phiên trong userData, xoá khi phiên đóng; token bị thu hồi cùng lúc).
         [AGY_STAG_SERVER]: { serverUrl: mcpUrl, headers: { Authorization: `Bearer ${token}`, 'X-Stag-Agent': agent.id }, timeoutSeconds: 330 }
       },
       deniedServers: conn.denied.antigravity,
+      deniedSkills,
+      permissions: agyConnectorPermissions(conn.servers),
       hookUrl,
       permissionMode: agent.permissionMode
     })
@@ -988,20 +1039,107 @@ export class AgentService {
   }
 
   /** Nối phiên ô chat của một agent với app: sự kiện → renderer, thoát → finish, ctx / phase → board. */
-  private chatCallbacks(owner: WebContents, agent: Agent, ptyId: string): Pick<ChatSessionOptions, 'emit' | 'onExit' | 'onContext' | 'onPhase'> {
+  private chatCallbacks(owner: WebContents, agent: Agent, ptyId: string): Pick<ChatSessionOptions, 'emit' | 'onExit' | 'onContext' | 'onPhase' | 'onSessionId' | 'initialState'> {
     const agentId = agent.id
+    const kind = agentKind(agent)
     return {
+      initialState: { permissionMode: agent.permissionMode, effort: isCliKind(kind) ? this.settings.modelFor(kind, agent).effort : '' },
+      // Codex: thread mới. Claude: /clear mở hội thoại mới — không lưu thì "Tiếp tục phiên" hiện lại hội thoại trước /clear.
+      onSessionId: (id) => {
+        if (agent.lastSessionId === id) return
+        agent.lastSessionId = id
+        void this.save().catch((e) => console.error('[agents] save', e))
+        this.apiEvent({ type: 'updated', agent: { ...agent } })
+      },
       emit: (e) => {
         if (!owner.isDestroyed()) owner.send(IPC.chatEvent, { ...e, agentId })
       },
       onExit: () => this.finish(agentId, ptyId),
-      onContext: (used, size) => this.onContext(agentId, ptyId, { used, size, at: new Date().toISOString() }),
+      onContext: (used, size) => {
+        // Antigravity vừa nén: chưa biết context còn bao nhiêu cho tới lần gọi model kế tiếp, bỏ số cũ thay vì để nó đứng yên.
+        if (kind === 'antigravity' && used === undefined) {
+          if (this.running.get(agentId)?.ptyId === ptyId) this.board.setContext(agent, undefined)
+        } else this.onContext(agentId, ptyId, { used, size, at: new Date().toISOString() })
+      },
       onPhase: (phase) => {
+        if (kind === 'antigravity' && phase === 'idle') this.agyTurnEnded(agent)
         // Hook của CLI cũng cập nhật trạng thái; ở đây chỉ phần hook không biết: thẻ xin quyền trong ô chat.
         if (phase === 'waiting') this.board.setActivity(agent, 'waiting', { reason: 'permission' })
         else if (phase === 'busy' && this.board.statusOf(agentId)?.reason === 'permission') this.board.setActivity(agent, 'working')
+        // Thẻ của agent con chạy nền, trả lời lúc lượt chính đã hết: không có hook nào báo lại là đang chờ người dùng.
+        else if (phase === 'idle' && this.board.statusOf(agentId)?.reason === 'permission') this.board.setActivity(agent, 'waiting', { reason: 'turn' })
       }
     }
+  }
+
+  /** Người dùng vừa bấm Dừng ở ô chat Antigravity (để ghi đúng lý do agent đứng chờ). */
+  private agyStops = new Set<string>()
+
+  /**
+   * Lượt của ô chat Antigravity đã hết mà board chưa ở trạng thái chờ: agy không bắn hook Stop khi lượt bị huỷ, bị từ chối
+   * quyền hay lỗi (đã thử 1.6.4), và Stop lúc còn agent con thì bị bỏ qua (agyBoardHook). Lượt hết bình thường thì hook Stop
+   * tới trước và đã đặt trạng thái chờ.
+   */
+  private agyTurnEnded(agent: Agent): void {
+    // Bấm Dừng khi còn tin xếp hàng: lượt sau chạy tiếp luôn, dấu còn lại tới lúc này. Lượt cuối xong êm thì không phải bị ngắt.
+    const last = this.running.get(agent.id)?.chat?.model.items.findLast((i) => i.kind === 'turn')
+    const stopped = this.agyStops.delete(agent.id) && !(last?.kind === 'turn' && last.outcome === 'success')
+    // Nhả máy (computer use): Stop có thể không tới hoặc bị bỏ qua.
+    this.computer?.turnEnded(agent.id)
+    // Câu hỏi khoá phạm vi của lần sửa vừa bị huỷ: đóng trước, vì đóng nó đặt lại "đang làm".
+    this.board.cancelScopeAsks(agent.id)
+    const st = this.board.statusOf(agent.id)
+    if (!st || st.activity === 'stopped') return
+    if (stopped || st.activity !== 'waiting' || st.reason === 'permission') this.board.setActivity(agent, 'waiting', { reason: stopped ? 'interrupted' : 'turn' })
+  }
+
+  /**
+   * Hook Antigravity này có đổi trạng thái agent không. Agent con bắn hook như hội thoại chính (agyHookPayload), và hội
+   * thoại chính bắn Stop trong lúc chờ agent con báo lại rồi tự làm tiếp (`fullyIdle: false`).
+   */
+  private agyBoardHook(agent: Agent, run: Running, p: HookPayload): boolean {
+    const subs = (run.agySubs ??= new Set())
+    const ev = p.hook_event_name
+    const st = this.board.statusOf(agent.id)
+    // Ô chat: phiên acp biết lượt đã hết. Hook PostToolUse của tool vừa bị huỷ có thể tới sau → không quay lại "đang làm".
+    const idle = run.chat?.model.state.phase === 'idle'
+    if (p.agent_id) {
+      if (ev === 'SubagentStop') {
+        subs.delete(p.agent_id)
+        this.agySubsDone(agent, run)
+        return false
+      }
+      if (ev !== 'PostToolUse') subs.add(p.agent_id)
+      if (idle) return false
+      // Việc của agent con không xoá được câu hỏi / thẻ xin quyền đang chờ, hay dấu "bạn đã ngắt".
+      return st?.activity !== 'waiting' || (ev !== 'PostToolUse' && (st.reason === 'turn' || st.reason === 'idle'))
+    }
+    run.agyMainIdle = ev === 'Stop'
+    if (ev === 'Interrupt') subs.clear()
+    if (ev === 'Stop') {
+      if (p.fully_idle !== false) subs.clear()
+      // Ô chat: hết lượt thì agyTurnEnded lo. Ô CLI: `fullyIdle: false` cũng có khi chỉ còn lệnh nền sau một lượt đã xong,
+      // nên chỉ giữ "đang làm" khi thấy agent con còn chạy.
+      else return !run.chat && !subs.size
+    }
+    return !(idle && ev === 'PostToolUse')
+  }
+
+  /** Agent con cuối cùng của ô CLI đã xong: agy thường gọi lại hội thoại chính ngay. Không thấy thì lượt đã hết thật. */
+  private agySubsDone(agent: Agent, run: Running): void {
+    if (run.chat) return
+    setTimeout(() => {
+      if (this.running.get(agent.id) !== run || run.agySubs?.size || !run.agyMainIdle) return
+      if (this.board.statusOf(agent.id)?.activity === 'working') this.board.setActivity(agent, 'waiting', { reason: 'turn' })
+    }, AGY_RESUME_MS)
+  }
+
+  /** Mức của một tool MCP theo Cài đặt → Connector, đọc mỗi lần gọi. undefined = không phải connector của app. */
+  private mcpToolPolicy(agent: Agent, server: string, tool: string): 'allow' | 'ask' | 'deny' | undefined {
+    const c = effectiveConnectors(this.settings.get(), agent.workspaceId, agent.id).servers.find((x) => x.id === server)
+    if (!c) return undefined
+    const p = toolPolicy(c, tool)
+    return p === 'block' ? 'deny' : p
   }
 
   /** Hội thoại của ô chat (phiên đang chạy, hoặc phiên gần nhất đọc từ transcript khi chưa có tiến trình). */
@@ -1014,7 +1152,9 @@ export class AgentService {
     const items =
       agentKind(agent) === 'codex'
         ? await loadCodexHistory(await findCodexRollout(agent.lastSessionId, new Date(), codexHome(), 60))
-        : await loadHistory(transcriptPath(this.cwdOf(agent, ws), agent.lastSessionId, homedir(), this.claudeEnv()))
+        : agentKind(agent) === 'antigravity'
+          ? await loadAgyHistory(agyTranscriptFile(agent.lastSessionId))
+          : await loadHistory(transcriptPath(this.cwdOf(agent, ws), agent.lastSessionId, homedir(), this.claudeEnv()))
     return { items, state: { phase: 'off', sessionId: agent.lastSessionId } }
   }
 
@@ -1022,17 +1162,87 @@ export class AgentService {
     const run = this.running.get(req.agentId)
     if (!run?.chat) throw new Error(t('app.agent.chatNotRunning'))
     const text = req.text.trim()
-    if (!text && !req.images?.length) return
+    if (!text && !req.images?.length && !req.docs?.length) return
     // Đang bàn giao / chờ: vẫn gửi được (Claude xếp hàng lượt).
-    run.chat.send(text || '(image)', { origin: 'user', images: req.images })
-  }
-
-  chatInterrupt(agentId: string): void {
-    this.running.get(agentId)?.chat?.interrupt()
+    run.chat.send(text || (req.images?.length ? '(image)' : '(document)'), { origin: 'user', images: req.images, docs: req.docs })
   }
 
   /**
-   * Ngắt lượt đang chạy của agent (nút Dừng ở chế độ Soi): ô chat → interrupt; ô CLI (Claude Code / Codex) → gõ Esc,
+   * Đổi model / effort / quyền, dừng tác vụ của phiên chat đang chạy. CLI nhận rồi mới lưu vào agent (phiên sau giữ nguyên).
+   * Dữ liệu tới từ renderer nên kiểm lại hết.
+   */
+  async chatControl(agentId: string, raw: ChatControl): Promise<void> {
+    const run = this.running.get(agentId)
+    const agent = this.data.agents.find((a) => a.id === agentId)
+    if (!run?.chat || !agent) throw new Error(t('app.agent.chatNotRunning'))
+    const kind = agentKind(agent)
+    const c = isCliKind(kind) ? parseChatControl(raw, kind) : null
+    if (!c || !isCliKind(kind)) throw new Error(t('chat.controlInvalid'))
+    if (c.type === 'stopTask') return run.chat.control(c)
+    if (c.type === 'permission') {
+      await run.chat.control(c)
+      agent.permissionMode = c.mode
+      await this.save()
+    } else {
+      const value = c.type === 'model' ? c.model : c.effort
+      // Bỏ ghi đè của agent = theo workspace / app: phiên đang chạy cũng phải nhận đúng mức đó, không phải mặc định của CLI.
+      const up = clearsOverride(value) ? resolveModel(this.settings.get(), kind, agent.workspaceId, null) : null
+      const before = run.chat.model.state.effort
+      await run.chat.control(c.type === 'model' ? { type: 'model', model: up ? up.model || 'default' : value } : { type: 'effort', effort: up ? up.effort || 'default' : value })
+      // Model mới không có mức suy nghĩ đang dùng thì phiên tự đổi mức: lưu cả hai, không thì phiên sau mở bằng mức cũ.
+      const effort = run.chat.model.state.effort
+      // agy: model không có mức suy nghĩ nào ('') → bỏ mức đã lưu, không thì ô CLI mở phiên với mức đó và agy thoát ngay.
+      const follow = effort !== before && (effort || kind === 'antigravity')
+      await this.setAgentModel(agent.id, kind, c.type === 'model' ? { model: value, ...(follow ? { effort: effort ?? '' } : {}) } : { effort: value })
+    }
+    this.apiEvent({ type: 'updated', agent: { ...agent } })
+  }
+
+  /** Thêm thư mục người dùng vừa chọn vào phiên đang chạy (chỉ phiên này, phiên sau không giữ). */
+  async chatAddFolder(agentId: string, dir: string): Promise<void> {
+    const chat = this.running.get(agentId)?.chat
+    if (!chat) throw new Error(t('app.agent.chatNotRunning'))
+    await chat.addFolder(dir)
+    chat.notice('info', t('chat.addFolder.done', { dir }))
+  }
+
+  /** Ghi đè model / effort của riêng một agent; '' / "default" = bỏ ghi đè. */
+  private async setAgentModel(agentId: string, kind: CliAdapterId, patch: { model?: string; effort?: string }): Promise<void> {
+    const cur = { ...this.settings.get().agents[agentId]?.models?.[kind] }
+    for (const key of ['model', 'effort'] as const) {
+      const v = patch[key]
+      if (v === undefined) continue
+      if (clearsOverride(v)) delete cur[key]
+      else cur[key] = v
+    }
+    const models = { ...this.settings.get().agents[agentId]?.models }
+    if (Object.keys(cur).length) models[kind] = cur
+    else delete models[kind]
+    await this.settings.setOverrides('agent', agentId, { models: Object.keys(models).length ? models : null })
+  }
+
+  /** Quyền thật của agent lúc này: ô chat đổi được giữa phiên (người dùng duyệt kế hoạch, "luôn cho phép"…) mà không lưu vào agent. */
+  private permissionOf(agent: Agent): PermissionMode {
+    return this.running.get(agent.id)?.chat?.model.state.permissionMode ?? agent.permissionMode
+  }
+
+  async chatContext(agentId: string): Promise<ChatContextUsage> {
+    const chat = this.running.get(agentId)?.chat
+    if (!chat) throw new Error(t('app.agent.chatNotRunning'))
+    return chat.contextUsage()
+  }
+
+  chatInterrupt(agentId: string): void {
+    const chat = this.running.get(agentId)?.chat
+    if (!chat) return
+    const agent = this.data.agents.find((a) => a.id === agentId)
+    // Đang rảnh thì không có lượt nào để ngắt: không để dấu lại cho lượt sau.
+    if (agent && agentKind(agent) === 'antigravity' && chat.model.state.phase !== 'idle') this.agyStops.add(agentId)
+    chat.interrupt()
+  }
+
+  /**
+   * Ngắt lượt đang chạy của agent (nút Dừng ở chế độ Soi): ô chat → interrupt; ô CLI (Claude Code / Codex / Antigravity) → gõ Esc,
    * chỉ khi agent đang làm (Esc lúc rảnh có thể xoá chữ người dùng đang gõ).
    */
   interruptTurn(agentId: string): boolean {
@@ -1082,7 +1292,7 @@ export class AgentService {
     const agent = this.data.agents.find((a) => a.id === agentId)
     if (!agent) throw new Error(t('app.agent.notFound'))
     const kind = agentKind(agent)
-    if (kind !== 'claude' && kind !== 'codex') throw new Error(t('app.agent.chatOnly'))
+    if (!isCliKind(kind)) throw new Error(t('app.agent.chatOnly'))
     if (this.running.has(agentId)) throw new Error(t('app.agent.stopFirst'))
     if (cell === 'chat') agent.cell = 'chat'
     else delete agent.cell
@@ -1128,6 +1338,7 @@ export class AgentService {
     const run = this.running.get(agentId)
     if (!run || run.ptyId !== ptyId) return
     this.running.delete(agentId)
+    this.agyStops.delete(agentId)
     this.hub?.revokeToken(run.token)
     this.requests.cancelAgent(agentId)
     this.computer?.sessionEnded(run.sessionId)
@@ -1211,24 +1422,27 @@ export class AgentService {
     // Soi dữ liệu hook khi phát triển (CLI đổi dạng payload giữa các phiên bản).
     if (process.env.STAG_DEBUG_HOOKS) void fs.appendFile(process.env.STAG_DEBUG_HOOKS, `${JSON.stringify({ agent: ctx.agent.name, ...payload })}\n`).catch(() => {})
     // Đường dẫn transcript thật (đoán sai lúc mở, hoặc /clear sang phiên mới) → theo file đó.
-    if (payload.transcript_path) void ctx.run.transcript?.follow(payload.transcript_path)
+    const log = agentKind(ctx.agent) === 'antigravity' ? agyLogOf(payload) : payload.transcript_path
+    if (log) void ctx.run.transcript?.follow(log)
     if (agentKind(ctx.agent) === 'codex') void this.codexHook(ctx.agent, ctx.run, payload).catch((e) => console.error('[codex] hook', e))
     // Claude: /clear, /branch hay /resume trong phiên chuyển sang id phiên khác. Lưu lại để "Tiếp tục phiên", agent_log và
     // lịch sử ô chat đọc đúng hội thoại đang dùng, không phải hội thoại trước /clear. Lấy ở UserPromptSubmit (lời nhắn
     // đầu tiên của hội thoại mới): SessionStart của Claude Code không nhận hook http nên app không bao giờ thấy nó.
     // Antigravity: mọi hook mang conversationId; SessionStart có thể không chạy khi tiếp tục phiên (--conversation).
+    // Ô chat của nó biết id thẳng từ acp (onSessionId).
     else if (
       payload.session_id &&
       payload.session_id !== ctx.agent.lastSessionId &&
-      ((agentKind(ctx.agent) === 'claude' && payload.hook_event_name === 'UserPromptSubmit') || agentKind(ctx.agent) === 'antigravity')
+      ((agentKind(ctx.agent) === 'claude' && payload.hook_event_name === 'UserPromptSubmit') || (agentKind(ctx.agent) === 'antigravity' && !ctx.run.chat))
     ) {
       ctx.agent.lastSessionId = payload.session_id
       void this.save().catch((e) => console.error('[agents] save', e))
       this.apiEvent({ type: 'updated', agent: { ...ctx.agent } })
     }
-    this.board.hook(ctx.agent, payload)
+    const counts = agentKind(ctx.agent) !== 'antigravity' || this.agyBoardHook(ctx.agent, ctx.run, payload)
+    if (counts) this.board.hook(ctx.agent, payload)
     // Hết lượt: nhả máy cho người dùng / agent khác, mở lại cửa sổ stag.ai (computer use).
-    if (payload.hook_event_name === 'Stop') this.computer?.turnEnded(agentId)
+    if (payload.hook_event_name === 'Stop' && counts) this.computer?.turnEnded(agentId)
     try {
       if (payload.hook_event_name === 'UserPromptSubmit' && agentKind(ctx.agent) === 'antigravity') {
         const note = this.guard.takeNotice(agentId)
@@ -1237,6 +1451,11 @@ export class AgentService {
       if (payload.hook_event_name === 'PreToolUse') {
         const approval = agentKind(ctx.agent) === 'claude' ? await this.connectorApproval(ctx.agent, payload) : undefined
         if (approval) return approval
+        // Tool bị chặn đã nằm trong `disabledTools` của phiên (agyConnectorServers); hook là lớp thứ hai, có tác dụng cả khi
+        // người dùng vừa đổi cài đặt giữa phiên hoặc agent có toàn quyền.
+        const call = agentKind(ctx.agent) === 'antigravity' ? payload.mcp_call : undefined
+        if (call && this.mcpToolPolicy(ctx.agent, call.server, call.tool) === 'deny')
+          return hookReply('deny', 'The user blocked this tool for you in stag.ai (Settings → Connectors). Do not retry it or work around it; tell the user if you need it.')
         return await this.guard.preToolUse(ctx.ws, ctx.agent, agentKind(ctx.agent), payload)
       }
       if (payload.hook_event_name === 'PostToolUse') {
@@ -1276,8 +1495,22 @@ export class AgentService {
   private onInterrupt(agentId: string, ptyId: string, at: string): void {
     const ctx = this.context(agentId)
     if (ctx?.run?.ptyId !== ptyId) return
+    if (agentKind(ctx.agent) === 'antigravity') {
+      ctx.run.agySubs?.clear()
+      // Câu hỏi khoá phạm vi của lần sửa vừa bị huỷ.
+      this.board.cancelScopeAsks(agentId)
+    }
     this.board.interrupted(ctx.agent, at)
     this.afterAppInterrupt(agentId)
+  }
+
+  /** Ô CLI Antigravity bị Esc trước chữ đầu tiên của model: không có hook lẫn dòng nhật ký, chỉ thấy trên màn hình. */
+  private checkAgyScreens(): void {
+    for (const run of this.running.values()) {
+      if (run.chat || this.board.statusOf(run.agentId)?.activity !== 'working') continue
+      const agent = this.data.agents.find((a) => a.id === run.agentId)
+      if (agent && agentKind(agent) === 'antigravity' && agyScreenInterrupted(this.ptys.output(run.ptyId))) this.onInterrupt(agent.id, run.ptyId, new Date().toISOString())
+    }
   }
 
   // ---- độ dài context (xem context.ts) ----
@@ -1389,7 +1622,7 @@ export class AgentService {
           kindLabel: this.kindLabel(a),
           model: m ? m.model : ext ? ext.model : null,
           effort: m?.effort || null,
-          permissionMode: a.permissionMode,
+          permissionMode: this.permissionOf(a),
           running: this.running.has(a.id),
           activity: kind === 'terminal' ? null : (this.board.statusOf(a.id)?.activity ?? null),
           context: this.contextOf(a.id),
@@ -1411,7 +1644,7 @@ export class AgentService {
           label: ADAPTER_LABEL[id],
           available: !!st.path && !st.error,
           detail: st.error ?? [st.version, login].filter(Boolean).join(', '),
-          defaultModel: m.model || st.configModel || '',
+          defaultModel: m.model || st.configModelId || st.configModel || '',
           defaultEffort: m.effort || null,
           models: st.models
         }
@@ -1560,7 +1793,7 @@ export class AgentService {
       goal,
       team: team.map((m) => ({ name: m.name, role: m.role, kindLabel: ADAPTER_LABEL[m.kind] })),
       teamPermission,
-      callerPermission: caller.permissionMode,
+      callerPermission: this.permissionOf(caller),
       note: plan.note
     }
     // Hỏi theo công tắc "Hỏi bạn trước…" của Cài đặt → Agent API (xem confirm); tắt thì tạo luôn.
@@ -1641,7 +1874,7 @@ export class AgentService {
    * auto để làm điều chính nó không được làm → hỏi người dùng trước. null = được làm tiếp; chuỗi = trả lời cho agent.
    */
   private async approveDrive(caller: Agent, ws: Workspace, target: Agent, tool: 'send' | 'open' | 'handoff', text: string): Promise<string | null> {
-    if (!isCliKind(agentKind(target)) || !permissionAbove(target.permissionMode, caller.permissionMode)) return null
+    if (!isCliKind(agentKind(target)) || !permissionAbove(this.permissionOf(target), this.permissionOf(caller))) return null
     const answer = await this.confirm(caller, `agent_${tool}`, {
       workspaceId: ws.id,
       fromAgentId: caller.id,
@@ -1650,12 +1883,12 @@ export class AgentService {
       tool,
       target: this.targetInfo(target),
       text,
-      from: caller.permissionMode,
-      to: target.permissionMode
+      from: this.permissionOf(caller),
+      to: this.permissionOf(target)
     })
     if (answer === 'allow') return null
     const what = tool === 'send' ? 'sending this message to' : tool === 'open' ? 'opening with this task' : 'handing your task over to'
-    return AgentService.declined(answer, `${what} "${target.name}", which has a higher permission mode (${target.permissionMode}) than yours (${caller.permissionMode}); nothing was sent`)
+    return AgentService.declined(answer, `${what} "${target.name}", which has a higher permission mode (${this.permissionOf(target)}) than yours (${this.permissionOf(caller)}); nothing was sent`)
   }
 
   /**
@@ -1703,13 +1936,12 @@ export class AgentService {
     if (role !== undefined && kind === 'terminal') throw new Error('A terminal cell has no role.')
     if ((model !== undefined || effort !== undefined) && !isCliKind(kind)) throw new Error(`model / effort only apply to Claude Code, Codex and Antigravity agents, not ${this.kindLabel(target)}.`)
     // '' / "default" = bỏ ghi đè, theo mặc định workspace / app.
-    const clear = (v: string | undefined): boolean => v === '' || v === 'default'
-    if (model !== undefined && !clear(model) && !MODEL_RE.test(model)) throw new Error(`Invalid model id "${model}".`)
-    if (effort !== undefined && !clear(effort) && !/^[a-z]{1,20}$/.test(effort)) throw new Error(`Invalid effort "${effort}".`)
+    if (model !== undefined && !clearsOverride(model) && !MODEL_RE.test(model)) throw new Error(`Invalid model id "${model}".`)
+    if (effort !== undefined && !clearsOverride(effort) && !EFFORT_ID_RE.test(effort)) throw new Error(`Invalid effort "${effort}".`)
     let perm: PermissionMode | undefined
     if (input.permission_mode !== undefined) {
       const p = parsePermission(input.permission_mode)
-      if (!p) throw new Error(`Invalid permission_mode "${input.permission_mode}". Use one of: default, acceptEdits, auto, plan, fullAccess (codex / antigravity only).`)
+      if (!p) throw new Error(`Invalid permission_mode "${input.permission_mode}". Use one of: default, acceptEdits, auto, plan, fullAccess.`)
       if (!isCliKind(kind)) throw new Error('permission_mode only applies to Claude Code, Codex and Antigravity agents.')
       if (!permissionFits(kind, p)) throw new Error(FULL_ACCESS_UNSUPPORTED)
       if (p !== target.permissionMode) perm = p
@@ -1751,19 +1983,7 @@ export class AgentService {
       if (perm) done.push(`permission: ${perm}`)
     }
     if (isCliKind(kind) && (model !== undefined || effort !== undefined)) {
-      const cur = { ...this.settings.get().agents[target.id]?.models?.[kind] }
-      if (model !== undefined) {
-        if (clear(model)) delete cur.model
-        else cur.model = model
-      }
-      if (effort !== undefined) {
-        if (clear(effort)) delete cur.effort
-        else cur.effort = effort
-      }
-      const models = { ...this.settings.get().agents[target.id]?.models }
-      if (Object.keys(cur).length) models[kind] = cur
-      else delete models[kind]
-      await this.settings.setOverrides('agent', target.id, { models: Object.keys(models).length ? models : null })
+      await this.setAgentModel(target.id, kind, { model, effort })
       const m = this.settings.modelFor(kind, target)
       done.push(`model ${m.model || 'default (CLI config)'}${m.effort ? `, effort ${m.effort}` : ''}`)
     }
@@ -1843,7 +2063,7 @@ export class AgentService {
   private async apiTerminalSend(caller: Agent, ws: Workspace, input: TerminalSendInput): Promise<string> {
     const { target, run } = this.terminalTarget(ws, input.name)
     const data = terminalInput(input)
-    if (caller.permissionMode === 'plan') throw new Error('You are in plan mode (read-only): you cannot run commands in a terminal cell. Tell the user what you would run instead.')
+    if (this.permissionOf(caller) === 'plan') throw new Error('You are in plan mode (read-only): you cannot run commands in a terminal cell. Tell the user what you would run instead.')
     if (!run) throw new Error(`The terminal "${target.name}" is not running. Start its shell with agent_open("${target.name}") first, then call terminal_send again.`)
     if (Date.now() - this.ptys.lastInputAt(run.ptyId) < INPUT_TYPING_MS)
       throw new Error(`The user is typing in the terminal "${target.name}" right now; nothing was typed. Try again in a few seconds.`)
@@ -2044,13 +2264,17 @@ export class AgentService {
     return redact(lines.join('\n'), this.secretValues())
   }
 
-  /** Transcript (Claude Code) / rollout (Codex) của phiên đang chạy hoặc phiên gần nhất của agent; null = chưa có. */
+  /** Transcript (Claude Code) / rollout (Codex) / nhật ký agy của phiên đang chạy hoặc phiên gần nhất của agent; null = chưa có. */
   private async sessionLogFile(agent: Agent, ws: Workspace): Promise<string | null> {
     const run = this.running.get(agent.id)
     const path = run?.transcript?.path
     if (path && !path.endsWith('.rollout-pending') && (await exists(path))) return path
     if (!agent.lastSessionId) return null
     if (agentKind(agent) === 'codex') return findCodexRollout(agent.lastSessionId, new Date(), codexHome(), 60)
+    if (agentKind(agent) === 'antigravity') {
+      const file = agyTranscriptFile(agent.lastSessionId)
+      return file && (await exists(file)) ? file : null
+    }
     const guess = transcriptPath(this.cwdOf(agent, ws), agent.lastSessionId, homedir(), this.claudeEnv())
     if (await exists(guess)) return guess
     // Đường dẫn dự án rất dài: Claude Code có thể đặt tên thư mục khác cách đoán → tìm theo tên file.
@@ -2068,10 +2292,9 @@ export class AgentService {
     const kind = agentKind(target)
     if (kind === 'terminal') throw new Error(`"${target.name}" is a plain terminal cell; it has no AI session log.`)
     if (kind === 'external') throw new Error(`"${target.name}" runs an external adapter; stag.ai cannot read its session log.`)
-    if (kind === 'antigravity') throw new Error(`"${target.name}" runs Antigravity CLI; stag.ai cannot read Antigravity session logs yet. Use agent_status, or ask it with agent_send.`)
     const file = await this.sessionLogFile(target, ws)
     if (!file) return `"${target.name}" has no session log yet (it has not run a session, or its log file is gone).`
-    const parse = kind === 'codex' ? parseCodexLog : parseClaudeLog
+    const parse = logParser(kind)
     const opts = { tools: !!input.include_tools }
     const entries = (await readTailLines(file)).flatMap((l) => parse(l, opts))
     const last = Math.min(100, Math.max(1, Math.round(input.last ?? 20)))
@@ -2091,14 +2314,14 @@ export class AgentService {
     const ws = this.workspaces.get(agent.workspaceId)
     if (!ws) throw new Error(t('app.agent.workspaceGone'))
     const kind = agentKind(agent)
-    const file = kind === 'claude' || kind === 'codex' ? await this.sessionLogFile(agent, ws) : null
+    const file = isCliKind(kind) ? await this.sessionLogFile(agent, ws) : null
     const names = { agent: agent.name, user: t('app.export.you') }
     // Việc dài: transcript chỉ có câu trỏ tới file đã xoá → lấy lại từ bản giữ.
     const original = async (said: string): Promise<string | null> => {
       const id = longTaskSession(said)
       return id && readText(join(this.longTaskDir(agent.id), `${id}.md`))
     }
-    const text = file && (await conversationMarkdown(file, kind === 'codex' ? parseCodexLog : parseClaudeLog, names, original))
+    const text = file && (await conversationMarkdown(file, logParser(kind), names, original))
     if (!text) throw new Error(t('app.export.empty'))
     return { name: agent.name, text: redact(text, this.secretValues(), { keepCode: true }) }
   }
@@ -2475,6 +2698,29 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
+/** Bộ đọc nhật ký phiên theo loại agent (agent_log, xuất hội thoại). */
+function logParser(kind: Agent['kind']): typeof parseClaudeLog {
+  return kind === 'codex' ? parseCodexLog : kind === 'antigravity' ? agyLogParser() : parseClaudeLog
+}
+
+/** Cách TranscriptWatcher đọc nhật ký của ô CLI theo loại agent (mặc định: Claude Code). */
+function transcriptParsers(kind: Agent['kind']): Pick<TranscriptHandlers, 'contextParser' | 'interruptParser' | 'isPrompt'> {
+  if (kind === 'codex') return { contextParser: parseCodexContext }
+  return kind === 'antigravity' ? { contextParser: parseAgyContext, interruptParser: parseAgyInterrupt, isPrompt: isAgyPrompt } : {}
+}
+
+/**
+ * File nhật ký của hội thoại trong một hook agy. Đường dẫn hook báo đi qua home của phiên (junction, mất khi phiên đóng)
+ * → dùng chỗ thật của cùng file; agy đổi chỗ để nhật ký thì theo đúng đường dẫn nó báo.
+ */
+export function agyLogOf(p: HookPayload): string | undefined {
+  const real = p.session_id ? agyTranscriptFile(p.session_id) : null
+  const told = p.transcript_path
+  if (!real) return told
+  const inGemini = (f: string): string => f.replace(/^.*[\\/]\.gemini[\\/]/i, '')
+  return told && p.session_id && told.includes(p.session_id) && !samePath(inGemini(told), inGemini(real)) ? told : real
+}
+
 /** Project của agent cho agent_list (null = ở gốc workspace). */
 function projectInfo(p: { name: string; folder: string } | undefined): { name: string; folder: string } | null {
   return p ? { name: p.name, folder: p.folder } : null
@@ -2482,14 +2728,14 @@ function projectInfo(p: { name: string; folder: string } | undefined): { name: s
 
 /**
  * Câu trả lời cho agent: ô của `target` hiện ở đâu và phiên của nó chạy khi nào. Cùng chỗ (tab) với agent gọi → cạnh
- * ô của nó, chạy ngay; khác chỗ → ô nằm ở tab kia và phiên chỉ chạy khi người dùng mở tab đó (Tester B2).
+ * ô của nó; khác chỗ → ô nằm ở tab kia. Phiên luôn chạy ngay, không chờ người dùng mở workspace / tab đó.
  */
 export function cellWhere(ws: Workspace, caller: Pick<Agent, 'projectId'>, target: Pick<Agent, 'projectId'>): string {
   const there = projectOf(ws, target)
   if ((there?.id ?? CHUNG) === placeOf(ws, caller))
-    return 'next to your cell and its session starts now (if the user is looking at another workspace, it starts when they open this one)'
+    return 'next to your cell and its session starts now, even if the user is not looking at this workspace'
   const tab = there ? `project "${there.name}"` : '"Chung" (workspace root)'
-  return `in the ${tab} tab of the app, not next to yours; its session starts only when the user opens that tab, so tell them`
+  return `in the ${tab} tab of the app, not next to yours; its session starts now, without anyone opening that tab`
 }
 
 /** Project theo tên (không phân biệt hoa thường) trong tham số của tool; không có thì lỗi kèm danh sách tên. */

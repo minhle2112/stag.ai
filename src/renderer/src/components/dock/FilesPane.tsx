@@ -4,10 +4,12 @@ import { useT } from '../../i18n'
 import { setFile, useDock } from '../../store/dock'
 import { useUi } from '../../store/ui'
 import { dragWith, Popover } from '../canvas/frame'
-import { Icon } from '../Icon'
+import { SelectionAsk } from '../ask/SelectionAsk'
+import { Icon, type IconName } from '../Icon'
 import { IconButton } from '../shell/IconButton'
+import { SaveBadge, type EditorStatus } from '../vault/SourceEditor'
 import { collapseAll, FileTree } from './FileTree'
-import { FileView, focusScroller, hasSource } from './FileView'
+import { canEdit, FileView, focusScroller, hasSource } from './FileView'
 
 const TREE_KEY = 'stag.files.tree'
 const WIDTH_KEY = 'stag.files.treeWidth'
@@ -25,8 +27,10 @@ function save(key: string, value: string): void {
   }
 }
 
-/** Người dùng chọn xem mã nguồn / bản hiển thị, theo tab (khung bên tháo tab ra khi chuyển tab). */
-const modes = new Map<string, { of: string; source: boolean }>()
+type Mode = 'view' | 'source' | 'edit'
+
+/** Người dùng chọn xem bản hiển thị / mã nguồn / sửa, theo tab (khung bên tháo tab ra khi chuyển tab). */
+const modes = new Map<string, { of: string; mode: Mode }>()
 
 /** Một tab Files của khung bên: nội dung file bên trái, cây file bên phải. */
 export function FilesPane({ ws, tabKey, base }: { ws: Workspace; tabKey: string; base: string }): React.JSX.Element {
@@ -85,12 +89,14 @@ function Pane({ ws, tabKey, base }: { ws: Workspace; tabKey: string; base: strin
   const modeKey = `${ws.id}|${tabKey}`
   const of = `${rel}|${goto?.at ?? ''}`
   const [, redraw] = useState(0)
-  const mode = modes.get(modeKey)
-  const source = canSource && (mode?.of === of ? mode.source : !!goto)
-  const toggleSource = (): void => {
-    modes.set(modeKey, { of, source: !source })
+  const saved = modes.get(modeKey)
+  const mode: Mode = saved?.of === of ? saved.mode : canSource && goto ? 'source' : 'view'
+  const setMode = (m: Mode): void => {
+    modes.set(modeKey, { of, mode: m })
     redraw((n) => n + 1)
   }
+  const editable = !!rel && canEdit(rel)
+  const [status, setStatus] = useState<EditorStatus | null>(null)
 
   // Khung hẹp: cây che đi khi mở file, con trỏ đang ở trong cây thì chuyển sang nội dung (không thì rơi về body).
   const treeBox = useRef<HTMLDivElement>(null)
@@ -113,15 +119,27 @@ function Pane({ ws, tabKey, base }: { ws: Workspace; tabKey: string; base: strin
     <div ref={root} className="flex h-full min-w-0 flex-col">
       <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-line pr-2 pl-3">
         <Path rel={rel} base={base} />
-        {canSource && <IconButton icon={source ? 'eye' : 'code'} tip={source ? t('files.preview') : t('files.source')} onClick={toggleSource} />}
+        {mode === 'edit' && status && <SaveBadge status={status} />}
+        {editable && (
+          <Modes
+            value={mode}
+            onPick={setMode}
+            items={[
+              ['view', 'eye', canSource ? t('files.preview') : t('files.view')],
+              ...(canSource ? ([['source', 'code', t('files.source')]] as const) : []),
+              ['edit', 'pen', t('files.edit')]
+            ]}
+          />
+        )}
         {tree && <IconButton icon="minus" tip={t('files.collapse')} onClick={() => collapseAll(ws.id, base)} />}
         <IconButton icon="sider" tip={tree ? t('files.hideTree') : t('files.showTree')} on={tree} onClick={toggleTree} />
         {rel && <MoreMenu ws={ws} rel={rel} />}
       </div>
       <div className="relative flex min-h-0 flex-1">
-        <div ref={content} tabIndex={-1} data-file-pane inert={narrow && tree} className="min-w-0 flex-1 bg-panel outline-none">
+        <div ref={content} tabIndex={-1} data-file-pane inert={narrow && tree} className="relative min-w-0 flex-1 bg-panel outline-none">
+          <SelectionAsk ws={ws} />
           {rel ? (
-            <FileView key={rel} ws={ws} tabKey={tabKey} rel={rel} source={source} goto={goto} onOpen={pick} />
+            <FileView key={rel} ws={ws} tabKey={tabKey} rel={rel} source={mode === 'source'} editing={editable && mode === 'edit'} goto={goto} onOpen={pick} onStatus={setStatus} />
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-2.5 p-6 text-center text-[13px] text-dim">
               <Icon name="folder" size={22} />
@@ -155,6 +173,28 @@ function Pane({ ws, tabKey, base }: { ws: Workspace; tabKey: string; base: strin
           <FileTree ws={ws} base={base} selected={rel} onPick={pick} />
         </div>
       </div>
+    </div>
+  )
+}
+
+/** Xem · mã nguồn · sửa: một cụm nút, cái đang chọn nổi lên. */
+function Modes({ value, items, onPick }: { value: Mode; items: ReadonlyArray<readonly [Mode, IconName, string]>; onPick: (m: Mode) => void }): React.JSX.Element {
+  return (
+    <div role="radiogroup" className="mr-1 ml-2 flex shrink-0 items-center rounded-[7px] bg-panel-2 p-0.5">
+      {items.map(([id, icon, tip]) => (
+        <button
+          key={id}
+          type="button"
+          role="radio"
+          aria-checked={value === id}
+          aria-label={tip}
+          data-tip={tip}
+          onClick={() => onPick(id)}
+          className={`grid h-5 w-7 place-items-center rounded-[5px] ${value === id ? 'bg-panel-3 text-fg' : 'text-dim hover:text-fg'}`}
+        >
+          <Icon name={icon} size="s" />
+        </button>
+      ))}
     </div>
   )
 }

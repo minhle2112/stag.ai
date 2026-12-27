@@ -177,8 +177,7 @@ export function App(): React.JSX.Element {
       <TitleBar />
 
       <div className="relative flex min-h-0 flex-1">
-        <Rail />
-        {sidebarOpen && <Sidebar />}
+        {sidebarOpen ? <Sidebar /> : <Rail />}
 
         <main className="relative min-w-0 flex-1 bg-bg">
           {loaded && !active && (
@@ -268,6 +267,7 @@ function NewAgentDialog(): React.JSX.Element | null {
   }
   return (
     <CreateAgentDialog
+      workspaceId={target.wsId}
       initialKind={target.kind}
       initialAdapterId={target.adapterId}
       suggestName={suggestName}

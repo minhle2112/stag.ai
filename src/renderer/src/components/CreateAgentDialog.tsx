@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { agentNameProblem, sameAgentName } from '@shared/agentName'
-import { MODEL_RE, parseTokens } from '@shared/settings'
-import type { AdapterModel, AgentCell, AgentKind, PermissionMode } from '@shared/types'
+import { isCliKind } from '@shared/agentApi'
+import { MODEL_RE, parseTokens, resolveModel } from '@shared/settings'
+import type { AdapterStatus, AgentCell, AgentKind, CliAdapterId, PermissionMode } from '@shared/types'
+import { adapterEfforts, adapterModel } from '../adapterModels'
+import { chatKind } from '../kinds'
 import { permissionModes } from '../permissionModes'
 import { useSettings } from '../store/settings'
 import { KindPicker, useKindOptions, type KindOption } from './createAgent/KindPicker'
@@ -16,6 +19,7 @@ import type { PlainKey } from '@shared/i18n'
 const ROLES = ['Lead', 'Dev', 'QA', 'Docs']
 
 interface Props {
+  workspaceId: string
   /** Loại chọn sẵn khi mở hộp thoại: vào thẳng bước 2 (thẻ loại ở màn hình trống, "Terminal mới"). */
   initialKind?: AgentKind
   /** Kèm `initialKind: 'external'`: adapter ngoài nào. */
@@ -61,9 +65,10 @@ type Step = 0 | 1 | 2
 /** Bấm chuột trong chừng này (ms) sau khi mở hộp / đổi bước là cú thứ hai của nhấp đúp: bỏ qua. */
 const SETTLE_MS = 500
 
-export function CreateAgentDialog({ initialKind, initialAdapterId, suggestName, takenNames, where, onCancel, onSubmit }: Props): React.JSX.Element {
+export function CreateAgentDialog({ workspaceId, initialKind, initialAdapterId, suggestName, takenNames, where, onCancel, onSubmit }: Props): React.JSX.Element {
   const t = useT()
-  const adapters = useSettings((s) => s.value.app.adapters)
+  const settings = useSettings((s) => s.value)
+  const adapters = settings.app.adapters
   const kinds = useKindOptions()
   const preset = initialKind ? kinds.find((k) => k.kind === initialKind && k.adapterId === initialAdapterId) : undefined
   const first = preset ?? kinds[0]
@@ -77,7 +82,7 @@ export function CreateAgentDialog({ initialKind, initialAdapterId, suggestName, 
   const [name, setName] = useState(suggestName(first.kind))
   const terminal = kind === 'terminal'
   const [role, setRole] = useState('')
-  const defaultMode = (k: AgentKind): PermissionMode => (k === 'claude' || k === 'codex' || k === 'antigravity' ? adapters[k].defaultPermission : 'default')
+  const defaultMode = (k: AgentKind): PermissionMode => (isCliKind(k) ? adapters[k].defaultPermission : 'default')
   const [mode, setMode] = useState<PermissionMode>(defaultMode(first.kind))
   const [cell, setCell] = useState<AgentCell>('cli')
   const [firstTask, setFirstTask] = useState('')
@@ -85,13 +90,12 @@ export function CreateAgentDialog({ initialKind, initialAdapterId, suggestName, 
   const [effort, setEffort] = useState('')
   const [scope, setScope] = useState('')
   const [compact, setCompact] = useState('')
-  const [models, setModels] = useState<AdapterModel[]>([])
+  const [status, setStatus] = useState<AdapterStatus | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const cli = kind === 'claude' || kind === 'codex' || kind === 'antigravity'
-  // Ô chat: chỉ Claude Code và Codex (Antigravity chỉ có ô CLI).
-  const chatable = kind === 'claude' || kind === 'codex'
+  const cli = isCliKind(kind)
+  const chatable = !!chatKind(kind)
   const last: Step = terminal ? 1 : 2
   // Gợi ý model / effort của adapter (chạy CLI hỏi danh sách; lỗi thì để ô nhập tay). Chỉ hỏi khi tới bước 3.
   const wantModels = cli && step === 2
@@ -99,8 +103,8 @@ export function CreateAgentDialog({ initialKind, initialAdapterId, suggestName, 
     if (!wantModels) return
     let alive = true
     window.stag.settings
-      .checkAdapter(kind as 'claude' | 'codex' | 'antigravity')
-      .then((st) => alive && setModels(st.models))
+      .checkAdapter(kind as CliAdapterId)
+      .then((st) => alive && setStatus(st))
       .catch(() => undefined)
     return () => {
       alive = false
@@ -114,10 +118,14 @@ export function CreateAgentDialog({ initialKind, initialAdapterId, suggestName, 
   const modelBad = !MODEL_RE.test(model.trim())
   const compactTokens = parseTokens(compact)
   const runBad = cli && (modelBad || compactTokens === null)
-  const modelInfo = models.find((m) => m.id === model.trim())
-  const efforts = modelInfo?.efforts.length ? modelInfo.efforts : models.length ? [...new Set(models.flatMap((m) => m.efforts))] : FALLBACK_EFFORTS
+  const models = status?.models ?? []
+  // Để trống model = theo workspace / app (Cài đặt → Adapter), rồi mới tới cấu hình của CLI.
+  const modelInfo = adapterModel(models, model.trim() || (isCliKind(kind) ? resolveModel(settings, kind, workspaceId, null).model : ''), status)
+  const efforts = adapterEfforts(models, modelInfo, FALLBACK_EFFORTS)
+  /** Model không nhận mức nào (agy từ chối mở phiên nếu có): bỏ mức đã chọn cho model trước. */
+  const level = modelInfo?.noEffort ? '' : effort
   const effortText = (e: string): string => (EFFORT_LABEL[e] ? `${t(EFFORT_LABEL[e])} (${e})` : e)
-  const modes = permissionModes(kind)
+  const modes = permissionModes(kind, chatable ? cell : 'cli')
 
   // Hộp đổi cỡ theo bước nên cú bấm thứ hai của nhấp đúp có thể rơi vào nút tạo hoặc nền mờ (đóng hộp, mất chữ đã gõ).
   const movedAt = useRef(performance.now())
@@ -133,7 +141,7 @@ export function CreateAgentDialog({ initialKind, initialAdapterId, suggestName, 
       setMode(defaultMode(k.kind))
       setModel('')
       setEffort('')
-      setModels([])
+      setStatus(null)
       setKey(k.key)
     }
     setPicked(true)
@@ -162,7 +170,7 @@ export function CreateAgentDialog({ initialKind, initialAdapterId, suggestName, 
         permissionMode: mode,
         ...(chatable && cell === 'chat' ? { cell } : {}),
         ...(cli && model.trim() ? { model: model.trim() } : {}),
-        ...(cli && effort ? { effort } : {}),
+        ...(cli && level ? { effort: level } : {}),
         ...(cli && compactTokens ? { compactTokens } : {}),
         ...(!terminal && firstTask.trim() ? { firstTask: firstTask.trim() } : {}),
         ...(!terminal && scope.trim() ? { scope: scope.trim() } : {})
@@ -188,7 +196,7 @@ export function CreateAgentDialog({ initialKind, initialAdapterId, suggestName, 
     ...(cli ? [modes.find((m) => m.id === mode)?.label ?? mode] : []),
     ...(chatable ? [cell === 'chat' ? 'Chat' : 'CLI'] : []),
     ...(cli ? [model.trim() || t('agents.create.modelDefault')] : []),
-    ...(cli && effort ? [effortText(effort)] : []),
+    ...(cli && level ? [effortText(level)] : []),
     ...(cli && compactTokens ? [`${t('compact.at')} ${compact.trim()}`] : [])
   ].join(' · ')
   const create = busy ? t('agents.create.creating') : terminal ? t('agents.create.okTerminal') : t('agents.create.okAgent')
@@ -351,9 +359,9 @@ export function CreateAgentDialog({ initialKind, initialAdapterId, suggestName, 
                       </datalist>
                     </Field>
                     <Field label={t('agents.req.effort')}>
-                      <select value={effort} onChange={(e) => setEffort(e.target.value)} className={`${FIELD} h-9`}>
+                      <select value={level} disabled={modelInfo?.noEffort} onChange={(e) => setEffort(e.target.value)} className={`${FIELD} h-9`}>
                         <option value="">{t('agents.create.effortDefault')}</option>
-                        {[...new Set([...efforts, ...(effort ? [effort] : [])])].map((e) => (
+                        {[...new Set([...efforts, ...(level ? [level] : [])])].map((e) => (
                           <option key={e} value={e}>
                             {effortText(e)}
                           </option>

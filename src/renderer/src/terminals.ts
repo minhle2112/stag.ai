@@ -17,6 +17,8 @@ interface Entry {
   fit: FitAddon
   el: HTMLDivElement
   opened: boolean
+  /** Đã canh theo ô thật ít nhất một lần (chưa thì cols / rows chỉ là mặc định của xterm). */
+  fitted: boolean
   ptyId: string | null
   input: { dispose: () => void } | null
   /** Kích thước đã báo cho tiến trình gần nhất, và hẹn giờ báo kích thước mới. */
@@ -133,7 +135,7 @@ function entry(agentId: string): Entry {
     })
     const fit = new FitAddon()
     term.loadAddon(fit)
-    const created: Entry = { term, fit, el, opened: false, ptyId: null, input: null, sent: null, resizeTimer: null, softNewline: false, links: terminalLinks(term, agentId) }
+    const created: Entry = { term, fit, el, opened: false, fitted: false, ptyId: null, input: null, sent: null, resizeTimer: null, softNewline: false, links: terminalLinks(term, agentId) }
     term.attachCustomKeyEventHandler((ev) => clipboardKey(term, ev) && newlineKey(created, ev) && windowKey(created, agentId, ev))
     entries.set(agentId, created)
     e = created
@@ -383,6 +385,8 @@ export function fitTerminal(agentId: string): void {
   const e = entries.get(agentId)
   if (fitSuspended || !e || !e.opened || !e.el.isConnected || e.el.clientWidth === 0 || e.el.clientHeight === 0) return
   e.fit.fit()
+  e.fitted = true
+  lastFit = { cols: e.term.cols, rows: e.term.rows }
   if (e.resizeTimer) clearTimeout(e.resizeTimer)
   e.resizeTimer = setTimeout(() => {
     e.resizeTimer = null
@@ -399,8 +403,14 @@ function sendSize(e: Entry, force = false): void {
   window.stag.pty.resize(e.ptyId, cols, rows)
 }
 
+/** Cỡ của ô canh gần nhất: đoán cỡ cho phiên mở khi ô của nó chưa hiện. */
+let lastFit = { cols: 120, rows: 32 }
+
+/** Cỡ terminal để mở phiên. Ô chưa hiện lần nào (workspace / tab chưa mở): lấy theo ô canh gần nhất, canh lại khi ô hiện. */
 export function terminalSize(agentId: string): { cols: number; rows: number } {
-  const t = entry(agentId).term
+  const e = entry(agentId)
+  const t = e.term
+  if (!e.fitted) t.resize(lastFit.cols, lastFit.rows)
   return { cols: t.cols, rows: t.rows }
 }
 

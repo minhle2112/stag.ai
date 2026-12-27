@@ -1,4 +1,4 @@
-import type { ChatEvent, ChatPermissionAnswer, ChatSendRequest, ChatSnapshot } from '@shared/chat'
+import type { ChatContextUsage, ChatControl, ChatEvent, ChatPermissionAnswer, ChatSendRequest, ChatSnapshot } from '@shared/chat'
 import type { InstalledPlugin, PluginCatalogEntry, PluginInstallRequest, PluginJobRun, PluginScaffoldRequest } from '@shared/plugins'
 import type { VoiceAiInfo, VoiceCloudInfo, VoiceResult, VoiceStatus } from '@shared/voice'
 import type { DevServerList } from '@shared/launch'
@@ -7,10 +7,10 @@ import { CU_IPC, type ComputerAttach, type ComputerCommand, type ComputerState, 
 import type { ThemeState } from '@shared/theme'
 import type { Locale } from '@shared/i18n/types'
 import type { ArtifactComment, ArtifactsSnapshot, CommentAnchor, DocBlock } from '@shared/artifacts'
-import type { ChangedFile, Changes, DirEntry, FileDiff, FileList, TextHits } from '@shared/files'
+import type { ChangedFile, Changes, DirEntry, FileDiff, FileEdit, FileList, TextHits } from '@shared/files'
 import type { InspectAction, InspectActionResult, InspectSnapshot, SourceKind, SourceSetup } from '@shared/inspect'
 import type { CredentialInput, CredentialLogEntry, CredentialNotice, CredentialPatch, CredentialsState, CredentialView, ImportKind, ImportPreview, TotpPreview } from '@shared/credentials'
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import { IPC, type AppInfo, type PtyExit, type PtySpawnOptions } from '@shared/ipc'
 import type { AgentApiEvent, AgentCreatedEvent, AgentRequest } from '@shared/agentApi'
 import type {
@@ -125,6 +125,11 @@ const api = {
     send: (req: ChatSendRequest): Promise<void> => ipcRenderer.invoke(IPC.chatSend, req),
     interrupt: (agentId: string): Promise<void> => ipcRenderer.invoke(IPC.chatInterrupt, agentId),
     permission: (answer: ChatPermissionAnswer): Promise<void> => ipcRenderer.invoke(IPC.chatPermission, answer),
+    control: (agentId: string, c: ChatControl): Promise<void> => ipcRenderer.invoke(IPC.chatControl, agentId, c),
+    context: (agentId: string): Promise<ChatContextUsage> => ipcRenderer.invoke(IPC.chatContext, agentId),
+    addFolder: (agentId: string): Promise<string | null> => ipcRenderer.invoke(IPC.chatAddFolder, agentId),
+    /** Đường dẫn thật của một File kéo thả / chọn từ máy ('' = không có, vd. ảnh dán). */
+    pathOf: (file: File): string => webUtils.getPathForFile(file),
     onEvent(cb: (e: ChatEvent) => void): () => void {
       const fn = (_e: IpcRendererEvent, e: ChatEvent): void => cb(e)
       ipcRenderer.on(IPC.chatEvent, fn)
@@ -342,7 +347,11 @@ const api = {
     /** Tìm chữ (không phân biệt hoa thường, không phải regex) trong nội dung file dưới `base`. */
     search: (workspaceId: string, base: string, query: string): Promise<TextHits> => ipcRenderer.invoke(IPC.filesSearch, workspaceId, base, query),
     changes: (workspaceId: string, base: string): Promise<Changes> => ipcRenderer.invoke(IPC.filesChanges, workspaceId, base),
-    diff: (workspaceId: string, file: Pick<ChangedFile, 'rel' | 'from' | 'status'>): Promise<FileDiff> => ipcRenderer.invoke(IPC.filesDiff, workspaceId, file)
+    diff: (workspaceId: string, file: Pick<ChangedFile, 'rel' | 'from' | 'status'>): Promise<FileDiff> => ipcRenderer.invoke(IPC.filesDiff, workspaceId, file),
+    /** Bản để sửa bằng tay. */
+    read: (workspaceId: string, rel: string): Promise<FileEdit> => ipcRenderer.invoke(IPC.filesRead, workspaceId, rel),
+    /** Lưu bản sửa tay; `base` = chữ lúc bắt đầu sửa (file trên đĩa đã khác → 'conflict', không ghi), null = ghi đè. */
+    write: (workspaceId: string, rel: string, text: string, base: string | null): Promise<NoteWriteResult> => ipcRenderer.invoke(IPC.filesWrite, workspaceId, rel, text, base)
   },
   /** Tab Sản phẩm: thứ agent nộp (artifact_publish), phiên bản, góp ý. */
   products: {

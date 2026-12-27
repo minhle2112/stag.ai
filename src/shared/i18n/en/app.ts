@@ -98,7 +98,7 @@ const en: EnNamespace<typeof vi> = {
     'Claude Code has not been told to trust this project folder yet. Switch the agent to a CLI cell, start a session once and choose "Yes, I trust this folder", then switch back to the chat cell.',
   'agent.deleted': 'The agent was deleted',
   'agent.chatNotRunning': 'The chat cell has no running session',
-  'agent.chatOnly': 'Chat cells are only available for Claude Code and Codex',
+  'agent.chatOnly': 'Chat cells are only available for Claude Code, Codex and Antigravity',
   'agent.stopFirst': 'Stop the running session before switching the cell type',
   'agent.hookTimeout': 'stag.ai: nobody reviewed this in the app (Settings → Connectors → Review), asking here.',
   'agent.hookAllowed': 'stag.ai: allowed by the user in the app.',

@@ -18,7 +18,8 @@ describe('itemsFromTranscript', () => {
       L({ type: 'assistant', isSidechain: true, message: { id: 'sub', content: [{ type: 'text', text: 'agent con' }] } })
     ].join('\n')
     const items = itemsFromTranscript(text)
-    expect(items.map((i) => i.kind)).toEqual(['user', 'assistant', 'user', 'assistant'])
+    // "/clear" hiện như lúc chạy: tin + dòng "Phiên mới".
+    expect(items.map((i) => i.kind)).toEqual(['user', 'assistant', 'user', 'assistant', 'user', 'notice'])
     expect(items[0]).toMatchObject({ origin: 'app' })
     expect(items[2]).toMatchObject({ origin: 'user', text: 'Sửa lỗi login' })
     const tool = items[3].kind === 'assistant' ? items[3].blocks : []
@@ -41,5 +42,50 @@ describe('itemsFromTranscript', () => {
     ].join('\n')
     const a = itemsFromTranscript(text)[0]
     expect(a.kind === 'assistant' && a.blocks[0]).toMatchObject({ state: 'denied' })
+  })
+
+  it('lệnh /, mốc nén, tin xếp hàng, ảnh và tài liệu hiện như lúc chạy', () => {
+    const cmd = (name: string, args = ''): string => `<command-name>/${name}</command-name>\n            <command-message>${name}</command-message>\n            <command-args>${args}</command-args>`
+    const text = [
+      L({ type: 'user', isMeta: true, message: { content: '<local-command-caveat>…</local-command-caveat>' } }),
+      L({ type: 'user', message: { content: cmd('model', 'opus') } }),
+      L({ type: 'system', subtype: 'local_command', content: '<local-command-stdout>Set model to \u001b[1mOpus\u001b[22m</local-command-stdout>', commandRun: { command: 'model', args: 'opus' } }),
+      L({ type: 'system', subtype: 'local_command', content: '/theme' }),
+      L({ type: 'system', subtype: 'local_command', content: "<local-command-stdout>/theme isn't available in this environment.</local-command-stdout>", commandOutcome: { kind: 'unavailable_headless' } }),
+      L({ type: 'user', message: { content: '<command-message>simplify</command-message>\n<command-name>/simplify</command-name>' } }),
+      L({ type: 'system', subtype: 'compact_boundary', timestamp: '2026-12-27T18:24:53Z', compactMetadata: { trigger: 'manual', preTokens: 9, postTokens: 3 } }),
+      L({ type: 'user', isCompactSummary: true, message: { content: 'This session is being continued…' } }),
+      L({ type: 'user', timestamp: '2026-12-27T18:24:46Z', message: { content: cmd('compact') } }),
+      L({ type: 'user', message: { content: '<local-command-stdout>\u001b[2mCompacted\u001b[22m</local-command-stdout>' } }),
+      L({ type: 'attachment', attachment: { type: 'queued_command', commandMode: 'prompt', prompt: 'thêm nữa', origin: { kind: 'human' } } }),
+      L({ type: 'attachment', attachment: { type: 'queued_command', commandMode: 'task-notification', prompt: '<task-notification>x</task-notification>' } }),
+      L({ type: 'user', message: { content: '<task-notification>x</task-notification>' } }),
+      L({
+        type: 'user',
+        message: {
+          content: [
+            { type: 'document', title: 'a.pdf', source: { type: 'base64', media_type: 'application/pdf', data: 'QQ==' } },
+            { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'eA==' } },
+            { type: 'text', text: 'xem' }
+          ]
+        }
+      })
+    ].join('\n')
+    const items = itemsFromTranscript(text)
+    expect(items.map((i) => (i.kind === 'user' || i.kind === 'command' ? `${i.kind}:${i.text}` : i.kind))).toEqual([
+      'user:/model opus',
+      'command:Set model to Opus',
+      'user:/theme',
+      "command:/theme isn't available in this environment.",
+      'user:/simplify',
+      'user:/compact',
+      'compact',
+      'user:thêm nữa',
+      'user:xem'
+    ])
+    expect(items[1]).toMatchObject({ name: 'model' })
+    expect(items[3]).toMatchObject({ name: 'theme', unavailable: true })
+    expect(items[6]).toMatchObject({ trigger: 'manual', preTokens: 9, postTokens: 3 })
+    expect(items[8]).toMatchObject({ docs: ['a.pdf'], images: 1, imageData: [{ mediaType: 'image/png', data: 'eA==' }] })
   })
 })

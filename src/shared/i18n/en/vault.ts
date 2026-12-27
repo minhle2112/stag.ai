@@ -98,8 +98,8 @@ const en: EnNamespace<typeof vi> = {
   'graph.noType': 'no type',
   // Note editor
   'editor.placeholder': 'Empty note…',
-  'editor.deleted': 'The note was just deleted or renamed outside the editor (by an agent or another program) while you were editing.',
-  'editor.changed': 'The note was just changed outside the editor (by an agent or another program) while you were editing. Nothing has been overwritten.',
+  'editor.deleted': 'The file was just deleted or renamed outside the editor (by an agent or another program) while you were editing.',
+  'editor.changed': 'The file was just changed outside the editor (by an agent or another program) while you were editing. Nothing has been overwritten.',
   'editor.takeDisk': 'Take the outside version (drop my text)',
   'editor.rewrite': 'Write my version back',
   'editor.keepMine': 'Keep my version (overwrite)',

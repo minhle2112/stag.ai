@@ -214,8 +214,8 @@ export interface ArtifactStat {
 export type ArtifactText = { status: 'ok'; text: string; truncated: boolean } | { status: 'binary' } | { status: 'missing' }
 
 /**
- * Mức tự quyền của agent ('default' = theo cài đặt CLI của người dùng). 'fullAccess' (không sandbox, không hỏi) chỉ có
- * ở Codex và Antigravity (turbo), xem `permissionFits` (agentApi.ts).
+ * Mức tự quyền của agent ('default' = theo cài đặt CLI của người dùng). 'fullAccess' = không sandbox, không hỏi: Claude Code
+ * bypassPermissions, Codex danger-full-access, Antigravity turbo. Agent mới mặc định mức này (người dùng chốt 2026-12-27).
  */
 export type PermissionMode = 'default' | 'acceptEdits' | 'auto' | 'plan' | 'fullAccess'
 
@@ -245,7 +245,7 @@ export interface Agent {
   lastSessionId?: string
   /** kind = 'external': id adapter ngoài (stagAdapter.id). */
   adapterId?: string
-  /** Giao diện ô: 'cli' = terminal (mặc định), 'chat' = ô chat (chỉ Claude Code, xem shared/chat.ts). */
+  /** Giao diện ô: 'cli' = terminal (mặc định), 'chat' = ô chat (Claude Code, Codex, Antigravity; xem shared/chat.ts). */
   cell?: AgentCell
   /** Project của agent (mở phiên trong thư mục project); thiếu = "Chung" (thư mục gốc của workspace). Không đổi được. */
   projectId?: string
@@ -344,6 +344,8 @@ export interface StartAgentRequest {
   task?: string
   /** Ảnh đi cùng `task` (chỉ ô chat). */
   images?: import('./chat').ChatImage[]
+  /** PDF đi cùng `task` (chỉ ô chat Claude). */
+  docs?: import('./chat').ChatDoc[]
   cols: number
   rows: number
 }
@@ -714,6 +716,8 @@ export interface Settings {
   version: 2
   /** 1 = đã đổi khoá phạm vi mặc định từ hỏi sang chỉ cảnh báo (xem normalizeSettings); người dùng chọn lại 'ask' thì giữ. */
   scopeRev: 1
+  /** 1 = đã đổi quyền chọn sẵn cho agent mới từ "theo cài đặt CLI" sang toàn quyền; người dùng chọn lại mức khác thì giữ. */
+  permRev: 1
   app: AppSettings
   workspaces: Record<string, SettingsOverrides>
   agents: Record<string, SettingsOverrides>
@@ -778,7 +782,7 @@ export const DEFAULT_GENERAL: GeneralSettings = {
   claudeThemeSync: true,
   language: 'vi'
 }
-const DEFAULT_CLI: CliAdapterSettings = { enabled: true, path: '', model: '', effort: '', defaultPermission: 'default', extraArgs: '', env: '' }
+const DEFAULT_CLI: CliAdapterSettings = { enabled: true, path: '', model: '', effort: '', defaultPermission: 'fullAccess', extraArgs: '', env: '' }
 export const DEFAULT_ADAPTERS: AdaptersSettings = {
   claude: DEFAULT_CLI,
   codex: DEFAULT_CLI,
@@ -788,6 +792,7 @@ export const DEFAULT_ADAPTERS: AdaptersSettings = {
 export const DEFAULT_SETTINGS: Settings = {
   version: 2,
   scopeRev: 1,
+  permRev: 1,
   app: { general: DEFAULT_GENERAL, compact: DEFAULT_COMPACT, adapters: DEFAULT_ADAPTERS, connectors: { items: [], inherited: {} }, skills: { toggles: {} }, plugins: { toggles: {} }, scope: DEFAULT_SCOPE, agentApi: DEFAULT_AGENT_API, browser: DEFAULT_BROWSER, voice: DEFAULT_VOICE, memory: DEFAULT_MEMORY, computer: DEFAULT_COMPUTER },
   workspaces: {},
   agents: {}
@@ -924,8 +929,10 @@ export interface ViewRect {
 export interface AdapterModel {
   id: string
   label: string
-  /** Mức suy nghĩ model này nhận (rỗng = không rõ). */
+  /** Mức suy nghĩ model này nhận (rỗng = không rõ, trừ khi `noEffort`). */
   efforts: string[]
+  /** Model không nhận mức suy nghĩ nào (agy từ chối mở phiên khi có `--effort`, vd. Orchestrator): đừng cho chọn. */
+  noEffort?: boolean
 }
 
 /** Kết quả kiểm tra một adapter CLI trên máy (Settings → Adapter). */
@@ -938,6 +945,8 @@ export interface AdapterStatus {
   login: { state: 'in' | 'out' | 'unknown'; detail: string }
   /** Model trong cấu hình của người dùng (~/.claude/settings.json, ~/.codex/config.toml), nếu có. */
   configModel: string | null
+  /** Id trong `models` của `configModel`, khi cấu hình ghi tên hiển thị (agy: "Gemini 4 Neon (High)" → `gemini-4-neon`). */
+  configModelId?: string
   models: AdapterModel[]
   /** Lỗi tìm / chạy CLI (tiếng Việt, hiện thẳng cho người dùng). */
   error: string | null
@@ -1002,14 +1011,14 @@ export interface ExternalAdapterStatus {
   checkedAt: string
 }
 
-/** Máy chủ MCP có sẵn trong cấu hình Claude Code / Codex của người dùng (app chỉ bật / tắt, không sửa). */
+/** Máy chủ MCP có sẵn trong cấu hình Claude Code / Codex / Antigravity của người dùng (app chỉ bật / tắt, không sửa). */
 export interface InheritedServer {
-  /** `claude:<tên>` / `codex:<tên>`: khoá bật / tắt trong cài đặt. */
+  /** `claude:<tên>` / `codex:<tên>` / `antigravity:<tên>`: khoá bật / tắt trong cài đặt. */
   key: string
   runtime: CliAdapterId
   name: string
   /** claude.ai = connector của tài khoản Claude; plugin = từ plugin Claude Code; user / local / project = phạm vi `claude mcp add`. */
-  source: 'claude.ai' | 'plugin' | 'user' | 'local' | 'project' | 'codex'
+  source: 'claude.ai' | 'plugin' | 'user' | 'local' | 'project' | 'codex' | 'antigravity'
   /** Lệnh hoặc URL (không có biến môi trường). */
   target: string
   /** Tình trạng CLI báo (vd. "Connected", "Needs authentication"). */
@@ -1133,7 +1142,7 @@ export type ApprovalDecision = 'allow' | 'always' | 'deny'
 
 /** Skill trong thư viện của stag.ai đến từ đâu. */
 export interface SkillSource {
-  kind: 'created' | 'folder' | 'zip' | 'catalog' | 'claude' | 'codex'
+  kind: 'created' | 'folder' | 'zip' | 'catalog' | 'claude' | 'codex' | 'antigravity'
   /** Đường dẫn / slug gốc. */
   from?: string
   at: string
@@ -1167,21 +1176,26 @@ export interface SkillDoc {
   editable: boolean
 }
 
-/** Skill Claude Code / Codex tự nạp (app chỉ bật / tắt cho phiên agent, không sửa). */
+/** Skill Claude Code / Codex / Antigravity tự nạp (app chỉ bật / tắt cho phiên agent, không sửa). */
 export interface InheritedSkill {
   runtime: CliAdapterId
   name: string
   description: string
-  /** user / project / claude.ai / plugin (Claude); user / repo / system / admin (Codex). */
+  /** user / project / claude.ai / plugin (Claude); user / repo / system / admin (Codex); user / project (Antigravity). */
   scope: 'user' | 'project' | 'claude.ai' | 'plugin' | 'repo' | 'system' | 'admin'
   /** Đường dẫn SKILL.md. */
   path: string
-  /** Khoá bật / tắt: `claude:<tên>` / `codex:<tên>`; skill của plugin Claude Code: `claude-plugin:<plugin>` (cả plugin). */
+  /** Khoá bật / tắt: `claude:<tên>` / `codex:<tên>` / `antigravity:<tên thư mục>`; skill của plugin Claude Code: `claude-plugin:<plugin>` (cả plugin). */
   toggleKey: string
   /** Plugin Claude Code chứa skill này. */
   plugin?: string
   /** Codex: người dùng đã tắt trong config.toml của họ. */
   disabledInCli?: boolean
+  /**
+   * Antigravity: agy luôn nạp thư mục chứa skill này (`~/.gemini/antigravity-cli/skills`), app không giấu được. Tắt =
+   * bỏ lệnh `/<tên>` và dặn agent trong luật phiên là không dùng, chứ tên skill vẫn nằm trong danh sách của agy.
+   */
+  softOff?: boolean
 }
 
 export interface SkillScan {

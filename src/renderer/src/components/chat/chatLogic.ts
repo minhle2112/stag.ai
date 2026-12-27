@@ -1,7 +1,8 @@
 // Logic thuần của ô chat (không DOM, không window): áp sự kiện vào danh sách, gom khối, định dạng số liệu, phím gửi,
 // lịch sử ↑, kiểm tra ảnh dán. Tách riêng để vitest chạy trong Node.
-import type { ChatBlock, ChatEvent, ChatImage, ChatItem, ChatState } from '@shared/chat'
+import type { ChatCatalog, ChatBlock, ChatEvent, ChatImage, ChatItem, ChatState } from '@shared/chat'
 import { fmtNumber, fmtTime, t as tr, type PlainKey } from '@shared/i18n'
+import { stepName } from './toolSummary'
 
 type AskItem = Extract<ChatItem, { kind: 'ask' }>
 type ToolBlock = Extract<ChatBlock, { type: 'tool' }>
@@ -17,6 +18,8 @@ export interface ChatSlice {
   state: ChatState
   /** Đã có snapshot / reset từ main (trước đó sự kiện lẻ bị bỏ qua vì snapshot sẽ phủ lên). */
   loaded: boolean
+  /** Lệnh /, model, quyền phiên cho chọn (vắng = chưa biết / không hỗ trợ). */
+  catalog?: ChatCatalog
   /** Tin đã gửi lúc Claude đang bận, chưa thấy main phát lại dưới dạng mục `user` (chip "đang xếp hàng"). */
   queued: string[]
   /** Lỗi gửi gần nhất (hiện trên composer, xoá khi gửi lại). */
@@ -51,6 +54,7 @@ export function applyEvent(map: Record<string, ChatSlice>, ev: ChatEvent): Recor
   if (ev.type === 'reset') {
     return { ...map, [ev.agentId]: { ...(cur ?? emptySlice()), items: ev.items, state: ev.state, loaded: true, queued: [] } }
   }
+  if (ev.type === 'catalog') return { ...map, [ev.agentId]: { ...(cur ?? emptySlice()), catalog: ev.catalog } }
   // Chưa nạp snapshot: sự kiện lẻ đã nằm trong snapshot sắp tới (IPC giữ thứ tự), bỏ qua.
   if (!cur?.loaded) return map
   if (ev.type === 'upsert') {
@@ -62,6 +66,15 @@ export function applyEvent(map: Record<string, ChatSlice>, ev: ChatEvent): Recor
   return { ...map, [ev.agentId]: { ...cur, state: ev.state, queued: idle && cur.queued.length ? [] : cur.queued } }
 }
 
+/** Id tin gần nhất chính người dùng gửi (tin của agent khác / lời mở của app không tính). */
+export function lastUserId(items: readonly ChatItem[]): string | undefined {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i]
+    if (it.kind === 'user' && it.origin === 'user') return it.id
+  }
+  return undefined
+}
+
 /** So sánh sâu hai giá trị JSON (tham số tool, kết quả structured clone: mỗi lần gửi lại là đối tượng mới). */
 export function jsonEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true
@@ -71,6 +84,37 @@ export function jsonEqual(a: unknown, b: unknown): boolean {
   const kb = Object.keys(b as object)
   if (ka.length !== kb.length) return false
   return ka.every((k) => jsonEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
+}
+
+function sameImages(a: ChatImage[] | undefined, b: ChatImage[] | undefined): boolean {
+  if (a === b) return true
+  if ((a?.length ?? 0) !== (b?.length ?? 0)) return false
+  // Ảnh trong kết quả không bao giờ bị sửa tại chỗ: so độ dài + đuôi là đủ, khỏi đọc hết vài MB base64.
+  return (a ?? []).every((x, i) => x.mediaType === b![i].mediaType && x.data.length === b![i].data.length && x.data.slice(-64) === b![i].data.slice(-64))
+}
+
+/** Hai khối vẽ ra giống hệt nhau, kể cả việc bên trong của agent con (main gửi lại cả mục mỗi lần stream: đối tượng mới). */
+export function blockEqual(a: ChatBlock, b: ChatBlock): boolean {
+  if (a === b) return true
+  if (a.type !== b.type) return false
+  if (a.type !== 'tool' || b.type !== 'tool') return jsonEqual(a, b)
+  return (
+    a.toolUseId === b.toolUseId &&
+    a.name === b.name &&
+    a.state === b.state &&
+    a.output === b.output &&
+    a.truncated === b.truncated &&
+    a.taskId === b.taskId &&
+    sameImages(a.images, b.images) &&
+    sameBlocks(a.children, b.children) &&
+    jsonEqual(a.input, b.input)
+  )
+}
+
+function sameBlocks(a: ChatBlock[] | undefined, b: ChatBlock[] | undefined): boolean {
+  if (a === b) return true
+  if ((a?.length ?? 0) !== (b?.length ?? 0)) return false
+  return (a ?? []).every((x, i) => blockEqual(x, b![i]))
 }
 
 /** Tool mà thẻ xin quyền KHÔNG trả lời bằng phím Enter (cần người dùng chọn / duyệt có chủ ý). */
@@ -113,6 +157,14 @@ export type ViewRow =
   | { type: 'notice'; key: string; item: Extract<ChatItem, { kind: 'notice' }> }
   | { type: 'ask'; key: string; item: AskItem }
   | { type: 'text'; key: string; text: string; caret: boolean }
+  /** Suy nghĩ đứng riêng ngoài khối bước (kiểu xem "Suy nghĩ"). */
+  | { type: 'thinking'; key: string; text: string; active: boolean }
+  /** Kết quả lệnh `/`. */
+  | { type: 'command'; key: string; item: Extract<ChatItem, { kind: 'command' }> }
+  /** Mốc nén context. */
+  | { type: 'compact'; key: string; item: Extract<ChatItem, { kind: 'compact' }> }
+  /** Khối / mục loại lạ (main mới hơn giao diện): hiện JSON thay vì nuốt mất. */
+  | { type: 'raw'; key: string; name: string; value: unknown }
   /** Tin assistant đang stream mà chưa có khối nào. */
   | { type: 'answering'; key: string }
   | { type: 'steps'; key: string; entries: StepEntry[] }
@@ -129,13 +181,23 @@ function turnOpen(phase: string): boolean {
   return phase === 'busy' || phase === 'waiting' || phase === 'starting'
 }
 
-export function buildRows(items: ChatItem[], phase: string): ViewRow[] {
+/** Tool ghi file đã chạy xong trong một khối, gồm cả việc của agent con (theo thứ tự gọi, agent con lồng nhau cũng tính). */
+export function fileTools(b: ChatBlock): ToolBlock[] {
+  if (b.type !== 'tool') return []
+  const own = b.state === 'ok' && FILE_TOOLS.has(b.name) ? [b] : []
+  return b.children?.length ? [...own, ...b.children.flatMap(fileTools)] : own
+}
+
+/** `splitThinking`: suy nghĩ thành dòng riêng, chỉ tool gom vào khối bước. */
+export function buildRows(items: ChatItem[], phase: string, opts: { splitThinking?: boolean } = {}): ViewRow[] {
   const rows: ViewRow[] = []
   let steps: Extract<ViewRow, { type: 'steps' }> | null = null
   // Số liệu của lượt đang gom.
   let files: ToolBlock[] = []
   let texts: string[] = []
   let hasAssistant = false
+  // Lượt chỉ chạy lệnh `/` tại chỗ (không gọi model): số liệu của nó vô nghĩa.
+  let localOnly = false
   // Tool đang chờ người dùng duyệt: thẻ xin quyền đã hiện lệnh / diff, không lặp lại thành "Đang chạy…" trong khối bước.
   const asking = new Set<string>()
   for (const it of items) if (it.kind === 'ask' && it.state === 'pending' && it.toolUseId) asking.add(it.toolUseId)
@@ -153,10 +215,12 @@ export function buildRows(items: ChatItem[], phase: string): ViewRow[] {
   const endTurn = (turn: TurnItemT | null, key: string): void => {
     closeSteps()
     if (files.length) rows.push({ type: 'files', key: `f:${key}`, tools: files })
-    if (turn || (hasAssistant && texts.length)) rows.push({ type: 'meta', key: `m:${key}`, turn, copyText: texts.join('\n\n') })
+    const quiet = localOnly && !hasAssistant && turn?.outcome === 'success'
+    if ((turn && !quiet) || (hasAssistant && texts.length)) rows.push({ type: 'meta', key: `m:${key}`, turn, copyText: texts.join('\n\n') })
     files = []
     texts = []
     hasAssistant = false
+    localOnly = false
   }
 
   for (const it of items) {
@@ -165,7 +229,18 @@ export function buildRows(items: ChatItem[], phase: string): ViewRow[] {
         // Tin mới mà lượt trước chưa có mục `turn` (lịch sử cắt ngang): đóng lượt đó lại.
         if (hasAssistant) endTurn(null, it.id)
         closeSteps()
+        localOnly = false
         rows.push({ type: 'user', key: it.id, item: it })
+        break
+      case 'command':
+        closeSteps()
+        localOnly = true
+        rows.push({ type: 'command', key: it.id, item: it })
+        break
+      case 'compact':
+        closeSteps()
+        localOnly = true
+        rows.push({ type: 'compact', key: it.id, item: it })
         break
       case 'notice':
         closeSteps()
@@ -201,14 +276,25 @@ export function buildRows(items: ChatItem[], phase: string): ViewRow[] {
             rows.push({ type: 'text', key, text: b.text, caret: live })
           } else if (b.type === 'thinking') {
             if (!b.text.trim() && !live) return
-            addEntry({ type: 'thinking', key, text: b.text, active: live })
-          } else {
+            if (opts.splitThinking) {
+              closeSteps()
+              rows.push({ type: 'thinking', key, text: b.text, active: live })
+            } else addEntry({ type: 'thinking', key, text: b.text, active: live })
+          } else if (b.type === 'tool') {
             if (b.state === 'running' && asking.has(b.toolUseId)) return
             addEntry({ type: 'tool', key: b.toolUseId || key, block: b })
-            if (b.state === 'ok' && FILE_TOOLS.has(b.name)) files.push(b)
+            files.push(...fileTools(b))
+          } else {
+            closeSteps()
+            rows.push({ type: 'raw', key, name: String((b as { type?: unknown }).type ?? '?'), value: b })
           }
         })
         break
+      }
+      default: {
+        const odd = it as { kind?: unknown; id?: unknown }
+        closeSteps()
+        rows.push({ type: 'raw', key: String(odd.id ?? `raw${rows.length}`), name: String(odd.kind ?? '?'), value: it })
       }
     }
   }
@@ -232,8 +318,7 @@ export function stepsSummary(entries: StepEntry[]): { label: string; chips: stri
       tools++
       if (e.block.state === 'error' || e.block.state === 'denied') failed++
       if (e.block.state === 'running' && !running) running = e.block
-      const m = /^mcp__.+?__(.+)$/.exec(e.block.name)
-      const chip = m ? m[1] : e.block.name
+      const chip = stepName(e.block.name, e.block.input)
       if (!chips.includes(chip)) chips.push(chip)
     }
   }
@@ -247,6 +332,44 @@ export function stepsSummary(entries: StepEntry[]): { label: string; chips: stri
 /** Đang chạy: có tool chưa xong hoặc đang stream suy nghĩ. */
 export function stepsActive(entries: StepEntry[]): boolean {
   return entries.some((e) => (e.type === 'tool' && e.block.state === 'running') || (e.type === 'thinking' && e.active))
+}
+
+function entryEqual(a: StepEntry, b: StepEntry): boolean {
+  if (a.key !== b.key) return false
+  if (a.type === 'tool') return b.type === 'tool' && blockEqual(a.block, b.block)
+  if (a.type === 'thinking') return b.type === 'thinking' && a.text === b.text && a.active === b.active
+  return b.type === 'ask' && (a.item === b.item || (a.item.state === b.item.state && a.item.tool === b.item.tool && jsonEqual(a.item.input, b.item.input)))
+}
+
+/**
+ * Hai dòng vẽ ra giống nhau. buildRows dựng lại cả danh sách mỗi lần có chữ mới, còn mục không đổi giữ nguyên tham chiếu:
+ * so ở đây rẻ, và chỉ dòng thật sự đổi mới vẽ lại.
+ */
+export function rowEqual(a: ViewRow, b: ViewRow): boolean {
+  if (a === b) return true
+  if (a.key !== b.key) return false
+  switch (a.type) {
+    case 'user':
+    case 'notice':
+    case 'ask':
+    case 'command':
+    case 'compact':
+      return b.type === a.type && a.item === b.item
+    case 'text':
+      return b.type === 'text' && a.text === b.text && a.caret === b.caret
+    case 'thinking':
+      return b.type === 'thinking' && a.text === b.text && a.active === b.active
+    case 'answering':
+      return b.type === 'answering'
+    case 'steps':
+      return b.type === 'steps' && a.entries.length === b.entries.length && a.entries.every((e, i) => entryEqual(e, b.entries[i]))
+    case 'files':
+      return b.type === 'files' && a.tools.length === b.tools.length && a.tools.every((t, i) => blockEqual(t, b.tools[i]))
+    case 'meta':
+      return b.type === 'meta' && a.copyText === b.copyText && (a.turn === b.turn || jsonEqual(a.turn, b.turn))
+    case 'raw':
+      return b.type === 'raw' && jsonEqual(a.value, b.value)
+  }
 }
 
 // ---------- số liệu ----------
@@ -308,6 +431,14 @@ export function turnLine(t: { durationMs: number; costUsd?: number; outcome: str
   return parts.length ? parts.join(' · ') : null
 }
 
+/** Vạch nén context: "Đã nén context · 42k → 11k token" (thiếu số nào thì bỏ phần đó). */
+export function compactLine(c: { trigger: 'manual' | 'auto'; preTokens?: number; postTokens?: number }): string {
+  const head = tr(c.trigger === 'auto' ? 'chatView.compact.auto' : 'chatView.compact.manual')
+  if (!c.preTokens) return head
+  const from = tokens(c.preTokens)
+  return `${head} · ${c.postTokens ? tr('chatView.compact.change', { from, to: tokens(c.postTokens) }) : tr('chatView.compact.from', { from })}`
+}
+
 export type CtxTone = 'normal' | 'warn' | 'full'
 
 export interface CtxInfo {
@@ -319,7 +450,7 @@ export interface CtxInfo {
 }
 
 /** 85382 → "85k". (Bản gọn của status.formatTokens, để file này không kéo theo module khác.) */
-function tokens(n: number): string {
+export function tokens(n: number): string {
   if (n >= 1_000_000) return `${+(n / 1_000_000).toFixed(1)}M`
   if (n >= 1000) return `${Math.round(n / 1000)}k`
   return String(Math.round(n))

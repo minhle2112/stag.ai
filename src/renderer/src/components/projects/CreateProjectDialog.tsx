@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import type { PlainKey } from '@shared/i18n'
 import { agentNameProblem, sameAgentName } from '@shared/agentName'
 import { autoFolder, copyTeam, folderClash, normFolder, projectNameProblem, projectNoteRel, projectOf, teamPreset, type TeamPreset } from '@shared/projects'
-import type { Agent, ProjectTeamMember, WorkspaceFolder } from '@shared/types'
+import { CLI_ADAPTERS } from '@shared/settings'
+import type { Agent, CliAdapterId, ProjectTeamMember, WorkspaceFolder } from '@shared/types'
+import { CLI_LABEL } from '../../kinds'
 import { useAgents } from '../../store/agents'
 import { useUi } from '../../store/ui'
 import { useWorkspaces } from '../../store/workspaces'
@@ -328,19 +330,21 @@ function Dialog({ wsId, folder: hintFolder }: { wsId: string; folder?: string })
                   {teamErrors[i] && <div className="mt-0.5 text-[12px] text-danger">{teamErrors[i]}</div>}
                 </div>
                 {m.cloneOf ? (
-                  <span className="pt-1.5 text-[12px] text-dim">{t('projects.create.asOriginal', { kind: m.kind === 'codex' ? 'Codex' : m.kind === 'antigravity' ? 'Antigravity' : 'Claude Code' })}</span>
+                  <span className="pt-1.5 text-[12px] text-dim">{t('projects.create.asOriginal', { kind: CLI_LABEL[m.kind] })}</span>
                 ) : (
                   <select
                     value={m.kind}
                     onChange={(e) => {
-                      const kind = e.target.value as 'claude' | 'codex' | 'antigravity'
+                      const kind = e.target.value as CliAdapterId
                       setTeam((cur) => cur.map((m, j) => (j === i ? { ...m, kind } : m)))
                     }}
                     className="rounded-md border border-line-2 bg-bg px-1.5 py-1.5 text-[12px]"
                   >
-                    <option value="claude">Claude Code</option>
-                    <option value="codex">Codex</option>
-                    <option value="antigravity">Antigravity</option>
+                    {CLI_ADAPTERS.map((id) => (
+                      <option key={id} value={id}>
+                        {CLI_LABEL[id]}
+                      </option>
+                    ))}
                   </select>
                 )}
               </div>

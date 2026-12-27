@@ -5,6 +5,7 @@ import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { copyFile, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { connectorSecrets, OAUTH_SECRET_PREFIX, parseMcpJson } from '@shared/connectors'
+import { CLI_ADAPTERS } from '@shared/settings'
 import type { ApprovalDecision, CliAdapterId, ConnectRequest, ConnectResult, Connector, ConnectorImport, ConnectorTestResult, SkillImportResult, SkillsList } from '@shared/types'
 import { independentSessionEnv } from './adapters'
 import { importInherited, inheritedConfig, scanInherited, testConnector } from './connectors'
@@ -15,13 +16,14 @@ import { connectFromCatalog } from './connect'
 import { readSkillDir, scanSkills, type SkillLibrary } from './skills'
 import type { PluginCallContext, PluginHost } from './plugins'
 import type { PluginInstallRequest, PluginScaffoldRequest } from '@shared/plugins'
-import type { ChatPermissionAnswer, ChatSendRequest } from '@shared/chat'
+import type { ChatControl, ChatPermissionAnswer, ChatSendRequest } from '@shared/chat'
 import type { AdapterInstallRequest, AppMeta, InstalledAdapterPatch, AppSettingsPatch, BroadcastRequest, CreateAgentRequest, CreateProjectRequest, CreateWorkspaceRequest, GridLayout, OverrideLevel, SettingsOverridesPatch, StartAgentRequest, ViewRect, Workspace } from '@shared/types'
 import type { AdapterService } from './adapters'
 import type { AgentService } from './agents'
 import type { ExternalAdapterStore } from './externalAdapters'
 import { artifactPath, isRunnableFile, type ArtifactLog } from './artifacts'
 import { artifactThumb } from './artifactThumb'
+import { readForEdit, writeEdit } from './fileEdit'
 import { allFiles, changes, diff, listDir, searchText } from './files'
 import { today } from './fsutil'
 import type { ArtifactStore } from './artifactStore'
@@ -122,6 +124,16 @@ export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents
   ipcMain.handle(IPC.chatSend, (_e, req: ChatSendRequest) => agents.chatSend(req))
   ipcMain.handle(IPC.chatInterrupt, (_e, agentId: string) => agents.chatInterrupt(agentId))
   ipcMain.handle(IPC.chatPermission, (_e, a: ChatPermissionAnswer) => agents.chatPermission(a))
+  ipcMain.handle(IPC.chatControl, (_e, agentId: string, c: ChatControl) => agents.chatControl(agentId, c))
+  ipcMain.handle(IPC.chatContext, (_e, agentId: string) => agents.chatContext(agentId))
+  // Đường dẫn lấy từ hộp chọn của Windows ở đây, không nhận từ renderer: thêm thư mục là mở rộng quyền đọc / sửa của agent.
+  ipcMain.handle(IPC.chatAddFolder, async (e, agentId: string) => {
+    const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender)!, { title: t('chat.addFolder.pick'), properties: ['openDirectory'] })
+    const dir = r.canceled ? undefined : r.filePaths[0]
+    if (!dir) return null
+    await agents.chatAddFolder(agentId, dir)
+    return dir
+  })
   ipcMain.handle(IPC.agentStop, (_e, agentId: string) => agents.stop(agentId))
   ipcMain.handle(IPC.agentExport, async (e, agentId: unknown, to: unknown) => {
     const { name, text } = await agents.exportChat(String(agentId))
@@ -206,6 +218,11 @@ export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents
   ipcMain.handle(IPC.filesDiff, (_e, workspaceId: string, file: { rel?: unknown; from?: unknown; status?: unknown } | null) =>
     diff(ws(workspaceId), { rel: relArg(file?.rel), from: typeof file?.from === 'string' ? file.from : undefined, status: String(file?.status) as ChangeStatus })
   )
+  ipcMain.handle(IPC.filesRead, (_e, workspaceId: string, rel: unknown) => readForEdit(ws(workspaceId), relArg(rel)))
+  ipcMain.handle(IPC.filesWrite, (_e, workspaceId: string, rel: unknown, text: unknown, base: unknown) => {
+    if (typeof text !== 'string' || (base !== null && typeof base !== 'string')) throw new Error(t('files.notEditable'))
+    return writeEdit(ws(workspaceId), relArg(rel), text, base)
+  })
   // Tab Sản phẩm.
   ipcMain.handle(IPC.productList, (_e, workspaceId: string) => products.snapshot(ws(workspaceId)))
   ipcMain.handle(IPC.productBlocks, (_e, workspaceId: string, id: string, v: number) => products.blocks(ws(workspaceId), id, v))
@@ -293,7 +310,7 @@ export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents
   ipcMain.handle(IPC.connectorRemove, (_e, id: string) => settings.removeConnector(String(id)))
   ipcMain.handle(IPC.connectorImport, (_e, text: string) => saveImport(parseMcpJson(String(text ?? ''), takenIds())))
   ipcMain.handle(IPC.connectorCopy, async (_e, runtime: CliAdapterId, name: string, workspaceId?: string) => {
-    if (runtime !== 'claude' && runtime !== 'codex') throw new Error(t('app.error.badCli'))
+    if (!CLI_ADAPTERS.includes(runtime)) throw new Error(t('app.error.badCli'))
     const exe = runtime === 'codex' ? (await adapters.exe('codex')).path : ''
     const config = await inheritedConfig(runtime, String(name), exe, cwdOf(workspaceId), cliEnv(runtime))
     if (!config) throw new Error(t('app.error.copyConfig', { name: String(name) }))
@@ -334,11 +351,12 @@ export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents
     approvals.answer(String(id), decision)
   })
   ipcMain.handle(IPC.connectorScan, async (_e, runtime: CliAdapterId, workspaceId?: string) => {
-    if (runtime !== 'claude' && runtime !== 'codex') throw new Error(t('app.error.badCli'))
+    if (!CLI_ADAPTERS.includes(runtime)) throw new Error(t('app.error.badCli'))
     const cwd = cwdOf(workspaceId)
-    let exe: string
+    // Antigravity: chỉ đọc file cấu hình, không cần chạy agy.
+    let exe = ''
     try {
-      exe = (await adapters.exe(runtime)).path
+      if (runtime !== 'antigravity') exe = (await adapters.exe(runtime)).path
     } catch (e) {
       return { runtime, cwd, servers: [], error: (e as Error).message, scannedAt: new Date().toISOString() }
     }
@@ -393,11 +411,11 @@ export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents
   })
   ipcMain.handle(IPC.skillsInstall, async (_e, slug: string) => imported(await skills.installCatalog(String(slug))))
   ipcMain.handle(IPC.skillsCopy, async (_e, runtime: CliAdapterId, path: string) => {
-    if (runtime !== 'claude' && runtime !== 'codex') throw new Error(t('app.error.badCli'))
+    if (!CLI_ADAPTERS.includes(runtime)) throw new Error(t('app.error.badCli'))
     return imported(await skills.importDir(dirname(skillMdPath(path)), { kind: runtime, from: path }))
   })
   ipcMain.handle(IPC.skillsScan, (_e, runtime: CliAdapterId, workspaceId?: string) => {
-    if (runtime !== 'claude' && runtime !== 'codex') throw new Error(t('app.error.badCli'))
+    if (!CLI_ADAPTERS.includes(runtime)) throw new Error(t('app.error.badCli'))
     return scanSkills(runtime, cwdOf(workspaceId), async () => (await adapters.exe('codex')).path, cliEnv(runtime))
   })
   ipcMain.handle(IPC.skillsReveal, async (_e, target: string) => {

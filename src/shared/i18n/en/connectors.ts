@@ -88,7 +88,7 @@ const en: EnNamespace<typeof vi> = {
 
   // Trang Connector (ConnectorsSection.tsx)
   'section.title': 'Connectors (MCP)',
-  'section.desc': 'MCP servers give agents extra tools. The app adds them to Claude Code and Codex sessions, and to external adapters that read an MCP file. Tokens / API keys live in Secrets and are passed as environment variables, never on the command line.',
+  'section.desc': 'MCP servers give agents extra tools. The app adds them to Claude Code, Codex and Antigravity sessions, and to external adapters that read an MCP file. Tokens / API keys live in Secrets and are passed as environment variables, never on the command line.',
   'tab.connected': 'Connected',
   'tab.connectedTip': 'stag.ai connectors and servers already set up in the CLIs',
   'tab.browse': 'Catalog',
@@ -112,13 +112,14 @@ const en: EnNamespace<typeof vi> = {
   'inherited.claudeHelp': 'Servers {runtime} loads by itself: claude.ai connectors, plugins, claude mcp add, the project\'s .mcp.json. Scanning runs claude mcp list (checks connections, uses no quota). Turning one off here only affects stag.ai agent sessions.',
   'inherited.claudeHelpWs': 'Servers {runtime} loads by itself: claude.ai connectors, plugins, claude mcp add, the project\'s .mcp.json (from the folder of workspace {workspace}). Scanning runs claude mcp list (checks connections, uses no quota). Turning one off here only affects stag.ai agent sessions.',
   'inherited.codexHelp': 'Servers in ~/.codex/config.toml (and the project\'s .codex/config.toml). Turning one off here only affects stag.ai agent sessions.',
+  'inherited.antigravityHelp': 'Servers you added in Antigravity (~/.gemini/config/mcp_config.json). Turning one off here only affects stag.ai agent sessions.',
   'inherited.scanning': 'Scanning…',
   'inherited.rescan': 'Rescan',
   'inherited.scan': 'Scan',
   'inherited.scannedAt': 'Scanned at {time} in {folder}',
   'inherited.none': 'No servers.',
   'inherited.pressScan': 'Click Scan to see them.',
-  'inherited.copyTip': 'Copy as a stag.ai connector (also works with Codex / external adapters)',
+  'inherited.copyTip': 'Copy as a stag.ai connector (works with every kind of agent)',
   'detail.back': 'All connectors',
   'detail.removed': 'This connector was removed.',
   'detail.levelHint': 'The switch on the right applies to {level} (change the level at the top of the page). Config edits apply everywhere; running sessions keep their current setup.',
@@ -251,11 +252,13 @@ const en: EnNamespace<typeof vi> = {
   'form.clientSecret': 'Client secret (if any)',
   'form.server': 'Server: {url}',
   'form.guide': 'Guide ↗',
-  'review.desc': 'Actions an agent wants to run need your approval first: allow once, always allow (the tool switches to "Auto-allow"), or deny. This applies to connector tools set to "Ask first" in Claude Code sessions; if nobody answers within {minutes} minutes, the agent asks in its terminal. Codex asks in its own terminal.',
+  'review.desc': 'Actions an agent wants to run need your approval first: allow once, always allow (the tool switches to "Auto-allow"), or deny. This applies to connector tools set to "Ask first" in Claude Code sessions; if nobody answers within {minutes} minutes, the agent asks in its terminal. Codex and Antigravity ask in their own cells.',
   'review.empty': 'Nothing is waiting for your approval.',
   'review.wants': '{agent} wants to use {name}',
   'review.left': '{time} left',
-  'review.always': 'Always allow'
+  'review.always': 'Always allow',
+  'inherited.agyOn': 'Enabled in mcp_config.json',
+  'inherited.agyOff': 'Disabled in mcp_config.json'
 }
 
 export default en

@@ -47,12 +47,18 @@ export function WindowList({
   items,
   loading,
   sel,
+  id,
+  firstOption = 0,
   onHover,
   onPick
 }: {
   items: ComputerWindow[]
   loading: boolean
   sel: number
+  /** Id của danh sách và tiền tố id các dòng (ô nhập trỏ tới cho trình đọc màn hình). */
+  id?: string
+  /** Số của dòng đầu trong id (danh sách nằm sau một danh sách khác). */
+  firstOption?: number
   onHover: (i: number) => void
   onPick: (w: ComputerWindow) => void
 }): React.JSX.Element {
@@ -64,17 +70,19 @@ export function WindowList({
   if (loading) return <div className="px-3 py-2 text-[12px] text-dim">{t('computer.picker.loading')}</div>
   if (!items.length) return <div className="px-3 py-2 text-[12px] text-dim">{t('computer.picker.empty')}</div>
   return (
-    <ul ref={ref} role="listbox" className="max-h-64 overflow-y-auto py-1">
+    <ul ref={ref} id={id && `${id}-w`} role="listbox" aria-label={t('computer.picker.title')} className="max-h-64 overflow-y-auto py-1">
       {items.map((w, i) => {
         const blocked = w.tier === 'blocked'
         return (
           <li
             key={w.id}
             data-i={i}
+            id={id && `${id}-${firstOption + i}`}
             role="option"
             aria-selected={i === sel}
             aria-disabled={blocked}
-            onMouseEnter={() => onHover(i)}
+            // Không dùng mouseenter: bảng hiện ra (hoặc cuộn) dưới con trỏ đang để yên cũng bắn sự kiện đó và cướp dòng đang chọn.
+            onMouseMove={() => i !== sel && onHover(i)}
             onMouseDown={(e) => {
               // Không để ô nhập mất focus (con trỏ ở chỗ @).
               e.preventDefault()

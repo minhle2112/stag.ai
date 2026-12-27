@@ -89,7 +89,7 @@ const DiffRows = memo(function DiffRows({ lines, rel }: { lines: DiffLine[]; rel
               )
             }
             return (
-              <div key={i} className={`flex ${TINT[l.t]}`}>
+              <div key={i} data-ln={l.b ?? l.a} className={`flex ${TINT[l.t]}`}>
                 {/* Cột số đứng yên khi cuộn ngang: nền đặc che chữ trôi qua, rồi phủ lại màu của dòng. */}
                 <span className="sticky left-0 z-[1] flex shrink-0 bg-bg select-none">
                   <span className={`flex gap-2 pl-3 text-dim ${TINT[l.t]}`}>

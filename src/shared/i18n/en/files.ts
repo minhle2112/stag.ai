@@ -23,7 +23,12 @@ const en: EnNamespace<typeof vi> = {
   'noFiles': 'Empty folder',
   'readFailed': "Couldn't read",
   'openFailed': "Couldn't open",
-  'firstOnly': { one: 'First {count} result', other: 'First {count} results' }
+  'firstOnly': { one: 'First {count} result', other: 'First {count} results' },
+  'view': 'View',
+  'edit': 'Edit',
+  'notEditable': "This file can't be edited in the app",
+  'tooBig': 'This file is too large to edit in the app',
+  'emptyFile': 'Empty file'
 }
 
 export default en

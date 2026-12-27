@@ -2,7 +2,7 @@
 export default {
   title: 'Khoá phạm vi',
 
-  // ScopeAskDialog (Codex: app hỏi người dùng)
+  // ScopeAskDialog (Codex, Antigravity: app hỏi người dùng)
   'ask.allow': 'Cho sửa',
   'ask.wantsRun': 'Agent {name} muốn chạy lệnh có thể sửa {file}:',
   'ask.wantsEdit': 'Agent {name} muốn sửa:',
@@ -17,7 +17,7 @@ export default {
   // Cài đặt → Khoá phạm vi
   desc: 'Mỗi việc đang mở của agent giữ một vùng code: phạm vi agent khai khi nhận việc (task_start) cộng các file agent đó đã sửa. Agent khác định sửa vào vùng đó thì app làm theo chế độ dưới đây; việc xong hoặc bị bỏ thì nhả khoá. Thay đổi có tác dụng ngay, cả với phiên đang chạy.',
   'mode.ask': 'Hỏi bạn',
-  'mode.askDesc': 'Claude hỏi ngay trong terminal của nó (hộp xin quyền, kèm lý do); Codex: app hiện hộp thoại, chờ bạn cho sửa hay từ chối.',
+  'mode.askDesc': 'Claude hỏi ngay trong terminal của nó (hộp xin quyền, kèm lý do); Codex và Antigravity: app hiện hộp thoại, chờ bạn cho sửa hay từ chối.',
   'mode.block': 'Chặn luôn',
   'mode.blockDesc':
     'Không bao giờ hỏi bạn: agent bị từ chối và tự bàn với agent kia (xem việc của nó, nhắn nhờ thu hẹp phạm vi hay báo khi xong), trong lúc chờ thì làm phần khác của việc mình.',

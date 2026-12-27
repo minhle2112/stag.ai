@@ -42,12 +42,13 @@ export default {
   'source.catalog': 'Từ danh mục',
   'source.claude': 'Chép từ Claude Code',
   'source.codex': 'Chép từ Codex',
+  'source.antigravity': 'Chép từ Antigravity',
   'import.added': 'Đã thêm: {names}.',
   'import.skipped': 'Bỏ qua: {items}.',
   'import.nothing': 'Không có gì để thêm.',
   'section.title': 'Skill',
   'section.desc':
-    'Skill = thư mục có SKILL.md: hướng dẫn agent tự mở khi việc khớp mô tả. Skill trong thư viện của stag.ai dùng được cho Claude Code, Codex và adapter ngoài; skill có sẵn của từng CLI chỉ tắt bớt được cho phiên agent.',
+    'Skill = thư mục có SKILL.md: hướng dẫn agent tự mở khi việc khớp mô tả. Skill trong thư viện của stag.ai dùng được cho Claude Code, Codex, Antigravity và adapter ngoài; skill có sẵn của từng CLI chỉ tắt bớt được cho phiên agent.',
   'tab.installed': 'Đã cài',
   'tab.installedCount': 'Đã cài · {count}',
   'tab.installedTip': 'Thư viện của stag.ai và skill có sẵn trong CLI',
@@ -75,6 +76,9 @@ export default {
     '~/.claude/skills, skill đồng bộ từ claude.ai, .claude/skills của dự án, plugin đã bật. Skill của plugin chỉ tắt được cả plugin. Tắt ở đây chỉ áp dụng cho phiên agent của stag.ai.',
   'inherited.helpCodex':
     '~/.codex/skills, ~/.agents/skills, .agents/skills của dự án, skill hệ thống của Codex (danh sách do chính Codex trả, không tốn quota). Tắt ở đây chỉ áp dụng cho phiên agent của stag.ai.',
+  'inherited.helpAntigravity':
+    'Skill agy tự nạp: ~/.gemini/config/skills, ~/.gemini/antigravity-cli/skills, ~/.gemini/skills, ~/.agents/skills và .agents/skills của dự án. Skill kèm sẵn trong agy không tắt được ở đây. Tắt ở đây chỉ áp dụng cho phiên agent của stag.ai.',
+  'inherited.softOff': 'tắt = agent được dặn không dùng, tên skill vẫn hiện với agy',
   'inherited.title': 'Có sẵn trong {runtime}',
   'inherited.scanning': 'Đang quét…',
   'inherited.rescan': 'Quét lại',
@@ -104,7 +108,7 @@ export default {
   'detail.allAgents': 'Mọi agent',
   'detail.openInstalled': 'Mở bản đã cài',
   'detail.claudeDup':
-    'Claude Code đã có skill tên "{name}" (của bạn / claude.ai / dự án): phiên Claude dùng bản đó, bản này chỉ vào phiên Codex / adapter ngoài. Đổi tên nếu muốn dùng bản này cho Claude.',
+    'Claude Code đã có skill tên "{name}" (của bạn / claude.ai / dự án): phiên Claude dùng bản đó, bản này chỉ vào phiên Codex / Antigravity / adapter ngoài. Đổi tên nếu muốn dùng bản này cho Claude.',
   'detail.unsaved': 'Chưa lưu · Ctrl+S để lưu',
   'detail.noChanges': 'Không có thay đổi',
   'detail.reading': 'Đang đọc…',
@@ -121,7 +125,7 @@ export default {
   'detail.usedCli': 'Chỉ phiên {runtime}.',
   'detail.usedCliPlugin': 'Chỉ phiên {runtime}. Tắt = tắt cả plugin.',
   'detail.usedLib':
-    'Claude Code (nạp qua thư mục riêng của phiên), Codex và adapter ngoài (liệt kê trong luật phiên, agent tự mở SKILL.md).',
+    'Claude Code (nạp qua thư mục riêng của phiên), Codex, Antigravity và adapter ngoài (liệt kê trong luật phiên, agent tự mở SKILL.md).',
   'detail.copyToLibrary': 'Chép vào thư viện',
   'detail.deleteConfirm': 'Bấm lần nữa để xoá',
   'detail.delete': 'Xoá skill',

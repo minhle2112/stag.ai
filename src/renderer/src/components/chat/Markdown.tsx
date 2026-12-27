@@ -46,13 +46,13 @@ function onClick(e: React.MouseEvent<HTMLDivElement>, scope: Scope): void {
   openLink(e, target, scope)
 }
 
-/** Chữ markdown của assistant. `caret` = đang stream (con trỏ nhấp nháy cuối chữ). */
-export const Markdown = memo(function Markdown({ text, caret }: { text: string; caret?: boolean }): React.JSX.Element {
+/** Chữ markdown của assistant. `caret` = đang stream (con trỏ nhấp nháy cuối chữ). `breaks` = giữ xuống dòng đơn. */
+export const Markdown = memo(function Markdown({ text, caret, breaks }: { text: string; caret?: boolean; breaks?: boolean }): React.JSX.Element {
   // Nút Sao chép trong HTML theo ngôn ngữ giao diện: đổi ngôn ngữ thì dựng lại.
   const locale = useLocale()
   const scope = useContext(PathScope)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const html = useMemo(() => renderChatMarkdown(text, { caret }), [text, caret, locale])
+  const html = useMemo(() => renderChatMarkdown(text, { caret, breaks }), [text, caret, breaks, locale])
   // `html` do chatMarkdown.ts sinh: html:false nên chữ thô trong tin đã bị escape, chỉ có thẻ do ta thêm.
   return (
     <div

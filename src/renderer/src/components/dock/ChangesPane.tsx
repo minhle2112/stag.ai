@@ -3,6 +3,7 @@ import type { ChangedFile, Changes, ChangeStatus } from '@shared/files'
 import type { Workspace } from '@shared/types'
 import { useT } from '../../i18n'
 import { openFile } from '../../store/dock'
+import { SelectionAsk } from '../ask/SelectionAsk'
 import { Icon, type IconName } from '../Icon'
 import { IconButton } from '../shell/IconButton'
 import { placeKey, splitRel, totals, useChanges } from './changes'
@@ -18,11 +19,12 @@ const openMemo = new Map<string, Record<string, boolean>>()
 /** Tab Thay đổi của khung bên: mọi file chưa commit của `base`, mỗi file một phần gập được chứa diff. */
 export function ChangesPane({ ws, base }: { ws: Workspace; base: string }): React.JSX.Element {
   const key = placeKey(ws.id, base)
-  return <ChangesList key={key} memoKey={key} wsId={ws.id} base={base} />
+  return <ChangesList key={key} memoKey={key} ws={ws} base={base} />
 }
 
-function ChangesList({ wsId, base, memoKey }: { wsId: string; base: string; memoKey: string }): React.JSX.Element {
+function ChangesList({ ws, base, memoKey }: { ws: Workspace; base: string; memoKey: string }): React.JSX.Element {
   const t = useT()
+  const wsId = ws.id
   const [open, setOpenState] = useState<Record<string, boolean> | null>(() => openMemo.get(memoKey) ?? null)
   const setOpen = (next: Record<string, boolean>): void => {
     openMemo.set(memoKey, next)
@@ -106,7 +108,9 @@ function ChangesList({ wsId, base, memoKey }: { wsId: string; base: string; memo
         {files.length > 0 && <IconButton icon="updown" size="s" tip={anyOpen ? t('panel.changes.collapse') : t('panel.changes.expand')} onClick={toggleAll} />}
         <IconButton icon="ref" size="s" tip={t('common.refresh')} onClick={() => void refresh()} className={spin ? '[&_svg]:animate-spin' : ''} />
       </div>
-      <div data-changes className="min-h-0 flex-1 overflow-y-auto">
+      <div className="relative min-h-0 flex-1">
+        <SelectionAsk ws={ws} />
+        <div data-changes className="h-full overflow-y-auto">
         {!data ? (
           error && <Blank icon="info" text={error} />
         ) : data.status === 'noRepo' ? (
@@ -123,6 +127,7 @@ function ChangesList({ wsId, base, memoKey }: { wsId: string; base: string; memo
             {data.more && <div className="px-3 py-3 text-[12px] text-dim">{t('panel.changes.more')}</div>}
           </>
         )}
+        </div>
       </div>
     </div>
   )
@@ -177,7 +182,7 @@ function FileSection({
   const { dir, name } = splitRel(file.rel, base)
   const [letter, color] = LETTER[file.status]
   return (
-    <section className="border-b border-line">
+    <section data-rel={file.rel} className="border-b border-line">
       <div className="group/file sticky top-0 z-[2] flex items-center bg-bg pr-2 hover:bg-panel-2">
         <button type="button" onClick={onToggle} aria-expanded={open} className="flex h-9 min-w-0 flex-1 items-center gap-2 pr-2 pl-2.5 text-left">
           <Icon name={open ? 'cd' : 'cr'} size="s" className="text-dim" />

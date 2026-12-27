@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { isCliKind } from '@shared/agentApi'
 import { agentKind, type Workspace } from '@shared/types'
 import { useT } from '../../i18n'
 import { useAgents } from '../../store/agents'
@@ -18,9 +19,8 @@ export function ShareButton({ ws }: { ws: Workspace }): React.JSX.Element {
   const agent = useFocusedAgent(ws.id)
   const running = useAgents((s) => !!agent && !!s.byWs[ws.id]?.running[agent.id])
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
-  // Chỉ Claude và Codex ghi hội thoại mà app đọc được.
-  const kind = agent && agentKind(agent)
-  const ready = !!agent && (kind === 'claude' || kind === 'codex') && (running || !!agent.lastSessionId)
+  // Terminal thường và adapter ngoài không ghi hội thoại mà app đọc được.
+  const ready = !!agent && isCliKind(agentKind(agent)) && (running || !!agent.lastSessionId)
   const close = useCallback(() => {
     anchor?.focus()
     setAnchor(null)

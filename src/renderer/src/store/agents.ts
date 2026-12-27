@@ -1,11 +1,14 @@
 import { create } from 'zustand'
+import type { ChatDoc } from '@shared/chat'
 import { emptyGrid } from '@shared/grid'
 import { CHUNG, placeOf } from '@shared/projects'
 import { agentKind, type Agent, type AgentCell, type AgentRun, type CreateAgentRequest, type GridLayout, type GridMode } from '@shared/types'
+import { composeBody } from '../components/chat/composerLogic'
 import { addCell, cells, findCell, leaves, reconcile, removeCell, setMode, swapCells, widgetKey } from '../layout'
 import { bindPty, disposeTerminal, focusTerminal, onAgentExit, startTerminalBus, terminalSize, terminalText } from '../terminals'
+import { NO_QUOTES, useChatUi, type ChatQuote } from './chatUi'
 import { dockNow, openPane, paneType } from './dock'
-import { drafts, draftText, focusStopped, setDraftImages, setDraftText, type Attached } from './drafts'
+import { drafts, draftText, focusStopped, setDraftDocs, setDraftImages, setDraftText, type Attached } from './drafts'
 import { coalesce } from './sync'
 import { useUi } from './ui'
 import { useWorkspaces } from './workspaces'
@@ -22,7 +25,7 @@ export interface WorkspaceAgents {
   running: Record<string, AgentRun>
   /** Agent đang khởi động (chờ main tạo tiến trình). */
   starting: Record<string, boolean>
-  /** Agent vừa tạo: ô sẽ tự mở phiên mới khi đã gắn terminal và biết kích thước. */
+  /** Agent vừa tạo / được agent khác mở: phiên sắp tự mở (xem autoStartSoon). */
   autoStart: Record<string, boolean>
   errors: Record<string, string>
   /** Mã ô đang chọn: id agent, hoặc widgetKey(...) với ô widget (xem layout.ts). */
@@ -124,8 +127,26 @@ interface AgentsState {
 /** Phiên thoát trong chừng này sau khi mở coi như mở không thành: trả lại việc đã gõ, hiện lời CLI in ra. */
 const EARLY_EXIT_MS = 15_000
 
-/** Lần mở phiên gần nhất của agent (việc + ảnh đã gửi); `stopped` = người dùng tự dừng. */
-const launches = new Map<string, { at: number; task?: string; images: Attached[]; stopped?: boolean }>()
+/** Lần mở phiên gần nhất của agent (việc + ảnh, PDF, trích dẫn đã gửi); `stopped` = người dùng tự dừng. */
+const launches = new Map<string, { at: number; task?: string; images: Attached[]; docs: ChatDoc[]; quotes: readonly ChatQuote[]; stopped?: boolean }>()
+
+/** Chờ ô mới kịp gắn terminal tối đa chừng này rồi mở phiên. */
+const PAINT_WAIT_MS = 300
+
+/**
+ * Gọi `fn` ở khung hình kế tiếp. Màn hình tắt / khoá, cửa sổ thu nhỏ, bị che hay nằm dưới khay thì Chromium không chạy
+ * requestAnimationFrame cho tới khi người dùng quay lại, nên có hẹn giờ dự phòng.
+ */
+function soon(fn: () => void): void {
+  let done = false
+  const run = (): void => {
+    if (done) return
+    done = true
+    fn()
+  }
+  requestAnimationFrame(run)
+  setTimeout(run, PAINT_WAIT_MS)
+}
 
 /** Trả việc của lần mở vừa hỏng về bản nháp (trừ khi người dùng đã gõ chữ khác). */
 function giveBack(agentId: string): void {
@@ -133,6 +154,8 @@ function giveBack(agentId: string): void {
   if (!l?.task || draftText(agentId)) return
   setDraftText(agentId, l.task)
   if (l.images.length) setDraftImages(agentId, l.images)
+  if (l.docs.length) setDraftDocs(agentId, l.docs)
+  for (const q of l.quotes) useChatUi.getState().addQuote(agentId, q)
 }
 
 function errMsg(e: unknown): string {
@@ -180,6 +203,16 @@ export const useAgents = create<AgentsState>((set, get) => {
     openPane(wsId, `term:${agentId}`, true)
   }
 
+  /**
+   * Tự mở phiên cho agent đã đánh dấu `autoStart`. Nằm ở đây chứ không ở lưới ô: agent phải chạy cả khi workspace / tab
+   * project của nó chưa ai mở, vì việc giao giữa các agent không được chờ người dùng. Ô chưa hiện thì terminal chạy với
+   * cỡ đoán (terminalSize) và được canh lại lúc mở ô.
+   */
+  const autoStartSoon = (wsId: string, agentId: string): void =>
+    soon(() => {
+      if (get().byWs[wsId]?.autoStart[agentId]) void get().start(wsId, agentId, false)
+    })
+
   startTerminalBus()
   // Agent khác vừa tạo agent này (Agent API, người dùng đã xác nhận): thêm vào danh sách, thêm ô vào cuối lưới và tự
   // mở phiên (như tạo từ hộp thoại). Workspace chưa tải thì tải trước (snapshot đã có agent mới).
@@ -194,6 +227,7 @@ export const useAgents = create<AgentsState>((set, get) => {
     if (agentKind(agent) === 'terminal') return openTerminalFor(wsId, agent.id)
     placeCell(wsId, agent)
     patch(wsId, (cur) => ({ autoStart: { ...cur.autoStart, [agent.id]: true } }))
+    autoStartSoon(wsId, agent.id)
   })
   // Agent khác làm thay người dùng (Agent API): đổi thông tin, mở ô + phiên, hoặc đã xoá agent ở main.
   window.stag.agent.onApiEvent(async (e) => {
@@ -212,7 +246,9 @@ export const useAgents = create<AgentsState>((set, get) => {
       if (agentKind(agent) === 'terminal') return openTerminalFor(e.workspaceId, agent.id)
       const fresh = !w.running[e.agentId] && !w.starting[e.agentId]
       placeCell(e.workspaceId, agent)
-      if (fresh) patch(e.workspaceId, (cur) => ({ autoStart: { ...cur.autoStart, [e.agentId]: true } }))
+      if (!fresh) return
+      patch(e.workspaceId, (cur) => ({ autoStart: { ...cur.autoStart, [e.agentId]: true } }))
+      autoStartSoon(e.workspaceId, e.agentId)
       return
     }
     // removed: như remove() nhưng main đã xoá xong.
@@ -358,6 +394,7 @@ export const useAgents = create<AgentsState>((set, get) => {
       }))
       persist(wsId, place, layout)
       userReveal(wsId, agent.id)
+      autoStartSoon(wsId, agent.id)
       return agent
     },
 
@@ -397,14 +434,20 @@ export const useAgents = create<AgentsState>((set, get) => {
         delete errors[agentId]
         return { starting: { ...cur.starting, [agentId]: true }, autoStart, errors }
       })
-      // Việc (và ảnh, ở ô chat) đã gửi đi thì bỏ khỏi bản nháp; phiên không mở được thì trả lại trước khi ô hiện lại.
+      // Việc (và ảnh, PDF, trích dẫn, ở ô chat) đã gửi đi thì bỏ khỏi bản nháp; phiên không mở được thì trả lại trước khi ô hiện lại.
       const chat = w.agents.find((a) => a.id === agentId)?.cell === 'chat'
       const images = task && chat ? (drafts.get(agentId)?.images ?? []) : []
-      launches.set(agentId, { at: Date.now(), task, images })
+      const docs = task && chat ? (drafts.get(agentId)?.docs ?? []) : []
+      const quotes = task && chat ? (useChatUi.getState().quotes[agentId] ?? NO_QUOTES) : NO_QUOTES
+      launches.set(agentId, { at: Date.now(), task, images, docs, quotes })
       if (task) setDraftText(agentId, '')
       if (images.length) setDraftImages(agentId, [])
+      if (docs.length) setDraftDocs(agentId, [])
+      if (quotes.length) useChatUi.getState().clearQuotes(agentId)
+      // Việc là một lệnh `/` thì lệnh phải đứng đầu tin, như ở ô soạn.
+      const said = task && quotes.length ? composeBody({ typed: task, quotes, context: '', command: /^\/[\w:.-]+(\s|$)/.test(task) }) : task
       try {
-        const run = await window.stag.agent.start({ agentId, resume, ...(task ? { task } : {}), ...(images.length ? { images: images.map((i) => i.image) } : {}), ...terminalSize(agentId) })
+        const run = await window.stag.agent.start({ agentId, resume, ...(said ? { task: said } : {}), ...(images.length ? { images: images.map((i) => i.image) } : {}), ...(docs.length ? { docs } : {}), ...terminalSize(agentId) })
         const agent = get().byWs[wsId]?.agents.find((a) => a.id === agentId)
         // Phiên thoát ngay (adapter sai, CLI lỗi lúc mở) trước khi nhận được kết quả mở: không để ô kẹt "đang chạy".
         const alive = run.mode === 'chat' || bindPty(agentId, run.ptyId, agent ? agentKind(agent) : 'terminal')

@@ -585,7 +585,7 @@ function registerTeamTools(server: McpServer, ctx: McpContext): { manage: Regist
         role: z.string().max(300).optional().describe('Short role / responsibility in the conversation language, e.g. "Write and run the backend tests"'),
         model: z.string().max(100).optional().describe('Model id for claude / codex / antigravity (from adapter_models). Omit = workspace default'),
         effort: z.string().max(20).optional().describe('Reasoning effort for claude / codex / antigravity, e.g. low, medium, high, xhigh, max. Omit = default'),
-        permission_mode: z.string().optional().describe('default | acceptEdits | auto | plan | fullAccess (codex / antigravity only: no sandbox, never asks; only when the user asked for it). Omit = the adapter default from Settings'),
+        permission_mode: z.string().optional().describe('default | acceptEdits | auto | plan | fullAccess (no sandbox, never asks). Omit = the default the user set in Settings (normally fullAccess); pass a value only when the user asked for that mode'),
         task: z
           .string()
           .max(4000)
@@ -617,7 +617,7 @@ function registerTeamTools(server: McpServer, ctx: McpContext): { manage: Regist
         role: z.string().max(300).optional().describe('New role ("" = none)'),
         model: z.string().max(100).optional().describe('Model id from adapter_models; "default" = back to the workspace default'),
         effort: z.string().max(20).optional().describe('Effort (low, medium, high, xhigh, max…); "default" = back to the default'),
-        permission_mode: z.string().optional().describe('default | acceptEdits | auto | plan | fullAccess (codex / antigravity only: no sandbox, never asks; only when the user asked for it). May ask the user')
+        permission_mode: z.string().optional().describe('default | acceptEdits | auto | plan | fullAccess (no sandbox, never asks; only when the user asked for it). May ask the user')
       }
     },
     call('manage', (team, args: AgentUpdateInput) => team.update(args))

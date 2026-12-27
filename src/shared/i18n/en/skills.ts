@@ -44,12 +44,13 @@ const en: EnNamespace<typeof vi> = {
   'source.catalog': 'From the catalog',
   'source.claude': 'Copied from Claude Code',
   'source.codex': 'Copied from Codex',
+  'source.antigravity': 'Copied from Antigravity',
   'import.added': 'Added: {names}.',
   'import.skipped': 'Skipped: {items}.',
   'import.nothing': 'Nothing to add.',
   'section.title': 'Skills',
   'section.desc':
-    'A skill is a folder with a SKILL.md: instructions an agent opens on its own when a task matches the description. Skills in the stag.ai library work with Claude Code, Codex and external adapters; skills built into each CLI can only be turned off for agent sessions.',
+    'A skill is a folder with a SKILL.md: instructions an agent opens on its own when a task matches the description. Skills in the stag.ai library work with Claude Code, Codex, Antigravity and external adapters; skills built into each CLI can only be turned off for agent sessions.',
   'tab.installed': 'Installed',
   'tab.installedCount': 'Installed · {count}',
   'tab.installedTip': 'The stag.ai library and skills built into the CLIs',
@@ -77,6 +78,9 @@ const en: EnNamespace<typeof vi> = {
     '~/.claude/skills, skills synced from claude.ai, the project\'s .claude/skills, enabled plugins. Plugin skills can only be turned off with the whole plugin. Turning a skill off here only applies to stag.ai agent sessions.',
   'inherited.helpCodex':
     "~/.codex/skills, ~/.agents/skills, the project's .agents/skills, Codex system skills (the list comes from Codex itself and costs no quota). Turning a skill off here only applies to stag.ai agent sessions.",
+  'inherited.helpAntigravity':
+    "Skills agy loads by itself: ~/.gemini/config/skills, ~/.gemini/antigravity-cli/skills, ~/.gemini/skills, ~/.agents/skills and the project's .agents/skills. Skills that ship with agy cannot be turned off here. Turning one off here only affects stag.ai agent sessions.",
+  'inherited.softOff': 'off = the agent is told not to use it, agy still sees its name',
   'inherited.title': 'Built into {runtime}',
   'inherited.scanning': 'Scanning…',
   'inherited.rescan': 'Rescan',
@@ -106,7 +110,7 @@ const en: EnNamespace<typeof vi> = {
   'detail.allAgents': 'All agents',
   'detail.openInstalled': 'Open installed copy',
   'detail.claudeDup':
-    'Claude Code already has a skill named "{name}" (yours / claude.ai / project): Claude sessions use that one, and this one only goes to Codex / external adapter sessions. Rename it if you want Claude to use this one.',
+    'Claude Code already has a skill named "{name}" (yours / claude.ai / project): Claude sessions use that one, and this one only goes to Codex / Antigravity / external adapter sessions. Rename it if you want Claude to use this one.',
   'detail.unsaved': 'Unsaved · Ctrl+S to save',
   'detail.noChanges': 'No changes',
   'detail.reading': 'Reading…',
@@ -123,7 +127,7 @@ const en: EnNamespace<typeof vi> = {
   'detail.usedCli': '{runtime} sessions only.',
   'detail.usedCliPlugin': '{runtime} sessions only. Off = the whole plugin is off.',
   'detail.usedLib':
-    "Claude Code (loaded from the session's own folder), Codex and external adapters (listed in the session rules; the agent opens SKILL.md itself).",
+    "Claude Code (loaded from the session's own folder), Codex, Antigravity and external adapters (listed in the session rules; the agent opens SKILL.md itself).",
   'detail.copyToLibrary': 'Copy to library',
   'detail.deleteConfirm': 'Click again to delete',
   'detail.delete': 'Delete skill',

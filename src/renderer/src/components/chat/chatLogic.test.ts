@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest'
 import type { ChatBlock, ChatItem } from '@shared/chat'
 import {
   appendText,
+  blockEqual,
   applyEvent,
   checkImage,
+  compactLine,
   ctxInfo,
   dataUrlToImage,
   emptySlice,
+  fileTools,
   firstPendingAsk,
   formatCost,
   formatDuration,
@@ -17,9 +20,11 @@ import {
   historyStep,
   isImeKey,
   jsonEqual,
+  lastUserId,
   nearBottom,
   pushHistory,
   quotaLabel,
+  rowEqual,
   shortModel,
   shouldSubmit,
   showWorking,
@@ -175,6 +180,78 @@ describe('buildRows / firstPendingAsk / showWorking', () => {
     expect(showWorking([asst('2', [tool('t', 'running')])], 'busy')).toBe(false)
     expect(showWorking([asst('2', [{ type: 'text', text: 'x' }])], 'busy')).toBe(true)
     expect(showWorking([ask('a')], 'waiting')).toBe(false)
+  })
+})
+
+describe('buildRows: lệnh, nén, agent con, loại lạ', () => {
+  type Tool = Extract<ChatBlock, { type: 'tool' }>
+  const tool = (id: string, more: Partial<Tool> = {}): Tool => ({ type: 'tool', toolUseId: id, name: 'Bash', input: {}, state: 'ok', ...more })
+  const write = (id: string, path: string, more: Partial<Tool> = {}): Tool => tool(id, { name: 'Write', input: { file_path: path, content: 'x' }, ...more })
+  const turn = (id: string, outcome = 'success'): ChatItem => ({ kind: 'turn', id, at: 't', durationMs: 400, costUsd: 0.2, outcome })
+  const command = (id: string, more = {}): ChatItem => ({ kind: 'command', id, at: 't', name: 'context', text: '## x', ...more })
+  const compact = (id: string): ChatItem => ({ kind: 'compact', id, at: 't', trigger: 'auto', preTokens: 42_616, postTokens: 11_210 })
+  const types = (rows: ReturnType<typeof buildRows>): string[] => rows.map((r) => r.type)
+
+  it('lệnh / và nén chạy tại chỗ không có dòng số liệu; lỗi thì vẫn báo', () => {
+    expect(types(buildRows([user('u', '/context'), command('c'), turn('t')], 'idle'))).toEqual(['user', 'command'])
+    expect(types(buildRows([user('u', '/compact'), compact('c'), turn('t')], 'idle'))).toEqual(['user', 'compact'])
+    expect(types(buildRows([user('u', '/compact'), command('c'), turn('t', 'error_during_execution')], 'idle'))).toEqual(['user', 'command', 'meta'])
+  })
+
+  it('lượt sau một lệnh vẫn có số liệu; nén giữa lượt cắt khối bước nhưng không đóng lượt', () => {
+    const rows = buildRows(
+      [command('c'), turn('t0'), user('u', 'x'), asst('a', [write('1', 'a.md')]), compact('k'), asst('b', [tool('2'), { type: 'text', text: 'xong' }]), turn('t')],
+      'idle'
+    )
+    expect(types(rows)).toEqual(['command', 'user', 'steps', 'compact', 'steps', 'text', 'files', 'meta'])
+  })
+
+  it('vạch nén: đủ số, thiếu số', () => {
+    expect(compactLine({ trigger: 'manual', preTokens: 42_616, postTokens: 11_210 })).toBe('Đã nén context · 43k → 11k token')
+    expect(compactLine({ trigger: 'auto', preTokens: 42_616 })).toBe('Tự nén context · từ 43k token')
+    expect(compactLine({ trigger: 'manual' })).toBe('Đã nén context')
+  })
+
+  it('file agent con sửa (kể cả lồng nhau, kể cả khi agent con lỗi) vào thẻ file của lượt', () => {
+    const inner = tool('in', { name: 'Agent', children: [write('3', 'c.md')] })
+    const agent = tool('ag', { name: 'Agent', state: 'error', children: [write('2', 'b.md'), { type: 'text', text: 'x' }, inner, write('4', 'd.md', { state: 'error' })] })
+    const rows = buildRows([asst('a', [write('1', 'a.md'), agent]), turn('t')], 'idle')
+    const f = rows.find((r) => r.type === 'files')
+    expect(f?.type === 'files' && f.tools.map((t) => t.toolUseId)).toEqual(['1', '2', '3'])
+    expect(fileTools({ type: 'text', text: 'x' })).toEqual([])
+  })
+
+  it('khối / mục loại lạ thành dòng JSON, không biến mất và không bị coi là tool', () => {
+    const rows = buildRows([asst('a', [tool('1'), { type: 'citation', url: 'x' } as unknown as ChatBlock]), { kind: 'poll', id: 'p' } as unknown as ChatItem], 'busy')
+    expect(types(rows)).toEqual(['steps', 'raw', 'raw'])
+    expect(rows[1].type === 'raw' && rows[1].name).toBe('citation')
+    expect(rows[2].type === 'raw' && rows[2].name).toBe('poll')
+  })
+
+  it('kiểu xem Suy nghĩ: suy nghĩ đứng riêng, tool vẫn gom', () => {
+    const items = [asst('a', [{ type: 'thinking', text: 'n1' }, tool('1'), tool('2'), { type: 'thinking', text: 'n2' }], true)]
+    expect(types(buildRows(items, 'busy'))).toEqual(['steps'])
+    const rows = buildRows(items, 'busy', { splitThinking: true })
+    expect(types(rows)).toEqual(['thinking', 'steps', 'thinking'])
+    expect(rows[2].type === 'thinking' && rows[2].active).toBe(true)
+  })
+
+  it('blockEqual / rowEqual: bản sao giống nội dung là bằng; đổi việc bên trong, ảnh, output thì khác', () => {
+    const base = tool('ag', { name: 'Agent', children: [tool('1', { state: 'running' })], images: [{ mediaType: 'image/png', data: 'AAAA' }] })
+    const copy = structuredClone(base)
+    expect(blockEqual(base, copy)).toBe(true)
+    expect(blockEqual(base, { ...copy, children: [tool('1', { state: 'ok' })] })).toBe(false)
+    expect(blockEqual(base, { ...copy, children: [...copy.children!, { type: 'text', text: 'x' }] })).toBe(false)
+    expect(blockEqual(base, { ...copy, images: [{ mediaType: 'image/png', data: 'AAAB' }] })).toBe(false)
+    expect(blockEqual(base, { ...copy, taskId: 't' })).toBe(false)
+
+    const items = [user('u', 'x'), asst('a', [base, { type: 'text', text: 'chào' }]), command('c'), turn('t')]
+    const again = [items[0], structuredClone(items[1]), items[2], items[3]]
+    const r1 = buildRows(items, 'idle')
+    const r2 = buildRows(again, 'idle')
+    expect(r1.every((r, i) => rowEqual(r, r2[i]))).toBe(true)
+    const changed = buildRows([items[0], asst('a', [{ ...copy, output: 'xong' }, { type: 'text', text: 'chào' }]), items[2], items[3]], 'idle')
+    expect(r1.map((r, i) => rowEqual(r, changed[i]))).toEqual(r1.map((r) => r.type !== 'steps'))
   })
 })
 
@@ -346,5 +423,13 @@ describe('atQuery (bảng @ cửa sổ)', () => {
     expect(atQuery('a@b.com', 7)).toBeNull()
     expect(atQuery('@cap cut', 8)).toBeNull()
     expect(atQuery('xem @Cap rồi', 8)).toEqual({ start: 4, query: 'Cap' })
+  })
+})
+
+describe('lastUserId', () => {
+  it('chỉ tính tin người dùng tự gửi', () => {
+    const u = (id: string, origin: 'user' | 'agent' | 'app') => ({ kind: 'user' as const, id, at: '', text: 'x', origin })
+    expect(lastUserId([])).toBeUndefined()
+    expect(lastUserId([u('u-1', 'user'), u('u-2', 'agent'), u('u-3', 'app')])).toBe('u-1')
   })
 })

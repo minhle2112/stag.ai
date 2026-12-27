@@ -1,9 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { ChatItem } from '@shared/chat'
+import type { ChatItem, ChatTask } from '@shared/chat'
+import { PathScope } from '../../pathLinks'
+import { useChatUi } from '../../store/chatUi'
 import { Icon } from '../Icon'
 import { ChatRow, type RowCtx } from './ChatItems'
-import { buildRows, nearBottom, showWorking } from './chatLogic'
+import { buildRows, lastUserId, nearBottom, showWorking } from './chatLogic'
+import { SelectionBar } from './SelectionBar'
+import { TasksCtx, ViewModeCtx } from './viewContext'
+import { ViewModeMenu } from './ViewModeMenu'
 import { useT } from '../../i18n'
+
+const NO_TASKS: readonly ChatTask[] = []
 
 /**
  * Danh sách hội thoại cuộn được. Tự cuộn theo nội dung mới nếu người dùng đang ở đáy (±40px); cuộn lên thì dừng
@@ -12,49 +19,71 @@ import { useT } from '../../i18n'
 export function ChatList({
   items,
   phase,
+  tasks = NO_TASKS,
+  compacting,
   agentId,
   agentName,
   wsId,
   root,
   primaryAsk,
+  canQuote,
   onBlankClick
 }: {
   items: ChatItem[]
   phase: string
+  /** Agent con + lệnh nền của phiên (dòng trạng thái dưới bước mở chúng). */
+  tasks?: readonly ChatTask[]
+  compacting?: boolean
   agentId: string
   agentName: string
   wsId: string
   root?: string
   primaryAsk: string | null
+  /** Đang có ô soạn tin để nhận trích dẫn. */
+  canQuote: boolean
   /** Bấm vào chỗ trống (không chọn chữ, không bấm nút) → đưa con trỏ về ô soạn tin. */
   onBlankClick?: () => void
 }): React.JSX.Element {
   const t = useT()
+  const mode = useChatUi((s) => s.viewMode)
+  const host = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
+  // Đang bôi đen (giữ chuột) hoặc thanh Trích dẫn đang hiện: đừng cuộn chữ đi mất dưới tay người dùng.
+  const dragging = useRef(false)
+  const barOpen = useRef(false)
   const [away, setAway] = useState(false)
   // Tool + suy nghĩ liên tiếp gom thành khối "Đã làm N bước", cuối lượt có thẻ file + dòng số liệu.
-  const rows = useMemo(() => buildRows(items, phase), [items, phase])
-  const ctx = useMemo<RowCtx>(() => ({ agentId, agentName, wsId, root, primaryAsk }), [agentId, agentName, wsId, root, primaryAsk])
+  const rows = useMemo(() => buildRows(items, phase, { splitThinking: mode === 'thinking' }), [items, phase, mode])
+  const ctx = useMemo<RowCtx>(() => ({ agentId, agentName, wsId, root }), [agentId, agentName, wsId, root])
+  const scope = useMemo(() => ({ wsId, agentId }), [wsId, agentId])
 
-  const toBottom = (): void => {
+  const follow = (): void => {
     const el = scroller.current
-    if (el) el.scrollTop = el.scrollHeight
+    if (el && stick.current && !dragging.current && !barOpen.current) el.scrollTop = el.scrollHeight
   }
 
-  // Có nội dung mới (mục thêm / đổi, đổi phase): bám đáy nếu đang ở đáy. Trước khi vẽ để không nháy.
+  // Vừa gửi một tin: về đáy để thấy tin và câu trả lời, dù trước đó đang cuộn lên đọc.
+  const lastSent = useMemo(() => lastUserId(items), [items])
+  const seenSent = useRef(lastSent)
   useLayoutEffect(() => {
-    if (stick.current) toBottom()
-  }, [items, phase])
+    if (seenSent.current === lastSent) return
+    seenSent.current = lastSent
+    if (!lastSent) return
+    stick.current = true
+    setAway(false)
+    follow()
+  }, [lastSent])
+
+  // Có nội dung mới (mục thêm / đổi, đổi phase, đổi kiểu xem): bám đáy nếu đang ở đáy. Trước khi vẽ để không nháy.
+  useLayoutEffect(follow, [items, phase, mode])
 
   useEffect(() => {
     const el = scroller.current
     const body = inner.current
     if (!el || !body) return
-    const ro = new ResizeObserver(() => {
-      if (stick.current) toBottom()
-    })
+    const ro = new ResizeObserver(follow)
     ro.observe(el)
     ro.observe(body)
     return () => ro.disconnect()
@@ -68,44 +97,86 @@ export function ChatList({
     setAway((cur) => (cur === !near ? cur : !near))
   }
 
+  /** Giữ chuột trong hội thoại: ngừng tự cuộn tới khi thả (có thể thả ngoài ô). */
+  const onMouseDown = (e: React.MouseEvent): void => {
+    if (e.button !== 0) return
+    dragging.current = true
+    const release = (): void => {
+      window.removeEventListener('mouseup', release, true)
+      window.removeEventListener('blur', release)
+      // Sau khi thanh Trích dẫn kịp đọc vùng chọn.
+      setTimeout(() => {
+        dragging.current = false
+        follow()
+      }, 20)
+    }
+    window.addEventListener('mouseup', release, true)
+    window.addEventListener('blur', release)
+  }
+
   return (
-    <div className="relative min-h-0 flex-1">
-      <div
-        ref={scroller}
-        onScroll={onScroll}
-        onMouseUp={(e) => {
-          if (!onBlankClick || window.getSelection()?.toString()) return
-          if ((e.target as HTMLElement).closest('button,a,input,textarea,summary,[data-copy]')) return
-          onBlankClick()
-        }}
-        className="absolute inset-0 overflow-y-auto select-text"
-      >
-        <div ref={inner} className="mx-auto flex w-full max-w-[860px] flex-col gap-3.5 px-4 pt-4 pb-5 @max-[420px]/chat:gap-2.5 @max-[420px]/chat:px-2.5">
-          {rows.map((r) => (
-            <ChatRow key={r.key} row={r} ctx={ctx} />
-          ))}
-          {showWorking(items, phase) && (
-            <div className="inline-flex items-center gap-1.5 text-[12px] text-dim">
-              <span className="sdot in" />
-              {t('chat.working')}
+    <PathScope.Provider value={scope}>
+      <ViewModeCtx.Provider value={mode}>
+        <TasksCtx.Provider value={tasks}>
+          <div ref={host} data-chat-list className="relative min-h-0 flex-1">
+            <div
+              ref={scroller}
+              onScroll={onScroll}
+              onMouseDown={onMouseDown}
+              onMouseUp={(e) => {
+                if (!onBlankClick || e.button !== 0 || window.getSelection()?.toString()) return
+                const el = e.target as HTMLElement
+                // Lớp xem ảnh gắn ở body nhưng sự kiện React vẫn nổi tới đây.
+                if (!scroller.current?.contains(el) || el.closest('button,a,input,textarea,summary,[data-copy]')) return
+                onBlankClick()
+              }}
+              // Nhận con trỏ khi bôi đen chữ, để Ctrl+O vẫn tới ô này.
+              tabIndex={-1}
+              className="absolute inset-0 overflow-y-auto outline-none! select-text"
+            >
+              <div ref={inner} className="mx-auto flex w-full max-w-[860px] flex-col gap-3.5 px-4 pt-8 pb-5 @max-[420px]/chat:gap-2.5 @max-[420px]/chat:px-2.5">
+                {rows.map((r) => (
+                  <ChatRow key={r.key} row={r} ctx={ctx} primary={r.type === 'ask' && r.item.requestId === primaryAsk} />
+                ))}
+                {/* Nén có thể chạy khi khối cuối còn đang mở: luôn báo. */}
+                {(compacting || showWorking(items, phase)) && (
+                  <div role={compacting ? 'status' : undefined} className="inline-flex items-center gap-1.5 text-[12px] text-dim">
+                    <span className="sdot in" />
+                    {compacting ? t('chatView.compact.running') : t('chat.working')}
+                  </div>
+                )}
+              </div>
             </div>
-          )}
-        </div>
-      </div>
-      {away && (
-        <button
-          type="button"
-          onClick={() => {
-            stick.current = true
-            setAway(false)
-            toBottom()
-          }}
-          className="absolute right-4 bottom-3 inline-flex h-7 items-center gap-1.5 rounded-full border border-line-2 bg-panel-2 px-3 text-[12px] text-fg shadow-tip hover:border-line-3 hover:bg-panel-3"
-        >
-          <Icon name="send" size="s" className="rotate-180" />
-          {t('chat.latest')}
-        </button>
-      )}
-    </div>
+            <ViewModeMenu mode={mode} />
+            <SelectionBar
+              host={host}
+              body={inner}
+              scroller={scroller}
+              agentId={agentId}
+              canQuote={canQuote}
+              onHold={(on) => {
+                barOpen.current = on
+                if (!on) follow()
+              }}
+              onQuoted={onBlankClick}
+            />
+            {away && (
+              <button
+                type="button"
+                onClick={() => {
+                  stick.current = true
+                  setAway(false)
+                  follow()
+                }}
+                className="absolute right-4 bottom-3 inline-flex h-7 items-center gap-1.5 rounded-full border border-line-2 bg-panel-2 px-3 text-[12px] text-fg shadow-tip hover:border-line-3 hover:bg-panel-3"
+              >
+                <Icon name="send" size="s" className="rotate-180" />
+                {t('chat.latest')}
+              </button>
+            )}
+          </div>
+        </TasksCtx.Provider>
+      </ViewModeCtx.Provider>
+    </PathScope.Provider>
   )
 }

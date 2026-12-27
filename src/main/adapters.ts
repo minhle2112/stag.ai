@@ -4,7 +4,7 @@ import { delimiter, join } from 'node:path'
 import { parseEnv, splitArgs } from '@shared/settings'
 import type { AdapterModel, AdapterStatus, CliAdapterId, ModelSettings } from '@shared/types'
 import { codexHome, isCodexSessionVar, resolveCodex } from './codex'
-import { agyConfigModel, agyLogin, agyModelArgs, agySettingsFile, parseAgyModels, resolveAntigravity } from './antigravity'
+import { agyConfigModel, agyConfigModelId, agyLogin, agyModelArgs, agySettingsFile, fitAgyEffort, parseAgyModels, resolveAntigravity } from './antigravity'
 import { claudeConfigDir } from './context'
 import { spawnSpec } from './externalAdapters'
 import { exists, readText } from './fsutil'
@@ -185,6 +185,12 @@ export function runCli(exe: string, args: string[], env: NodeJS.ProcessEnv, time
 
 export class AdapterService {
   private checking = new Map<CliAdapterId, Promise<AdapterStatus>>()
+  /** `--help` của từng file chạy (khoá có giờ sửa file: CLI cập nhật thì hỏi lại). */
+  private helps = new Map<string, string>()
+  /** Model của agy ở lần kiểm tra gần nhất (để không gửi mức suy nghĩ model không nhận, xem launchArgs). */
+  private agyModels: AdapterModel[] = []
+  /** Model trong cài đặt agy của người dùng (id), cùng lần kiểm tra đó. */
+  private agyConfigId = ''
 
   constructor(private settings: SettingsStore) {}
 
@@ -199,6 +205,19 @@ export class AdapterService {
     return { path: id === 'codex' ? await resolveCodex() : id === 'antigravity' ? await resolveAntigravity() : await resolveClaude(), source: 'auto' }
   }
 
+  /** CLI có nhận cờ này không (theo `--help`): cờ lạ làm bản cũ thoát ngay, không mở được phiên. Hỏi không được → coi như không. */
+  async supportsFlag(exe: string, flag: string, env: NodeJS.ProcessEnv): Promise<boolean> {
+    const st = await fs.stat(exe).catch(() => null)
+    const key = `${exe}|${st?.mtimeMs ?? 0}`
+    let help = this.helps.get(key)
+    if (help === undefined) {
+      const r = await runCli(exe, ['--help'], env)
+      help = r.out
+      if (r.ok) this.helps.set(key, help)
+    }
+    return help.split(/[\s,=[\]]+/).includes(flag)
+  }
+
   /** Biến môi trường thêm của adapter (dòng sai đã bị bỏ, giao diện báo lỗi lúc nhập). */
   env(id: CliAdapterId): Record<string, string> {
     return parseEnv(this.settings.get().app.adapters[id].env).vars
@@ -211,7 +230,9 @@ export class AdapterService {
 
   /** Cờ người dùng chọn cho một phiên của agent: model / mức suy nghĩ, tự nén (app → workspace → agent) + tham số thêm. */
   launchArgs(id: CliAdapterId, agent: { id: string; workspaceId: string }): string[] {
-    return [...modelArgs(id, this.settings.modelFor(id, agent)), ...compactArgs(id, this.settings.compactFor(agent)), ...splitArgs(this.settings.get().app.adapters[id].extraArgs)]
+    const m = this.settings.modelFor(id, agent)
+    const model = id === 'antigravity' ? { ...m, effort: fitAgyEffort(m, this.agyModels, this.agyConfigId) } : m
+    return [...modelArgs(id, model), ...compactArgs(id, this.settings.compactFor(agent)), ...splitArgs(this.settings.get().app.adapters[id].extraArgs)]
   }
 
   /** Kiểm tra CLI trên máy: file chạy, phiên bản, đăng nhập, model gợi ý. Không gọi model (không tốn quota). */
@@ -262,8 +283,12 @@ export class AdapterService {
       const r = await runCli(status.path, ['models'], env, 30_000)
       status.login = agyLogin(`${r.out}
 ${r.err}`, r.ok)
-      if (status.login.state === 'in') status.models = parseAgyModels(r.out)
-      else status.models = []
+      if (status.login.state === 'in') {
+        status.models = this.agyModels = parseAgyModels(r.out)
+        const id = agyConfigModelId(status.configModel, status.models)
+        this.agyConfigId = id ?? ''
+        if (id) status.configModelId = id
+      } else status.models = []
     } else {
       const r = await runCli(status.path, ['login', 'status'], env)
       status.login = codexLogin(`${r.out}\n${r.err}`)

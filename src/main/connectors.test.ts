@@ -1,18 +1,23 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { emptyConnector } from '@shared/connectors'
 import type { Connector } from '@shared/types'
 import {
+  agyConnectorPermissions,
+  agyConnectorServers,
   claudeConfigs,
   claudeServers,
   claudeSettingsExtra,
   codexConnectorArgs,
   codexServerNames,
   connectorEnv,
+  inheritedConfig,
+  parseAgyMcpConfig,
   parseClaudeMcpList,
   parseCodexMcpList,
+  scanInherited,
   windowsCommand
 } from './connectors'
 
@@ -20,6 +25,60 @@ const stdio = (id: string, patch: Partial<Connector> = {}): Connector => ({ ...e
 const http = (id: string, patch: Partial<Connector> = {}): Connector => ({ ...emptyConnector(id), transport: 'http', url: 'https://x/mcp', ...patch })
 const secrets: Record<string, string> = { GH: 'ghp_1', API: 'k-2', OTHER: 'o' }
 const get = (n: string): string | undefined => secrets[n]
+
+describe('Antigravity', () => {
+  it('connector: bí mật viết thẳng (agy không thay biến), tool bị chặn → disabledTools', () => {
+    const list = [
+      stdio('gh', { env: { GITHUB_TOKEN: { secret: 'GH' }, LOG: { value: 'x' } }, toolPolicy: { drop: 'block', read: 'allow' } }),
+      http('web', { bearerSecret: 'API', headers: { 'X-K': { secret: 'OTHER', prefix: 'p=' } } })
+    ]
+    expect(agyConnectorServers(list, {}, connectorEnv(list, get))).toEqual({
+      gh: { command: 'npx', args: ['-y', 'pkg'], env: { GITHUB_TOKEN: 'ghp_1', LOG: 'x' }, disabledTools: ['drop'] },
+      web: { serverUrl: 'https://x/mcp', headers: { 'X-K': 'p=o', Authorization: 'Bearer k-2' } }
+    })
+  })
+  it('quyền tool connector', () => {
+    expect(agyConnectorPermissions([stdio('a', { approval: 'allow', toolPolicy: { rm: 'ask', ls: 'allow', no: 'block' } }), http('b', { toolPolicy: { get: 'allow', put: 'ask' } })])).toEqual({
+      allow: ['mcp(a/*)', 'mcp(b/get)'],
+      ask: ['mcp(a/rm)']
+    })
+  })
+  const config = `{
+    // ghi chú
+    "mcpServers": {
+      "one": { "command": "node", "args": ["C:\\\\srv\\\\x.js", "--path", "C:\\\\data", "--api-key", "s3cret", "TOKEN=s3cret", "--header", "Authorization: Bearer s3cret", "ghp_s3cret"], "disabled": true, "env": { "KEY": "s3cret" } },
+      "two": { "disabled": false, "headers": { "Authorization": "Bearer s3cret" }, "serverUrl": "https://u:s3cret@h.test/mcp?key=s3cret" },
+      "three": { "url": "http://127.0.0.1:9/mcp" },
+      "broken": {},
+    },
+  }`
+  it('mcp_config.json: tắt / bật, url hoặc serverUrl, không lộ bí mật', () => {
+    const list = parseAgyMcpConfig(config)
+    expect(list.map((s) => [s.key, s.source, s.target, s.copyable])).toEqual([
+      ['antigravity:one', 'antigravity', 'node C:\\srv\\x.js --path C:\\data --api-key ••• TOKEN=••• --header Authorization:••• •••', true],
+      ['antigravity:two', 'antigravity', 'https://h.test/mcp?…', true],
+      ['antigravity:three', 'antigravity', 'http://127.0.0.1:9/mcp', true]
+    ])
+    expect(JSON.stringify(list)).not.toContain('s3cret')
+    expect(list[0].status).not.toBe(list[1].status)
+  })
+  it('quét / chép đọc thẳng file, không chạy agy', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'stag-agy-mcp-'))
+    const env = { USERPROFILE: home }
+    expect(await scanInherited('antigravity', '', home, env)).toMatchObject({ runtime: 'antigravity', servers: [], error: null })
+    mkdirSync(join(home, '.gemini', 'config'), { recursive: true })
+    const file = join(home, '.gemini', 'config', 'mcp_config.json')
+    writeFileSync(file, '')
+    expect(await scanInherited('antigravity', '', home, env)).toMatchObject({ servers: [], error: null })
+    writeFileSync(file, config)
+    expect((await scanInherited('antigravity', '', home, env)).servers).toHaveLength(3)
+    expect(await inheritedConfig('antigravity', 'two', '', home, env)).toEqual({ type: 'http', url: 'https://u:s3cret@h.test/mcp?key=s3cret', headers: { Authorization: 'Bearer s3cret' } })
+    expect(await inheritedConfig('antigravity', 'one', '', home, env)).toMatchObject({ command: 'node', env: { KEY: 's3cret' } })
+    expect(await inheritedConfig('antigravity', 'toString', '', home, env)).toBeNull()
+    writeFileSync(file, '{ nope')
+    expect((await scanInherited('antigravity', '', home, env)).error).toContain('mcp_config.json')
+  })
+})
 
 describe('connectorEnv', () => {
   it('stdio: biến KEY; http: STAG_SECRET_<TÊN> (bearer) và STAG_HDR_<ID>_<HEADER> (cả tiền tố)', () => {

@@ -91,7 +91,8 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   await new Promise((r) => setTimeout(r, 30))
-  await fs.rm(root, { recursive: true, force: true })
+  // Windows còn giữ file vừa ghi một lát: thử lại thay vì báo hỏng.
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
 })
 
 describe('việc đầu của agent chưa chạy (firstTasks)', () => {
@@ -210,6 +211,8 @@ describe('việc gõ sẵn với adapter ngoài', () => {
     await run({ prompt: { positional: true } }, 'Sửa\n  lỗi')
     expect(pty.args.at(-1)).toBe('Sửa lỗi')
     pty.onExit?.()
+    // Service thứ nhất ghi xong agents.json rồi service thứ hai mới mở (app thật chỉ có một service).
+    await vi.waitFor(async () => expect((await readStore()).openSessions ?? []).toEqual([]))
     await expect(run({}, 'Sửa lỗi')).rejects.toThrow(/X/)
   })
 })
@@ -276,5 +279,23 @@ describe('tiếp tục đúng hội thoại mới nhất (lastSessionId)', () =>
     await svc.load()
     await svc.start(owner, { agentId: a.id, resume: true, cols: 80, rows: 24 })
     expect(pty.args.slice(0, 2)).toEqual(['--resume', 'after-clear'])
+  })
+})
+
+describe('chatControl: lưu đúng thứ phiên đang dùng', () => {
+  it('đổi model làm phiên tự đổi mức suy nghĩ: lưu cả hai; không đổi thì chỉ lưu model', async () => {
+    const svc = service()
+    await svc.load()
+    const a = await svc.create({ workspaceId: ws.id, kind: 'codex', name: 'Dev', role: '', permissionMode: 'default' })
+    const saved: unknown[] = []
+    const model = { state: { phase: 'idle', effort: 'xhigh' } }
+    const inner = svc as unknown as { settings: unknown; running: Map<string, unknown> }
+    inner.settings = stub({ get: () => DEFAULT_SETTINGS, setOverrides: async (_l: string, _id: string, p: unknown) => void saved.push(p) })
+    // gpt-b không có mức xhigh: phiên về medium (xem CodexChatSession.setModel).
+    inner.running.set(a.id, { chat: { model, control: async (c: { model: string }) => void (model.state = { ...model.state, effort: c.model === 'gpt-b' ? 'medium' : model.state.effort }) } })
+    await svc.chatControl(a.id, { type: 'model', model: 'gpt-b' })
+    await svc.chatControl(a.id, { type: 'model', model: 'gpt-c' })
+    expect(saved).toEqual([{ models: { codex: { model: 'gpt-b', effort: 'medium' } } }, { models: { codex: { model: 'gpt-c' } } }])
+    inner.running.clear()
   })
 })

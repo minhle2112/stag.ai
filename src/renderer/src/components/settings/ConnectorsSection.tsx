@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { CATALOG, methodLabel } from '@shared/catalog'
 import { connectorSecrets, CONNECTOR_ID_RE, emptyConnector, ENV_KEY_RE, OAUTH_SECRET_PREFIX, SECRET_NAME_RE, slugify, toolPolicy } from '@shared/connectors'
-import { splitArgs } from '@shared/settings'
+import { CLI_ADAPTERS, splitArgs } from '@shared/settings'
 import {
   type CliAdapterId,
   type Connector,
@@ -12,6 +12,7 @@ import {
   type InheritedServer,
   type ToolPolicy
 } from '@shared/types'
+import { CLI_LABEL } from '../../kinds'
 import { useAgents } from '../../store/agents'
 import { useApprovals } from '../../store/approvals'
 import { useSecrets } from '../../store/secrets'
@@ -52,25 +53,25 @@ import { fmtDateTime, fmtNumber, fmtTime, t, tx, useT } from '../../i18n'
  * Settings → Connector: máy chủ MCP cho phiên agent. Hai loại:
  * - Connector của stag.ai: người dùng thêm (mẫu / tự cấu hình / dán JSON), app đưa vào phiên Claude Code,
  *   Codex và adapter ngoài đọc được file MCP; bí mật lấy từ Settings → Kho bí mật.
- * - Máy chủ có sẵn trong Claude Code / Codex: CLI tự nạp, ở đây chỉ tắt bớt cho phiên agent.
+ * - Máy chủ có sẵn trong Claude Code / Codex / Antigravity: CLI tự nạp, ở đây chỉ tắt bớt cho phiên agent.
  * Bật / tắt theo cấp app → workspace → agent (công tắc cấp ở tiêu đề trang).
  */
 
 type View = { type: 'list' } | { type: 'detail'; id: string }
 
-const RUNTIME: Record<CliAdapterId, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' }
 const SOURCE: Record<InheritedServer['source'], string> = {
   'claude.ai': 'claude.ai',
   plugin: 'plugin',
   user: 'user',
   local: 'local',
   project: '.mcp.json',
-  codex: 'config.toml'
+  codex: 'config.toml',
+  antigravity: 'mcp_config.json'
 }
 
 /** Nguồn đoán theo tên khi chưa quét (máy chủ đã tắt ở đâu đó). */
 const guessSource = (runtime: CliAdapterId, name: string): InheritedServer['source'] =>
-  runtime === 'codex' ? 'codex' : name.startsWith('claude.ai ') ? 'claude.ai' : name.startsWith('plugin:') ? 'plugin' : 'user'
+  runtime !== 'claude' ? runtime : name.startsWith('claude.ai ') ? 'claude.ai' : name.startsWith('plugin:') ? 'plugin' : 'user'
 
 /** Kết quả quét giữ lại khi chuyển trang (quét Claude mất vài giây). */
 const scanCache: Partial<Record<CliAdapterId, InheritedScan>> = {}
@@ -255,8 +256,9 @@ function ConnectorList({ level, open }: { level: LevelKey; open: (id: string) =>
         )}
       </Group>
 
-      <InheritedGroup runtime="claude" level={lv} />
-      <InheritedGroup runtime="codex" level={lv} />
+      {CLI_ADAPTERS.map((r) => (
+        <InheritedGroup key={r} runtime={r} level={lv} />
+      ))}
     </>
   )
 }
@@ -283,9 +285,9 @@ function InheritedGroup({ runtime, level }: { runtime: CliAdapterId; level: Leve
       .catch((e) => setScan({ runtime, cwd: '', servers: [], error: errText(e), scannedAt: new Date().toISOString() }))
       .finally(() => setBusy(false))
   }
-  // Codex quét nhanh (chỉ đọc config) → tự quét; Claude kiểm tra sức khoẻ từng máy chủ (vài giây) → chờ người dùng bấm.
+  // Codex / Antigravity quét nhanh (chỉ đọc cấu hình) → tự quét; Claude kiểm tra sức khoẻ từng máy chủ (vài giây) → chờ người dùng bấm.
   useEffect(() => {
-    if (runtime === 'codex' && !scanCache.codex) doScan()
+    if (runtime !== 'claude' && !scanCache[runtime]) doScan()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -315,15 +317,15 @@ function InheritedGroup({ runtime, level }: { runtime: CliAdapterId; level: Leve
   const help =
     runtime === 'claude'
       ? ws
-        ? t('connectors.inherited.claudeHelpWs', { runtime: RUNTIME.claude, workspace: ws.name })
-        : t('connectors.inherited.claudeHelp', { runtime: RUNTIME.claude })
-      : t('connectors.inherited.codexHelp')
+        ? t('connectors.inherited.claudeHelpWs', { runtime: CLI_LABEL.claude, workspace: ws.name })
+        : t('connectors.inherited.claudeHelp', { runtime: CLI_LABEL.claude })
+      : t(runtime === 'codex' ? 'connectors.inherited.codexHelp' : 'connectors.inherited.antigravityHelp')
 
   return (
     <Group
       title={
         <span className="inline-flex items-center gap-1.5">
-          {t('connectors.inherited.title', { runtime: RUNTIME[runtime] })}
+          {t('connectors.inherited.title', { runtime: CLI_LABEL[runtime] })}
           <InfoTip text={help} />
         </span>
       }

@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { agentKind, type Agent, type Workspace } from '@shared/types'
 import { CHUNG } from '@shared/projects'
+import { chatKind } from '../kinds'
 import { leaves } from '../layout'
 import { agentPlace, openAgent, useAgents } from '../store/agents'
 import { useBoard } from '../store/board'
@@ -142,7 +143,7 @@ export function AgentMenuPanel({
         )}
       {shown && item(t('agents.menu.closeCell'), () => hide(ws.id, agent.id))}
       {item(t('agents.menu.rename'), onRename)}
-      {(agentKind(agent) === 'claude' || agentKind(agent) === 'codex') &&
+      {chatKind(agentKind(agent)) &&
         !running &&
         !starting &&
         item(agent.cell === 'chat' ? t('agents.menu.toCli') : t('agents.menu.toChat'),() => void setCell(ws.id, agent.id, agent.cell === 'chat' ? 'cli' : 'chat').catch((e) => window.alert(String((e as Error).message ?? e))))}

@@ -1,12 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { ChatDoc } from '@shared/chat'
 import { agentFolder } from '@shared/projects'
 import { agentKind, type Agent, type Task, type Workspace } from '@shared/types'
 import { useT } from '../i18n'
 import { ago } from '../status'
 import { useAgents } from '../store/agents'
 import { useBoard } from '../store/board'
-import { drafts, draftText, registerStopped, setDraftImages, setDraftText, type Attached } from '../store/drafts'
+import { NO_QUOTES, useChatUi } from '../store/chatUi'
+import { drafts, draftText, onDraftAdded, registerStopped, setDraftDocs, setDraftImages, setDraftText, type Attached } from '../store/drafts'
 import { checkImage, dataUrlToImage, shouldSubmit } from './chat/chatLogic'
+import { docBytes, fileSize } from './chat/composerLogic'
+import { QuoteChip } from './chat/QuoteChip'
 import { KindCard } from './createAgent/parts'
 import { Icon } from './Icon'
 import { AgentAvatar } from './ui/AgentAvatar'
@@ -116,17 +120,24 @@ function StartError({ text }: { text: string }): React.JSX.Element {
 
 /**
  * Ô giao việc: Enter mở phiên mới với việc đã gõ (ô trống thì Enter không làm gì), Shift+Enter xuống dòng. Ô chat: ảnh dán
- * vào đây (hoặc còn lại từ ô soạn tin) đi cùng việc.
+ * vào đây, ảnh / PDF / trích dẫn còn lại từ ô soạn tin đi cùng việc.
  */
 function TaskBox({ agent, onStart }: { agent: Agent; onStart: StartSession }): React.JSX.Element {
   const t = useT()
   const agentId = agent.id
   const chat = agent.cell === 'chat'
   const [images, setImagesState] = useState<Attached[]>(() => (chat ? (drafts.get(agentId)?.images ?? []) : []))
+  const [docs, setDocsState] = useState<ChatDoc[]>(() => (chat ? (drafts.get(agentId)?.docs ?? []) : []))
+  const saved = useChatUi((s) => s.quotes[agentId] ?? NO_QUOTES)
+  const quotes = chat ? saved : NO_QUOTES
   const [note, setNote] = useState<string | null>(null)
   const setImages = (v: Attached[]): void => {
     setImagesState(v)
     setDraftImages(agentId, v)
+  }
+  const setDocs = (v: ChatDoc[]): void => {
+    setDocsState(v)
+    setDraftDocs(agentId, v)
   }
   const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>): void => {
     const files = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith('image/'))
@@ -149,6 +160,7 @@ function TaskBox({ agent, onStart }: { agent: Agent; onStart: StartSession }): R
     }
   }
   const [text, setText] = useState(() => draftText(agentId))
+  useEffect(() => onDraftAdded(agentId, () => setText(draftText(agentId))), [agentId])
   const ta = useRef<HTMLTextAreaElement>(null)
   // Có chữ nháp sẵn: con trỏ ở cuối chữ.
   useLayoutEffect(() => {
@@ -165,8 +177,40 @@ function TaskBox({ agent, onStart }: { agent: Agent; onStart: StartSession }): R
         ta.current?.focus()
       }}
     >
-      {(images.length > 0 || note) && (
+      {quotes.length > 0 && (
+        <div className="flex max-h-[132px] w-full flex-col gap-1 overflow-y-auto pt-0.5">
+          {quotes.map((q) => (
+            <QuoteChip
+              key={q.id}
+              quote={q}
+              onRemove={() => {
+                useChatUi.getState().removeQuote(agentId, q.id)
+                ta.current?.focus()
+              }}
+            />
+          ))}
+        </div>
+      )}
+      {(images.length > 0 || docs.length > 0 || note) && (
         <div className="flex w-full flex-wrap items-center gap-1.5 pt-0.5">
+          {docs.map((d, i) => (
+            <span
+              key={`${i}:${d.name}`}
+              data-tip={d.name}
+              className="inline-flex max-w-[240px] min-w-0 items-center gap-1 rounded-full border border-line-2 bg-panel-3 py-px pr-1 pl-2 text-[11.5px] text-fg"
+            >
+              <Icon name="file" size={11} className="shrink-0 text-muted" />
+              <span className="min-w-0 truncate">{d.name}</span>
+              <span className="shrink-0 text-[11px] text-dim">{fileSize(docBytes(d))}</span>
+              <ChipRemove
+                label={t('composer.attach.remove')}
+                onClick={() => {
+                  setDocs(docs.filter((x) => x !== d))
+                  ta.current?.focus()
+                }}
+              />
+            </span>
+          ))}
           {images.map((im) => (
             <span key={im.id} className="relative h-9 w-9 shrink-0 overflow-hidden rounded-md border border-line-2 bg-bg0">
               <img src={im.url} alt="" className="h-full w-full object-cover" />
@@ -217,6 +261,14 @@ function TaskBox({ agent, onStart }: { agent: Agent; onStart: StartSession }): R
         <Icon name="send" />
       </button>
     </div>
+  )
+}
+
+function ChipRemove({ label, onClick }: { label: string; onClick: () => void }): React.JSX.Element {
+  return (
+    <button type="button" onClick={onClick} data-tip={label} aria-label={label} className="grid h-4 w-4 shrink-0 place-items-center rounded-full text-muted hover:text-fg">
+      <Icon name="x" size={10} />
+    </button>
   )
 }
 

@@ -72,9 +72,7 @@ const oneOf = <T extends string>(v: unknown, all: readonly T[], d: T): T => (all
 const SHELLS: readonly ShellId[] = ['powershell', 'pwsh', 'gitbash', 'cmd']
 const CLOSE_ACTIONS: readonly CloseAction[] = ['quit', 'tray']
 const THEME_PREFS: readonly ThemePref[] = ['dark', 'light', 'system']
-const PERMISSIONS: readonly PermissionMode[] = ['default', 'acceptEdits', 'auto', 'plan']
-/** Codex và Antigravity (turbo) có thêm mức không sandbox, không hỏi. */
-const FULL_PERMISSIONS: readonly PermissionMode[] = [...PERMISSIONS, 'fullAccess']
+const PERMISSIONS: readonly PermissionMode[] = ['default', 'acceptEdits', 'auto', 'plan', 'fullAccess']
 export const SCOPE_MODES: readonly ScopeMode[] = ['ask', 'block', 'warn', 'off']
 const SEARCH_ENGINES: readonly SearchEngine[] = ['google', 'duckduckgo', 'bing']
 const EXTERNAL_POLICIES: readonly ExternalPagePolicy[] = ['ask', 'allow', 'deny']
@@ -296,14 +294,14 @@ export function normalizeGeneral(raw: unknown): GeneralSettings {
   }
 }
 
-function normalizeCli(raw: unknown, d: CliAdapterSettings, permissions = PERMISSIONS): CliAdapterSettings {
+function normalizeCli(raw: unknown, d: CliAdapterSettings): CliAdapterSettings {
   const r = obj(raw)
   return {
     enabled: bool(r.enabled, d.enabled),
     path: typeof r.path === 'string' ? r.path.trim() : d.path,
     model: str(r.model, MODEL_RE, d.model),
     effort: str(r.effort, EFFORT_RE, d.effort),
-    defaultPermission: oneOf(r.defaultPermission, permissions, d.defaultPermission),
+    defaultPermission: oneOf(r.defaultPermission, PERMISSIONS, d.defaultPermission),
     extraArgs: text(r.extraArgs, d.extraArgs, 2000).replace(/[\r\n]+/g, ' '),
     env: text(r.env, d.env, 8000)
   }
@@ -320,8 +318,8 @@ export function normalizeAdapters(raw: unknown, legacyShell?: unknown): Adapters
   const term = obj(r.terminal)
   return {
     claude: normalizeCli(r.claude, DEFAULT_ADAPTERS.claude),
-    codex: normalizeCli(r.codex, DEFAULT_ADAPTERS.codex, FULL_PERMISSIONS),
-    antigravity: normalizeCli(r.antigravity, DEFAULT_ADAPTERS.antigravity, FULL_PERMISSIONS),
+    codex: normalizeCli(r.codex, DEFAULT_ADAPTERS.codex),
+    antigravity: normalizeCli(r.antigravity, DEFAULT_ADAPTERS.antigravity),
     terminal: normalizeTerminal('shell' in term ? term : { ...term, shell: legacyShell }, DEFAULT_ADAPTERS.terminal)
   }
 }
@@ -398,6 +396,7 @@ export function normalizeSettings(raw: unknown): Settings {
     return {
       version: 2,
       scopeRev: 1,
+      permRev: 1,
       app: {
         general: normalizeGeneral({}),
         compact: normalizeCompact({}),
@@ -420,13 +419,18 @@ export function normalizeSettings(raw: unknown): Settings {
   // Bản trước luôn ghi mode 'ask' (mặc định cũ) vào file dù người dùng không chọn → chuyển một lần sang mặc định mới.
   const scope = normalizeScope(app.scope)
   if (r.scopeRev !== 1 && scope.mode === 'ask') scope.mode = DEFAULT_SCOPE.mode
+  // Tương tự với quyền chọn sẵn 'default' (mặc định cũ). Mức người dùng tự chọn (auto, plan…) thì giữ.
+  const adapters = normalizeAdapters(app.adapters, obj(app.general).terminalShell)
+  if (r.permRev !== 1)
+    for (const id of CLI_ADAPTERS) if (adapters[id].defaultPermission === 'default') adapters[id] = { ...adapters[id], defaultPermission: DEFAULT_ADAPTERS[id].defaultPermission }
   return {
     version: 2,
     scopeRev: 1,
+    permRev: 1,
     app: {
       general: normalizeGeneral(app.general),
       compact: normalizeCompact(app.compact),
-      adapters: normalizeAdapters(app.adapters, obj(app.general).terminalShell),
+      adapters,
       connectors: normalizeConnectors(app.connectors),
       skills: normalizeSkills(app.skills),
       plugins: { toggles: normalizePluginToggles(obj(app.plugins).toggles) },
@@ -449,8 +453,8 @@ export function patchApp(app: AppSettings, patch: AppSettingsPatch): AppSettings
     // Giá trị sai dạng trong patch → giữ giá trị đang có (không về mặc định).
     adapters: {
       claude: normalizeCli({ ...app.adapters.claude, ...patch.adapters?.claude }, app.adapters.claude),
-      codex: normalizeCli({ ...app.adapters.codex, ...patch.adapters?.codex }, app.adapters.codex, FULL_PERMISSIONS),
-      antigravity: normalizeCli({ ...app.adapters.antigravity, ...patch.adapters?.antigravity }, app.adapters.antigravity, FULL_PERMISSIONS),
+      codex: normalizeCli({ ...app.adapters.codex, ...patch.adapters?.codex }, app.adapters.codex),
+      antigravity: normalizeCli({ ...app.adapters.antigravity, ...patch.adapters?.antigravity }, app.adapters.antigravity),
       terminal: normalizeTerminal({ ...app.adapters.terminal, ...patch.adapters?.terminal }, app.adapters.terminal)
     },
     connectors: patch.connectors?.inherited

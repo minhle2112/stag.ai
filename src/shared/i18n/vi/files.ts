@@ -21,5 +21,10 @@ export default {
   'noFiles': 'Thư mục trống',
   'readFailed': 'Không đọc được',
   'openFailed': 'Không mở được',
-  'firstOnly': '{count} kết quả đầu'
+  'firstOnly': '{count} kết quả đầu',
+  'view': 'Xem',
+  'edit': "Sửa",
+  'notEditable': "Không sửa được file này trong app",
+  'tooBig': "File quá lớn để sửa trong app",
+  'emptyFile': "File trống"
 } as const

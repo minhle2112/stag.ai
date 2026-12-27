@@ -9,7 +9,7 @@ const CLAUDE_EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']
 /** Tool chạy lệnh shell: Claude Code (Bash, PowerShell) và Codex (lệnh shell / exec_command báo là `Bash`). */
 const SHELL_TOOLS = new Set(['Bash', 'PowerShell'])
 
-/** Codex chờ người dùng trả lời trong app tối đa chừng này (hook PreToolUse của Codex đợi lâu hơn chút, xem codex.ts). */
+/** Codex / Antigravity chờ người dùng trả lời trong app tối đa chừng này (hook PreToolUse của chúng đợi lâu hơn chút, xem codex.ts, antigravity.ts). */
 export const SCOPE_ASK_MS = 280_000
 
 /**
@@ -149,7 +149,7 @@ export const reply = (permissionDecision: 'allow' | 'ask' | 'deny', reason: stri
 
 /**
  * Agent định sửa trong vùng khoá của việc đang mở của agent khác. `decision`: 'ask' = Claude Code hỏi trong terminal
- * (chưa biết kết quả), 'allowed' / 'denied' = người dùng trả lời trong app (Codex), 'blocked' = chặn luôn
+ * (chưa biết kết quả), 'allowed' / 'denied' = người dùng trả lời trong app (Codex, Antigravity), 'blocked' = chặn luôn
  * (chế độ chặn), 'warned' = cho sửa, chỉ báo cho agent (chế độ chỉ cảnh báo; mỗi chỗ một lần mỗi phiên).
  */
 export interface ScopeConflict {
@@ -180,8 +180,8 @@ interface Hit {
 
 /**
  * Khoá phạm vi (M7) ở hook: agent sắp sửa file trong vùng khoá của việc đang mở của agent khác. Mặc định chỉ báo cho
- * agent đang sửa (`warn`), người dùng không phải bấm gì. Chế độ hỏi (`ask`): Claude Code: hook trả 'ask' (hộp xin quyền trong terminal, kèm lý do). Codex chưa hỗ trợ 'ask' → app
- * hỏi trong cửa sổ app, hook chờ câu trả lời rồi cho qua hoặc trả 'deny'.
+ * agent đang sửa (`warn`), người dùng không phải bấm gì. Chế độ hỏi (`ask`): Claude Code: hook trả 'ask' (hộp xin quyền trong terminal, kèm lý do). Codex chưa hỗ trợ 'ask', còn agy bỏ
+ * qua 'ask' cho tool sửa file (ghi luôn, không hỏi) → app hỏi trong cửa sổ app, hook chờ câu trả lời rồi cho qua hoặc trả 'deny'.
  * Tool sửa file (Edit/Write…, apply_patch) biết chắc file; lệnh shell thì đoán: có dấu hiệu ghi và nhắc tới
  * đường dẫn đang bị khoá. Người dùng đã cho qua chỗ nào thì không hỏi lại chỗ đó trong phiên này.
  * Cài đặt (Settings S5, đọc lại mỗi lần gọi tool nên đổi là có tác dụng ngay): `mode` warn (cho sửa, báo agent mỗi chỗ một
@@ -222,7 +222,8 @@ export class ScopeGuard {
     } catch (e) {
       // Không đọc được bảng việc (.stag/tasks.json hỏng / bị khoá): đừng lặng lẽ cho qua một lần sửa file. Chế độ chặn
       // → từ chối (không kéo người dùng vào); chỉ cảnh báo → cho qua. Chế độ hỏi: Claude Code hỏi người dùng trong
-      // terminal; Codex không có 'ask' (hỏi trong app cũng cần bảng việc) → cho qua, ghi log.
+      // terminal; Codex không có 'ask' (hỏi trong app cũng cần bảng việc) → cho qua, ghi log. Antigravity: 'ask' chỉ có
+      // tác dụng với lệnh shell, với tool sửa file thì như Codex.
       console.error('[scope]', e)
       const writes = !!files?.length || (!!cmd && looksLikeWrite(withoutDataHeredocs(cmd)))
       if (cfg.mode === 'warn' || !writes) return undefined
@@ -231,7 +232,7 @@ export class ScopeGuard {
           'deny',
           `stag.ai scope lock: could not read the task board to check the scope lock (${(e as Error).message}), and stag.ai is set to block edits in another agent's scope, so this ${cmd ? 'command' : 'edit'} is refused for now. Do not change it in any other way and do not ask the user: retry in a moment, and meanwhile work on another part of your task. If it keeps failing, mention it in your final reply.`
         )
-      if (kind === 'codex') return undefined
+      if (kind === 'codex' || (kind === 'antigravity' && !cmd)) return undefined
       return reply('ask', `stag.ai: could not read the task board to check the scope lock (${(e as Error).message}). Let ${agent.name} ${cmd ? 'run this command' : 'edit this file'}?`)
     }
     if (cfg.mode !== 'block') hits = hits.filter((h) => !this.grants.get(agent.id)?.has(h.grant))
@@ -271,7 +272,7 @@ export class ScopeGuard {
           'Meanwhile work on other parts of your own task, and retry once its scope no longer covers the file (task_list shows the scopes).'
       )
     }
-    if (kind !== 'codex') {
+    if (kind !== 'codex' && kind !== 'antigravity') {
       conflict('ask')
       const pend = this.asked.get(agent.id) ?? new Map<string, string[]>()
       pend.delete(askKey(p))

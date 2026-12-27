@@ -1,16 +1,15 @@
-import { memo, useContext, useMemo, useState } from 'react'
-import type { ChatBlock } from '@shared/chat'
+import { useContext, useMemo, useState } from 'react'
 import { Icon } from '../Icon'
-import { jsonEqual } from './chatLogic'
 import { Markdown } from './Markdown'
-import { useLocale, useT } from '../../i18n'
+import { useT } from '../../i18n'
 import { openFilePath, PathScope } from '../../pathLinks'
-import { clipLines, describeTool, stepName, stepResult, type AskQuestion, type DiffRow, type TodoItem, type ToolDetail } from './toolSummary'
-
-type ToolBlock = Extract<ChatBlock, { type: 'tool' }>
+import { clipLines, readableOutput, type AskQuestion, type DiffRow, type TodoItem, type ToolDetail } from './toolSummary'
+import { CopyButton } from './ui'
 
 const MONO_BOX = 'rounded bg-bg0 px-2 py-1.5 font-mono text-[12px] leading-[1.5] break-all whitespace-pre-wrap'
 const OUTPUT_LINES = 12
+/** Tham số dài (JSON, lời giao cho agent con) gập sau chừng này dòng. */
+const INPUT_LINES = 20
 const DIFF_ROWS = 40
 const WRITE_LINES = 15
 
@@ -29,7 +28,7 @@ export function PathLink({ path, line, className = '' }: { path: string; line?: 
 const rangeLine = (range: string): number | undefined => Number(/L(\d+)/.exec(range)?.[1]) || undefined
 
 /** File của tool Read / Edit / Write; null = tool khác, hoặc sửa nhiều file một lúc (Codex). */
-function fileOf(d: ToolDetail): { path: string; line?: number } | null {
+export function fileOf(d: ToolDetail): { path: string; line?: number } | null {
   if (d.kind === 'read') return d.path ? { path: d.path, line: rangeLine(d.range) } : null
   if ((d.kind === 'edit' || d.kind === 'write') && d.path && filesOf(d).length === 1) return { path: d.path }
   return null
@@ -51,16 +50,27 @@ function MoreButton({ open, hidden, onClick }: { open: boolean; hidden: number; 
   )
 }
 
-/** Output của tool (mono, gập sau 12 dòng). */
-function OutputBox({ text, truncated, error }: { text: string; truncated?: boolean; error?: boolean }): React.JSX.Element | null {
-  const t = useT()
+/** Chữ mono gập sau `max` dòng, mở được hết. */
+function ClipBox({ text, max, tone }: { text: string; max: number; tone: string }): React.JSX.Element {
   const [all, setAll] = useState(false)
-  const c = useMemo(() => clipLines(text, OUTPUT_LINES), [text])
-  if (!text.trim()) return null
+  const c = useMemo(() => clipLines(text, max), [text, max])
   return (
     <div>
-      <div className={`${MONO_BOX} ${error ? 'text-danger' : 'text-muted'}`}>{all ? text : c.head}</div>
+      <div className={`${MONO_BOX} ${tone}`}>{all ? text : c.head}</div>
       {c.hidden > 0 && <MoreButton open={all} hidden={c.hidden} onClick={() => setAll(!all)} />}
+    </div>
+  )
+}
+
+/** Output của tool (mono, gập sau 12 dòng), rê chuột có nút chép. */
+export function OutputBox({ text, truncated, error }: { text: string; truncated?: boolean; error?: boolean }): React.JSX.Element | null {
+  const t = useT()
+  const shown = useMemo(() => readableOutput(text), [text])
+  if (!shown.trim()) return null
+  return (
+    <div className="group/out relative">
+      <ClipBox text={shown} max={OUTPUT_LINES} tone={error ? 'text-danger' : 'text-muted'} />
+      <CopyButton text={text} label={t('chatView.copyResult')} className="absolute top-1 right-1 bg-bg0 opacity-0 group-hover/out:opacity-100 focus-visible:opacity-100" />
       {truncated && <div className="mt-1 text-[11px] text-dim">{t('chat.tool.truncated')}</div>}
     </div>
   )
@@ -147,20 +157,12 @@ function QuestionsView({ questions, answers }: { questions: AskQuestion[]; answe
   )
 }
 
-/** Phần mở rộng của một tool: tham số (lệnh / diff / đường dẫn…) rồi kết quả. Dùng chung cho thẻ tool và thẻ xin quyền. */
-export function ToolDetailView({
-  detail,
-  output,
-  truncated,
-  error
-}: {
-  detail: ToolDetail
-  output?: string
-  truncated?: boolean
-  error?: boolean
-}): React.JSX.Element {
+/**
+ * Phần mở rộng của một tool: tham số (lệnh / diff / đường dẫn…) rồi `children` = kết quả (output, ảnh, việc của agent
+ * con). Dùng chung cho dòng bước và thẻ xin quyền (thẻ này chưa có kết quả).
+ */
+export function ToolDetailView({ detail, children: out }: { detail: ToolDetail; children?: React.ReactNode }): React.JSX.Element {
   const t = useT()
-  const out = output ? <OutputBox text={output} truncated={truncated} error={error} /> : null
   switch (detail.kind) {
     case 'bash':
       return (
@@ -238,18 +240,31 @@ export function ToolDetailView({
         <div className="flex flex-col gap-1.5">
           {detail.description && <div className="text-[12px] text-fg">{detail.description}</div>}
           {detail.subagent && <Field label={t('agents.req.kind')}>{detail.subagent}</Field>}
-          {detail.prompt && <div className={`${MONO_BOX} text-muted`}>{clipLines(detail.prompt, 10).head}</div>}
+          {detail.prompt && <ClipBox text={detail.prompt} max={6} tone="text-muted break-normal! wrap-anywhere" />}
           {out}
         </div>
       )
     case 'todo':
-      return <Todos items={detail.items} />
+      return (
+        <div className="flex flex-col gap-1.5">
+          <Todos items={detail.items} />
+          {out}
+        </div>
+      )
     case 'questions':
-      return <QuestionsView questions={detail.questions} answers={detail.answers} />
+      return (
+        <div className="flex flex-col gap-1.5">
+          <QuestionsView questions={detail.questions} answers={detail.answers} />
+          {out}
+        </div>
+      )
     case 'plan':
       return (
-        <div className="max-h-[320px] overflow-y-auto">
-          <Markdown text={detail.plan} />
+        <div className="flex flex-col gap-1.5">
+          <div className="max-h-[320px] overflow-y-auto">
+            <Markdown text={detail.plan} />
+          </div>
+          {out}
         </div>
       )
     case 'text':
@@ -262,7 +277,7 @@ export function ToolDetailView({
     case 'json':
       return (
         <div className="flex flex-col gap-1.5">
-          {detail.json && <div className={`${MONO_BOX} text-muted`}>{clipLines(detail.json, 20).head}</div>}
+          {detail.json && detail.json !== '{}' && <ClipBox text={detail.json} max={INPUT_LINES} tone="text-muted" />}
           {out}
         </div>
       )
@@ -280,81 +295,3 @@ export function DiffStat({ add, del, className = '' }: { add: number; del: numbe
     </span>
   )
 }
-
-const RESULT_TONE = { ok: 'text-work', err: 'text-danger', dim: 'text-dim' } as const
-
-/**
- * Một dòng trong khối "Đã làm N bước": tên tool, tham số (mono), kết quả ngắn (+/− cho file, ✓ / ✗, số dòng…).
- * Bấm để mở chi tiết (lệnh / diff / output) như thẻ tool cũ.
- */
-export const StepRow = memo(
-  function StepRow({ block, root }: { block: ToolBlock; root?: string }): React.JSX.Element {
-    const t = useT()
-    const locale = useLocale()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    const view = useMemo(() => describeTool(block.name, block.input, { root }), [block.name, block.input, root, locale])
-    const [open, setOpen] = useState(false)
-    const scope = useContext(PathScope)
-    const file = scope && fileOf(view.detail)
-    const failed = block.state === 'error' || block.state === 'denied'
-    const result = stepResult(block.name, block.state, block.output)
-    const stats = view.stats && !failed && block.state !== 'running' ? view.stats : null
-    // Lỗi: dòng đầu của thông báo ngay dưới để khỏi phải mở ra mới biết.
-    const errLine = failed && block.output ? clipLines(block.output.trim(), 1).head : ''
-
-    return (
-      <div className="border-t border-line">
-        <button
-          type="button"
-          onClick={() => setOpen(!open)}
-          aria-expanded={open}
-          className="flex min-h-[30px] w-full items-center gap-2 px-2.5 py-1 text-left text-[12px] hover:bg-panel"
-        >
-          <span className="min-w-[42px] shrink-0 font-semibold text-fg" data-tip={view.label}>
-            {stepName(block.name)}
-          </span>
-          <span className="min-w-0 flex-1 truncate font-mono text-muted" data-tip={view.summary.length > 60 ? view.summary : undefined}>
-            {file ? (
-              // Nằm trong nút của cả dòng nên chỉ là span; bàn phím: mở dòng ra rồi tới đường dẫn bên trong.
-              <span
-                className="hover:text-fg hover:underline"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  // Không mở được (đã xoá, ngoài workspace): bung dòng như bấm chỗ khác.
-                  void openFilePath(scope.wsId, scope.agentId, file.path, file.line).then((ok) => ok || setOpen((o) => !o))
-                }}
-              >
-                {view.summary}
-              </span>
-            ) : (
-              view.summary || '…'
-            )}
-          </span>
-          {block.state === 'running' ? (
-            <span className="sdot in" data-tip={t('chat.running')} />
-          ) : stats && (stats.add || stats.del) ? (
-            <DiffStat add={stats.add} del={stats.del} />
-          ) : (
-            result && <span className={`shrink-0 font-mono text-[11px] ${RESULT_TONE[result.tone]}`}>{result.text}</span>
-          )}
-        </button>
-        {!open && errLine && <div className="truncate px-2.5 pb-1.5 pl-[62px] font-mono text-[11px] text-danger/80">{errLine}</div>}
-        {open && (
-          <div className="border-t border-line bg-panel p-2">
-            <ToolDetailView detail={view.detail} output={block.output} truncated={block.truncated} error={failed} />
-            {block.state === 'running' && !block.output && <div className="mt-1.5 text-[11px] text-dim">{t('chat.tool.runningDots')}</div>}
-          </div>
-        )}
-      </div>
-    )
-  },
-  // Main gửi lại cả mục mỗi lần stream (đối tượng mới sau structured clone): so theo nội dung.
-  (a, b) =>
-    a.root === b.root &&
-    a.block.toolUseId === b.block.toolUseId &&
-    a.block.name === b.block.name &&
-    a.block.state === b.block.state &&
-    a.block.output === b.block.output &&
-    a.block.truncated === b.block.truncated &&
-    jsonEqual(a.block.input, b.block.input)
-)

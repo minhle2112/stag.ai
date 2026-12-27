@@ -10,7 +10,13 @@ const en: EnNamespace<typeof vi> = {
   'title.close': 'Close',
 
   // Rail
-  'rail.agents': 'Agents · Ctrl+1',
+  'nav.label': 'Navigation',
+  'nav.new': 'New',
+  'nav.newTip': 'New agent · Ctrl+Shift+N',
+  'nav.search': 'Search',
+  'nav.searchTip': 'Search or run a command · Ctrl+K',
+  'nav.artifacts': 'Artifacts',
+  'nav.vault': 'Vault',
   'rail.artifacts': 'Artifacts · what agents hand in for you to review · Ctrl+2',
   'rail.vault': 'Vault (memory) · Ctrl+3',
   'rail.log': 'Log & memory · Ctrl+4',

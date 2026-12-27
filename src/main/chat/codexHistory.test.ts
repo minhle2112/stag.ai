@@ -60,6 +60,56 @@ describe('itemsFromRollout', () => {
   })
 })
 
+describe('itemsFromRollout — nén, ảnh, tìm web', () => {
+  const tok = (total: number): string => ev('2026-12-14T00:00:00Z', { type: 'token_count', info: { last_token_usage: { total_tokens: total } } })
+  const compact = L({ timestamp: '2026-12-14T00:00:01Z', type: 'compacted', payload: { message: '' } })
+
+  it('mốc nén có số token; lượt chỉ có nén = người dùng gõ /compact', () => {
+    const items = itemsFromRollout(
+      [
+        ev('2026-12-14T00:00:00Z', { type: 'task_started', turn_id: 't1' }),
+        done('2026-12-14T00:00:00Z', 't1', { type: 'AgentMessage', id: 'm', content: [{ type: 'Text', text: 'a' }] }),
+        tok(246858),
+        compact,
+        tok(33275),
+        done('2026-12-14T00:00:02Z', 't1', { type: 'ContextCompaction', id: 'c1' }),
+        ev('2026-12-14T00:00:03Z', { type: 'context_compacted' }),
+        ev('2026-12-14T00:00:03Z', { type: 'task_complete', turn_id: 't1' }),
+        ev('2026-12-14T00:01:00Z', { type: 'task_started', turn_id: 't2' }),
+        compact,
+        tok(29083),
+        done('2026-12-14T00:01:02Z', 't2', { type: 'ContextCompaction', id: 'c2' }),
+        ev('2026-12-14T00:01:03Z', { type: 'task_complete', turn_id: 't2' })
+      ].join('\n')
+    )
+    expect(items.filter((i) => i.kind === 'compact')).toMatchObject([
+      { trigger: 'auto', preTokens: 246858, postTokens: 33275 },
+      { trigger: 'manual', preTokens: 33275, postTokens: 29083 }
+    ])
+  })
+
+  it('đầu lần nén bị cắt mất (chỉ đọc cuối file): chỉ ghi số token sau khi nén', () => {
+    const items = itemsFromRollout(['{"cắt dở', tok(137063), done('2026-12-14T00:00:02Z', 't1', { type: 'ContextCompaction', id: 'c1' })].join('\n'), true)
+    expect(items).toMatchObject([{ kind: 'compact', postTokens: 137063 }])
+    expect(items[0]).not.toHaveProperty('preTokens')
+  })
+
+  it('ảnh người dùng gửi (data URL) hiện lại; ảnh dạng file chỉ đếm; tìm web trong Extension', () => {
+    const items = itemsFromRollout(
+      [
+        done('2026-12-14T00:00:00Z', 't', { type: 'UserMessage', id: 'u', content: [{ type: 'image', image_url: 'data:image/png;base64,AA' }, { type: 'text', text: 'xem' }] }),
+        done('2026-12-14T00:00:01Z', 't', { type: 'UserMessage', id: 'u2', content: [{ type: 'local_image', path: 'C:\\a.png' }] }),
+        done('2026-12-14T00:00:02Z', 't', { type: 'Extension', kind: 'web.search', id: 'w', query: 'codex', action: null }),
+        done('2026-12-14T00:00:03Z', 't', { type: 'ImageView', id: 'i', path: 'file:///C:/a%20b.png' })
+      ].join('\n')
+    )
+    expect(items[0]).toMatchObject({ kind: 'user', images: 1, imageData: [{ mediaType: 'image/png', data: 'AA' }] })
+    expect(items[1]).toMatchObject({ kind: 'user', images: 1 })
+    expect(items[1]).not.toHaveProperty('imageData')
+    expect(items[2]).toMatchObject({ blocks: [{ name: 'WebSearch', input: { query: 'codex' } }, { name: 'Read', input: { file_path: 'C:/a b.png' } }] })
+  })
+})
+
 describe('normalizeRolloutItem', () => {
   it('FileChange dạng mảng (app-server) giữ nguyên', () => {
     const changes = [{ path: 'a', kind: { type: 'update', move_path: null }, diff: '@@' }]

@@ -8,7 +8,13 @@ export default {
   'title.close': 'Đóng',
 
   // Rail
-  'rail.agents': 'Agent · Ctrl+1',
+  'nav.label': 'Điều hướng',
+  'nav.new': 'Mới',
+  'nav.newTip': 'Tạo agent · Ctrl+Shift+N',
+  'nav.search': 'Tìm kiếm',
+  'nav.searchTip': 'Tìm hoặc chạy lệnh · Ctrl+K',
+  'nav.artifacts': 'Sản phẩm',
+  'nav.vault': 'Vault',
   'rail.artifacts': 'Sản phẩm · thứ agent nộp cho bạn xem · Ctrl+2',
   'rail.vault': 'Vault (bộ nhớ) · Ctrl+3',
   'rail.log': 'Nhật ký & bộ nhớ · Ctrl+4',

@@ -5,8 +5,9 @@ import type { AdapterId, AgentKind } from '@shared/types'
 export type MainTab = 'agents' | 'artifacts' | 'vault' | 'log' | `plugin:${string}`
 
 /**
- * Thanh bên và khung bên phải (`browser` trong dữ liệu đã lưu) nhớ bật / tắt riêng cho hai nhóm màn hình: "main" (Agent: cần thấy agent)
- * và "other" (Artifacts, Vault, Nhật ký, Cài đặt…: ưu tiên chỗ cho nội dung).
+ * Khung bên phải (`browser` trong dữ liệu đã lưu) nhớ bật / tắt riêng cho hai nhóm màn hình: "main" (Agent) và "other"
+ * (Artifacts, Vault, Nhật ký, Cài đặt…: ưu tiên chỗ cho nội dung). Thanh bên thì chung một trạng thái (`sidebar.main`): nó
+ * chứa nút chuyển màn hình, tự co lại khi bấm sang màn hình khác thì rất khó chịu.
  */
 export type ViewClass = 'main' | 'other'
 export const viewClassOf = (tab: MainTab, settingsOpen: boolean): ViewClass => (!settingsOpen && tab === 'agents' ? 'main' : 'other')
@@ -16,7 +17,7 @@ interface PanePrefs {
   sidebar: Record<ViewClass, boolean>
   browser: Record<ViewClass, boolean>
 }
-const PANES_DEFAULT: PanePrefs = { sidebar: { main: true, other: false }, browser: { main: false, other: false } }
+const PANES_DEFAULT: PanePrefs = { sidebar: { main: true, other: true }, browser: { main: false, other: false } }
 
 function readPanes(): PanePrefs {
   try {
@@ -164,9 +165,9 @@ export const useUi = create<UiState>((set, get) => ({
   // Chọn màn hình thì đóng trang Cài đặt (Cài đặt là một màn hình trong vùng chính).
   setTab: (tab) => set({ tab, settings: null, settingsFocus: null }),
   toggleSidebar: () => {
-    const { tab, settings, panes } = get()
-    const k = viewClassOf(tab, settings !== null)
-    const next = { ...panes, sidebar: { ...panes.sidebar, [k]: !panes.sidebar[k] } }
+    const { panes } = get()
+    const open = !panes.sidebar.main
+    const next = { ...panes, sidebar: { main: open, other: open } }
     writePanes(next)
     set({ panes: next })
   },
@@ -188,7 +189,7 @@ export const useUi = create<UiState>((set, get) => ({
 
 /** Thanh bên đang bật ở màn hình hiện tại? */
 export function useSidebarOpen(): boolean {
-  return useUi((s) => s.panes.sidebar[viewClassOf(s.tab, s.settings !== null)])
+  return useUi((s) => s.panes.sidebar.main)
 }
 
 /** Khung bên phải đang mở ở màn hình hiện tại? */

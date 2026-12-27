@@ -75,18 +75,19 @@ describe('bật / tắt skill theo cấp', () => {
 
   it('effectiveSkills: skill thư viện, skill có sẵn bị tắt, plugin bị tắt', () => {
     const s = base()
-    expect(effectiveSkills(s, ['mine', 'lib-off', 'other'])).toEqual({ library: ['mine', 'other'], denied: { claude: ['seo'], codex: [] }, plugins: [] })
+    expect(effectiveSkills(s, ['mine', 'lib-off', 'other'])).toEqual({ library: ['mine', 'other'], denied: { claude: ['seo'], codex: [], antigravity: [] }, plugins: [] })
     expect(effectiveSkills(s, ['mine', 'lib-off', 'other'], 'w', 'a')).toEqual({
       library: ['lib-off', 'other'],
-      denied: { claude: [], codex: ['imagegen'] },
+      denied: { claude: [], codex: ['imagegen'], antigravity: [] },
       plugins: ['shop@market']
     })
   })
 
   it('chuẩn hoá: bỏ khoá lạ, giữ khoá skill / CLI / plugin; settings bản cũ có skills rỗng', () => {
-    expect(normalizeSkillToggles({ ok: true, 'Bad Key': false, 'claude:x': false, 'claude-plugin:p@m': false, 'other:y': true, n: 'yes' })).toEqual({
+    expect(normalizeSkillToggles({ ok: true, 'Bad Key': false, 'claude:x': false, 'antigravity:x': false, 'claude-plugin:p@m': false, 'other:y': true, n: 'yes' })).toEqual({
       ok: true,
       'claude:x': false,
+      'antigravity:x': false,
       'claude-plugin:p@m': false
     })
     expect(normalizeSettings({ autoHandoff: true }).app.skills).toEqual({ toggles: {} })

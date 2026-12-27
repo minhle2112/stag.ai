@@ -3,10 +3,9 @@
 // (cùng các item như app-server gửi, nhưng tên kiểu PascalCase và trường snake_case) → đổi về dạng app-server rồi dùng
 // lại CodexChatModel. Rollout của bản cũ chỉ có `user_message` / `agent_message`: lấy chữ hai bên.
 import { promises as fs } from 'node:fs'
-import type { ChatItem } from '@shared/chat'
-import { CodexChatModel } from './codexProtocol'
+import type { ChatImage, ChatItem } from '@shared/chat'
+import { CodexChatModel, imageOfUrl } from './codexProtocol'
 import { userItem } from './history'
-import { t } from '@shared/i18n'
 
 /** Chỉ đọc phần cuối file chừng này (rollout có thể rất lớn). */
 const TAIL_BYTES = 3 * 1024 * 1024
@@ -18,17 +17,35 @@ const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 
-/** Chữ của nội dung người dùng (khối text). */
-function userText(content: unknown): { text: string; images: number } {
+/** Chữ + ảnh của nội dung người dùng. Ảnh dạng file (local_image) chỉ đếm, không đọc từ đĩa. */
+function userText(content: unknown): { text: string; images: number; data: ChatImage[] } {
   let text = ''
   let images = 0
+  const data: ChatImage[] = []
   for (const c of arr(content)) {
     if (!isObj(c)) continue
     if (c.type === 'text' && str(c.text)) text += (text ? '\n' : '') + str(c.text)
-    else if (c.type === 'image' || c.type === 'localImage' || c.type === 'local_image') images++
+    else if (c.type === 'image' || c.type === 'localImage' || c.type === 'local_image') {
+      images++
+      const im = imageOfUrl(str(c.url) || str(c.image_url) || str(c.imageUrl))
+      if (im) data.push(im)
+    }
   }
-  return { text, images }
+  return { text, images, data }
 }
+
+/** `file:///C:/a%20b` → `C:/a b`. */
+function filePath(v: unknown): string {
+  const s = str(v)
+  if (!s.startsWith('file:///')) return s
+  try {
+    return decodeURIComponent(s.slice(8))
+  } catch {
+    return s.slice(8)
+  }
+}
+
+const camel = (s: string): string => s.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
 
 /** Item trong rollout (PascalCase / snake_case) → dạng ThreadItem của app-server (camelCase). */
 export function normalizeRolloutItem(raw: Json): Json {
@@ -47,7 +64,7 @@ export function normalizeRolloutItem(raw: Json): Json {
         type,
         id: raw.id,
         command: raw.command,
-        cwd: str(raw.cwd).replace(/^file:\/\/\//, ''),
+        cwd: filePath(raw.cwd),
         commandActions: parsed.map((p) => (isObj(p) ? { ...p, command: str(p.command) || str(p.cmd) } : p)),
         status: raw.status,
         aggregatedOutput: raw.aggregatedOutput ?? raw.aggregated_output ?? null,
@@ -64,21 +81,34 @@ export function normalizeRolloutItem(raw: Json): Json {
           })
       return { type, id: raw.id, changes, status: raw.status }
     }
-    default:
-      // mcpToolCall, webSearch, plan…: cùng tên trường với app-server.
-      return { ...raw, type }
+    case 'extension':
+      // Tìm web (codex ≥ 0.17x) nằm trong item Extension.
+      return { ...raw, type: raw.kind === 'web.search' ? 'webSearch' : type }
+    case 'imageView':
+      return { type, id: raw.id, path: filePath(raw.path) }
+    default: {
+      // mcpToolCall, webSearch, plan, agent con…: như app-server, chỉ khác tên trường snake_case.
+      const out: Json = {}
+      for (const [k, v] of Object.entries(raw)) out[camel(k)] = v
+      if (type === 'collabAgentToolCall') out.tool = camel(str(raw.tool))
+      return { ...out, type }
+    }
   }
 }
 
 /** Biến nội dung rollout (chuỗi JSONL) thành danh sách mục. `partial`: dòng đầu có thể bị cắt dở → bỏ. */
 export function itemsFromRollout(text: string, partial = false): ChatItem[] {
   const model = new CodexChatModel()
+  model.history = true
   const lines = text.split('\n')
   if (partial) lines.shift()
   // Bản mới ghi item_completed (đủ tool); bản cũ chỉ có user_message / agent_message.
   const modern = text.includes('"type":"item_completed"')
   let turn = ''
   let legacy = 0
+  // Lượt chỉ có nén context (không lời nào) = người dùng gõ /compact. null = chưa thấy đầu lượt.
+  let turnItems: number | null = null
+  let compacted = false
   for (const line of lines) {
     if (!line.trim()) continue
     let e: unknown
@@ -87,7 +117,10 @@ export function itemsFromRollout(text: string, partial = false): ChatItem[] {
     } catch {
       continue
     }
-    if (!isObj(e) || e.type !== 'event_msg' || !isObj(e.payload)) continue
+    if (!isObj(e)) continue
+    // Ghi ngay lúc nén, trước số token mới.
+    if (e.type === 'compacted') model.startCompact()
+    if (e.type !== 'event_msg' || !isObj(e.payload)) continue
     if (typeof e.timestamp === 'string') {
       const ts = e.timestamp
       model.now = () => ts
@@ -96,14 +129,28 @@ export function itemsFromRollout(text: string, partial = false): ChatItem[] {
     switch (str(p.type)) {
       case 'task_started':
         turn = str(p.turn_id) || turn
+        turnItems = 0
+        compacted = false
         break
+      case 'token_count': {
+        const last = isObj(p.info) && isObj(p.info.last_token_usage) ? p.info.last_token_usage.total_tokens : undefined
+        if (typeof last === 'number') model.setContext(last, undefined)
+        break
+      }
       case 'item_completed': {
         if (!isObj(p.item)) break
         const item = normalizeRolloutItem(p.item)
         turn = str(p.turn_id) || turn
+        if (item.type === 'contextCompaction') compacted = true
+        else if (turnItems !== null) turnItems++
         if (item.type === 'userMessage') {
           const u = userText(p.item.content)
-          if (u.text.trim() || u.images) userItem(model, u.text.trim(), u.images)
+          if (u.text.trim() || u.images) {
+            const n = model.items.length
+            userItem(model, u.text.trim(), u.images)
+            // Chỉ khi thấy đủ ảnh: thiếu thì để số lượng nói thay.
+            if (model.items.length > n && u.data.length === u.images) model.setUserImages(model.items[model.items.length - 1], u.data)
+          }
         } else model.addCompletedItem(item, turn)
         break
       }
@@ -114,13 +161,14 @@ export function itemsFromRollout(text: string, partial = false): ChatItem[] {
         if (!modern && str(p.message).trim()) model.addCompletedItem({ type: 'agentMessage', id: `legacy-${++legacy}`, text: str(p.message) }, turn)
         break
       case 'task_complete':
+        if (compacted && turnItems === 0) model.markCompactManual()
         model.addTurn(typeof p.duration_ms === 'number' ? p.duration_ms : 0, 'success')
         break
       case 'turn_aborted':
         model.addTurn(typeof p.duration_ms === 'number' ? p.duration_ms : 0, str(p.reason) === 'interrupted' ? 'interrupted' : 'error_during_execution')
         break
       case 'context_compacted':
-        model.addNotice('info', t('chat.compacted'))
+        model.ingestCodex({ method: 'thread/compacted', params: { turnId: turn } })
         break
     }
   }

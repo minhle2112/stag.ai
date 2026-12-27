@@ -86,7 +86,7 @@ export default {
 
   // Trang Connector (ConnectorsSection.tsx)
   'section.title': 'Connector (MCP)',
-  'section.desc': 'Máy chủ MCP cho agent thêm tool. App đưa chúng vào phiên Claude Code, Codex và adapter ngoài đọc được file MCP. Token / API key cất ở Kho bí mật, truyền qua biến môi trường, không nằm trên dòng lệnh.',
+  'section.desc': 'Máy chủ MCP cho agent thêm tool. App đưa chúng vào phiên Claude Code, Codex, Antigravity và adapter ngoài đọc được file MCP. Token / API key cất ở Kho bí mật, truyền qua biến môi trường, không nằm trên dòng lệnh.',
   'tab.connected': 'Đã kết nối',
   'tab.connectedTip': 'Connector của stag.ai và máy chủ có sẵn trong CLI',
   'tab.browse': 'Danh mục',
@@ -110,13 +110,14 @@ export default {
   'inherited.claudeHelp': 'Máy chủ {runtime} tự nạp: connector claude.ai, plugin, claude mcp add, .mcp.json của dự án. Quét chạy claude mcp list (có kiểm tra kết nối, không tốn quota). Tắt ở đây chỉ áp dụng cho phiên agent của stag.ai.',
   'inherited.claudeHelpWs': 'Máy chủ {runtime} tự nạp: connector claude.ai, plugin, claude mcp add, .mcp.json của dự án (theo thư mục của workspace {workspace}). Quét chạy claude mcp list (có kiểm tra kết nối, không tốn quota). Tắt ở đây chỉ áp dụng cho phiên agent của stag.ai.',
   'inherited.codexHelp': 'Máy chủ trong ~/.codex/config.toml (và .codex/config.toml của dự án). Tắt ở đây chỉ áp dụng cho phiên agent của stag.ai.',
+  'inherited.antigravityHelp': 'Máy chủ bạn đã thêm trong Antigravity (~/.gemini/config/mcp_config.json). Tắt ở đây chỉ áp dụng cho phiên agent của stag.ai.',
   'inherited.scanning': 'Đang quét…',
   'inherited.rescan': 'Quét lại',
   'inherited.scan': 'Quét',
   'inherited.scannedAt': 'Quét lúc {time} ở {folder}',
   'inherited.none': 'Không có máy chủ nào.',
   'inherited.pressScan': 'Bấm Quét để xem.',
-  'inherited.copyTip': 'Chép thành connector của stag.ai (dùng được cả với Codex / adapter ngoài)',
+  'inherited.copyTip': 'Chép thành connector của stag.ai (dùng được với mọi loại agent)',
   'detail.back': 'Tất cả connector',
   'detail.removed': 'Connector này đã bị gỡ.',
   'detail.levelHint': 'Công tắc bên phải áp dụng cho {level} (đổi cấp ở đầu trang). Sửa cấu hình áp dụng cho mọi nơi; phiên đang chạy giữ nguyên.',
@@ -249,9 +250,11 @@ export default {
   'form.clientSecret': 'Client secret (nếu có)',
   'form.server': 'Máy chủ: {url}',
   'form.guide': 'Hướng dẫn ↗',
-  'review.desc': 'Thao tác agent muốn chạy cần bạn đồng ý trước: cho phép một lần, luôn cho phép (tool đó chuyển sang "Tự cho phép"), hoặc từ chối. Áp dụng cho tool connector ở mức "Hỏi trước" trong phiên Claude Code; quá {minutes} phút không ai duyệt thì agent hỏi trong terminal. Codex tự hỏi trong terminal của nó.',
+  'review.desc': 'Thao tác agent muốn chạy cần bạn đồng ý trước: cho phép một lần, luôn cho phép (tool đó chuyển sang "Tự cho phép"), hoặc từ chối. Áp dụng cho tool connector ở mức "Hỏi trước" trong phiên Claude Code; quá {minutes} phút không ai duyệt thì agent hỏi trong terminal. Codex và Antigravity tự hỏi ngay trong ô của chúng.',
   'review.empty': 'Không có gì đang chờ bạn duyệt.',
   'review.wants': '{agent} muốn dùng {name}',
   'review.left': 'còn {time}',
-  'review.always': 'Luôn cho phép'
+  'review.always': 'Luôn cho phép',
+  'inherited.agyOn': 'Bật trong mcp_config.json',
+  'inherited.agyOff': 'Đã tắt trong mcp_config.json'
 } as const

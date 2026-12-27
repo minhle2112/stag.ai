@@ -87,7 +87,7 @@ export interface ContextSample {
   at: string
   /** Mẫu lấy từ dòng compact_boundary (`postTokens`): context vừa được tóm tắt lại. */
   compacted?: boolean
-  /** Kích thước cửa sổ context nếu transcript có ghi (rollout của Codex có, transcript Claude Code thì không). */
+  /** Kích thước cửa sổ context nếu biết (rollout của Codex có ghi, Antigravity suy từ model, transcript Claude Code thì không). */
   size?: number
 }
 
@@ -184,8 +184,12 @@ async function sizeOf(file: string): Promise<number> {
 export interface TranscriptHandlers {
   onInterrupt?: (i: Interrupt) => void
   onContext?: (c: ContextSample) => void
-  /** Đọc độ dài context từ một dòng; mặc định theo transcript Claude Code (Codex có định dạng riêng). */
+  /** Đọc độ dài context từ một dòng; mặc định theo transcript Claude Code (Codex, Antigravity có định dạng riêng). */
   contextParser?: (line: string) => ContextSample | null
+  /** Đọc dòng "người dùng ngắt"; mặc định theo Claude Code. */
+  interruptParser?: (line: string) => Interrupt | null
+  /** Dòng lời nhắn mới: các lần ngắt đứng trước nó trong cùng lượt đọc đã cũ, không báo (cho CLI không ghi giờ ngắt). */
+  isPrompt?: (line: string) => boolean
 }
 
 /** Lượng byte cuối file đọc để lấy độ dài context hiện có (tiếp tục phiên cũ, hoặc theo sang file khác). */
@@ -307,8 +311,9 @@ export class TranscriptWatcher {
       if (gen !== this.generation || !this.timer) return []
       this.offset += chunk.length
       for (const line of this.tail.push(chunk)) {
-        const i = parseInterrupt(line)
+        const i = (this.handlers.interruptParser ?? parseInterrupt)(line)
         if (i) found.push(i)
+        else if (found.length && this.handlers.isPrompt?.(line)) found.length = 0
         context = (this.handlers.contextParser ?? parseContext)(line) ?? context
       }
     } catch {

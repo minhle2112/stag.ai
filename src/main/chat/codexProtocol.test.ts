@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ChatItem } from '@shared/chat'
+import { CHAT_IMAGES_KEPT, type ChatItem } from '@shared/chat'
 import { codexAnswer, CodexChatModel, commandText } from './codexProtocol'
 
 type Json = Record<string, unknown>
@@ -185,6 +185,146 @@ describe('CodexChatModel — một lượt có xin duyệt lệnh', () => {
     const form = m.ingestCodex({ method: 'mcpServer/elicitation/request', id: 11, params: { serverName: 'x', mode: 'form', message: 'Điền', requestedSchema: {} } })
     expect(form.reply).toMatchObject({ rpcId: 11, result: { action: 'decline' } })
     expect(m.items.some((i) => i.kind === 'ask')).toBe(false)
+  })
+})
+
+describe('CodexChatModel — nén, ảnh, danh sách việc, review', () => {
+  const usage = (total: number): Json => n('thread/tokenUsage/updated', { turnId: T, tokenUsage: { total: { totalTokens: total }, last: { totalTokens: total }, modelContextWindow: 258400 } })
+
+  it('nén context: một mốc dù Codex báo hai đường, có số token trước / sau', () => {
+    const m = new CodexChatModel()
+    m.patchState({ phase: 'idle' })
+    feed(m, [usage(200_000), started({ type: 'contextCompaction', id: 'c1' })])
+    expect(m.state.compacting).toBe(true)
+    feed(m, [usage(30_000), completed({ type: 'contextCompaction', id: 'c1' }), n('thread/compacted', { turnId: T })])
+    expect(m.state.compacting).toBe(false)
+    expect(m.items).toMatchObject([{ kind: 'compact', trigger: 'auto', preTokens: 200_000, postTokens: 30_000 }])
+    // Nén lần nữa trong cùng lượt: mốc mới; số token đến sau vẫn được ghi.
+    feed(m, [usage(210_000), started({ type: 'contextCompaction', id: 'c2' }), completed({ type: 'contextCompaction', id: 'c2' }), usage(28_000), usage(29_000)])
+    expect(m.items.length).toBe(2)
+    expect(m.items[1]).toMatchObject({ preTokens: 210_000, postTokens: 28_000 })
+  })
+
+  it('ảnh trong kết quả tool vào block.images, không còn chữ thay ảnh', () => {
+    const m = new CodexChatModel()
+    feed(m, [
+      completed({ type: 'mcpToolCall', id: 'm1', server: 'stag', tool: 'browser_screenshot', status: 'completed', arguments: {}, result: { content: [{ type: 'image', data: 'AA', mimeType: 'image/png' }] }, error: null }),
+      completed({ type: 'dynamicToolCall', id: 'd1', tool: 'shot', status: 'completed', arguments: {}, success: true, contentItems: [{ type: 'inputImage', imageUrl: 'data:image/jpeg;base64,BB' }] }),
+      completed({ type: 'imageGeneration', id: 'g1', status: 'completed', revisedPrompt: 'mèo', result: 'iVBOR', failure: null })
+    ])
+    const blocks = assistants(m)[0].blocks
+    expect(blocks[0]).toMatchObject({ images: [{ mediaType: 'image/png', data: 'AA' }] })
+    expect(blocks[0]).not.toHaveProperty('output')
+    expect(blocks[1]).toMatchObject({ images: [{ mediaType: 'image/jpeg', data: 'BB' }] })
+    expect(blocks[2]).toMatchObject({ name: 'ImageGeneration', input: { prompt: 'mèo' }, images: [{ mediaType: 'image/png', data: 'iVBOR' }] })
+  })
+
+  it('chỉ giữ dữ liệu của những ảnh mới nhất', () => {
+    const m = new CodexChatModel()
+    for (let i = 0; i < CHAT_IMAGES_KEPT + 1; i++) m.setUserImages(m.addUser(`${i}`, 'user'), [{ mediaType: 'image/png', data: `${i}` }])
+    const users = m.items.filter((i) => i.kind === 'user')
+    expect(users[0]).toMatchObject({ images: 1 })
+    expect(users[0]).not.toHaveProperty('imageData')
+    expect(users[1]).toMatchObject({ imageData: [{ data: '1' }] })
+  })
+
+  it('kế hoạch của lượt: một thẻ TodoWrite cập nhật tại chỗ', () => {
+    const m = new CodexChatModel()
+    const plan = (...st: string[]): Json => n('turn/plan/updated', { turnId: T, explanation: null, plan: st.map((status, i) => ({ step: `b${i}`, status })) })
+    feed(m, [plan('inProgress', 'pending'), plan('completed', 'inProgress')])
+    expect(assistants(m)[0].blocks).toEqual([
+      { type: 'tool', toolUseId: `plan-${T}`, name: 'TodoWrite', state: 'ok', input: { todos: [{ content: 'b0', status: 'completed' }, { content: 'b1', status: 'in_progress' }] } }
+    ])
+  })
+
+  it('kết quả review hiện một lần', () => {
+    const m = new CodexChatModel()
+    feed(m, [completed({ type: 'exitedReviewMode', id: 'r1', review: 'Có 1 lỗi' }), completed({ type: 'agentMessage', id: 'r2', text: 'Có 1 lỗi' })])
+    expect(assistants(m).flatMap((a) => a.blocks)).toEqual([{ type: 'text', text: 'Có 1 lỗi' }])
+  })
+})
+
+describe('CodexChatModel — agent con và lệnh nền', () => {
+  const kid = (method: string, params: Json): Json => ({ method, params: { threadId: 'kid', turnId: 'k1', ...params } })
+  const spawn = (extra: Json = {}): Json => ({ type: 'collabAgentToolCall', id: 'sp', tool: 'spawnAgent', status: 'inProgress', senderThreadId: 'th', receiverThreadIds: [], prompt: 'Tìm lỗi\nchi tiết', agentsStates: {}, ...extra })
+  const model = (): CodexChatModel => {
+    const m = new CodexChatModel()
+    m.threadId = 'th'
+    m.patchState({ phase: 'idle' })
+    feed(m, [
+      n('turn/started', { turn: { id: T } }),
+      started(spawn()),
+      // Agent con chạy trước khi thẻ Task biết id thread của nó.
+      { method: 'thread/started', params: { thread: { id: 'kid', agentNickname: 'Ada', agentRole: 'explorer' } } },
+      kid('turn/started', { turn: { id: 'k1' } }),
+      kid('item/started', { item: exec('k-exec', 'npm test') }),
+      completed(spawn({ status: 'completed', receiverThreadIds: ['kid'], agentsStates: { kid: { status: 'running', message: null } } }))
+    ])
+    return m
+  }
+
+  it('việc của agent con nằm trong thẻ Task, lượt của nó không kết thúc lượt chính', () => {
+    const m = model()
+    expect(m.state.tasks).toMatchObject([{ id: 'kid', toolUseId: 'sp', kind: 'agent', description: 'Tìm lỗi', agentType: 'Ada · explorer', status: 'running', toolUses: 1, activity: 'Bash: npm test' }])
+    expect(m.kidTurn('kid')).toBe('k1')
+    feed(m, [
+      kid('item/completed', { item: exec('k-exec', 'npm test', { status: 'completed', exitCode: 0, aggregatedOutput: 'ok' }) }),
+      kid('item/completed', { item: { type: 'agentMessage', id: 'k-msg', text: 'Không có lỗi' } }),
+      kid('thread/tokenUsage/updated', { tokenUsage: { total: { totalTokens: 500 }, last: { totalTokens: 400 } } }),
+      kid('turn/completed', { turn: { id: 'k1', status: 'completed' } })
+    ])
+    expect(m.items.map((i) => i.kind)).toEqual(['assistant'])
+    expect(assistants(m)[0].blocks).toMatchObject([
+      { name: 'Task', taskId: 'kid', children: [{ name: 'Bash', state: 'ok', output: 'ok' }, { type: 'text', text: 'Không có lỗi' }] }
+    ])
+    expect(m.state).toMatchObject({ phase: 'busy', tasks: [{ status: 'completed', summary: 'Không có lỗi', tokens: 500 }] })
+    expect(m.state.contextUsed).toBeUndefined()
+  })
+
+  it('thẻ Task giữ nhỏ: vài ảnh mới nhất, tham số dài bị cắt', () => {
+    const m = model()
+    const shot = (i: number): Json => ({ type: 'mcpToolCall', id: `s${i}`, server: 'x', tool: 'shot', status: 'completed', arguments: i ? {} : { text: 'a'.repeat(9000) }, result: { content: [{ type: 'image', data: `${i}`, mimeType: 'image/png' }] }, error: null })
+    feed(m, Array.from({ length: 10 }, (_, i) => kid('item/completed', { item: shot(i) })))
+    const task = assistants(m)[0].blocks[0]
+    const kids = (task.type === 'tool' && task.children ? task.children : []).filter((b) => b.type === 'tool')
+    expect(kids.flatMap((b) => b.images?.map((x) => x.data) ?? [])).toEqual(['6', '7', '8', '9'])
+    expect(JSON.stringify(kids[1].input).length).toBeLessThan(4200)
+    expect(JSON.stringify(kids[1].input)).toMatch(/5[.,]?000/)
+  })
+
+  it('thẻ xin quyền của agent con vẫn chờ khi lượt chính xong; trả lời rồi thì rảnh', () => {
+    const m = model()
+    m.ingestCodex({ method: 'item/commandExecution/requestApproval', id: 3, params: { threadId: 'kid', turnId: 'k1', itemId: 'k-exec', command: 'npm test' } })
+    feed(m, [n('turn/completed', { turn: { id: T, status: 'completed' } })])
+    expect(m.state.phase).toBe('waiting')
+    m.resolveAsk('3', 'allowed')
+    m.leaveWaiting()
+    expect(m.state.phase).toBe('idle')
+  })
+
+  it('subAgentActivity (codex mới): started mở thẻ, completed đóng tác vụ', () => {
+    const m = new CodexChatModel()
+    m.threadId = 'th'
+    const act = (id: string, kind: string): Json => completed({ type: 'subAgentActivity', id, kind, agentThreadId: 'k2', agentPath: '/root/soat', model: null })
+    feed(m, [act('a1', 'started'), act('a2', 'completed')])
+    expect(assistants(m)[0].blocks).toMatchObject([{ name: 'Task', input: { description: '/root/soat' }, taskId: 'k2', state: 'ok' }])
+    expect(m.state.tasks).toMatchObject([{ id: 'k2', status: 'completed' }])
+  })
+
+  it('lệnh còn chạy sau khi hết lượt thành tác vụ nền, xong thì đóng', () => {
+    const m = new CodexChatModel()
+    feed(m, [started(exec('bg', 'npm run dev', { processId: '77' })), started(exec('dead', 'x', { processId: '78' })), n('turn/completed', { turn: { id: T, status: 'completed' } })])
+    expect(m.openCommands).toEqual(['bg', 'dead'])
+    m.syncBackground(m.openCommands, new Set(['bg']))
+    expect(m.openCommands).toEqual(['bg'])
+    expect(m.processOf('bg')).toBe('77')
+    // Lượt sau kết thúc không đụng tới lệnh nền.
+    feed(m, [n('turn/completed', { turn: { id: 't2', status: 'completed' } })])
+    expect(assistants(m)[0].blocks).toMatchObject([{ state: 'running', taskId: 'bg' }, { state: 'error' }])
+    expect(m.state.tasks).toMatchObject([{ id: 'bg', kind: 'shell', description: 'npm run dev', status: 'running' }])
+    feed(m, [completed(exec('bg', 'npm run dev', { status: 'completed', exitCode: 0 }))])
+    expect(m.state.tasks).toMatchObject([{ id: 'bg', status: 'completed' }])
+    expect(assistants(m)[0].blocks[0]).toMatchObject({ state: 'ok' })
   })
 })
 

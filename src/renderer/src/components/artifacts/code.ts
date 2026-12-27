@@ -89,16 +89,14 @@ export function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
-/** Tô một dòng; `st.block` nhớ việc đang ở trong chú thích nhiều dòng giữa các dòng. Kết quả đã escape HTML. */
-function scan(line: string, lang: Lang, st: { block: boolean }): string {
-  let out = ''
-  let plain = 0
+/** Đoạn có màu trong một dòng: [từ, tới, lớp CSS]. */
+export type CodeSpan = [from: number, to: number, cls: string]
+
+/** Quét một dòng; `st.block` nhớ việc đang ở trong chú thích nhiều dòng giữa các dòng. */
+function scan(line: string, lang: Lang, st: { block: boolean }): CodeSpan[] {
+  const out: CodeSpan[] = []
   const n = line.length
-  const span = (from: number, to: number, cls: string): void => {
-    if (from > plain) out += escapeHtml(line.slice(plain, from))
-    out += `<span class="${cls}">${escapeHtml(line.slice(from, to))}</span>`
-    plain = to
-  }
+  const span = (from: number, to: number, cls: string): void => void out.push([from, to, cls])
   let i = 0
   while (i < n) {
     if (lang.block && (st.block || line.startsWith(lang.block[0], i))) {
@@ -158,17 +156,32 @@ function scan(line: string, lang: Lang, st: { block: boolean }): string {
     }
     i++
   }
-  if (plain < n) out += escapeHtml(line.slice(plain))
   return out
+}
+
+/** Dòng + đoạn màu → HTML đã escape. */
+function paint(line: string, spans: CodeSpan[]): string {
+  let out = ''
+  let plain = 0
+  for (const [from, to, cls] of spans) {
+    out += `${escapeHtml(line.slice(plain, from))}<span class="${cls}">${escapeHtml(line.slice(from, to))}</span>`
+    plain = to
+  }
+  return out + escapeHtml(line.slice(plain))
+}
+
+/** Đoạn màu của từng dòng, cho trình soạn; null = đuôi file không tô. */
+export function codeSpans(lines: readonly string[], rel: string): CodeSpan[][] | null {
+  const id = LANG_BY_EXT[extOf(rel)]
+  if (!id) return null
+  const st = { block: false }
+  return lines.map((l) => scan(l, LANGS[id], st))
 }
 
 /** HTML (đã escape) của từng dòng; đuôi file lạ → chỉ escape. */
 export function highlightLines(lines: readonly string[], rel: string): string[] {
-  const id = LANG_BY_EXT[extOf(rel)]
-  if (!id) return lines.map(escapeHtml)
-  const lang = LANGS[id]
-  const st = { block: false }
-  return lines.map((l) => scan(l, lang, st))
+  const spans = codeSpans(lines, rel)
+  return lines.map((l, i) => (spans ? paint(l, spans[i]) : escapeHtml(l)))
 }
 
 // ---------- cấu trúc ----------

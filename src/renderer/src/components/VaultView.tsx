@@ -16,7 +16,9 @@ import { Backlinks } from './vault/Backlinks'
 import { GraphView } from './vault/GraphView'
 import { kindLabel, LiveBadges } from './vault/LiveBadge'
 import { renderNote } from './vault/markdown'
-import { NoteEditor, type EditorStatus } from './vault/NoteEditor'
+import { SelectionAsk } from './ask/SelectionAsk'
+import { NoteEditor } from './vault/NoteEditor'
+import { SaveBadge, type EditorStatus } from './vault/SourceEditor'
 import { NOTE_PROSE } from './vault/noteProse'
 import { scrollToTarget, type ScrollTarget } from './vault/scroll'
 import { SearchResults } from './vault/SearchResults'
@@ -431,7 +433,8 @@ export function VaultView({ workspace }: { workspace: Workspace }): React.JSX.El
             )}
           </nav>
 
-          <section className="flex min-w-0 flex-1 flex-col bg-panel">
+          <section data-rel={current ? notePath(workspace.path, vaultPath, current) : undefined} className="relative flex min-w-0 flex-1 flex-col bg-panel">
+            {view === 'note' && <SelectionAsk ws={workspace} />}
             {view === 'graph' ? (
               index ? (
                 <GraphView index={index} current={current} onOpen={(rel) => open(rel)} activity={recent} />
@@ -617,24 +620,6 @@ function NewNoteDialog({
 }
 
 /** Trạng thái lưu của trình soạn (cạnh đường dẫn): chấm + chữ; hổ phách chỉ khi đang chờ bạn chọn bản. */
-function SaveBadge({ status }: { status: EditorStatus }): React.JSX.Element {
-  const t = useT()
-  const { state, conflict } = status
-  const [label, tone, dot] = conflict
-    ? [t('vault.save.conflict'), 'text-wait', 'bg-wait']
-    : state === 'error'
-      ? [t('vault.save.error'), 'text-danger', 'bg-danger']
-      : state === 'saved'
-        ? [t('vault.save.saved'), 'text-dim', '']
-        : [state === 'saving' ? t('vault.save.saving') : t('vault.save.dirty'), 'text-fg', 'bg-fg']
-  return (
-    <span data-tip={t('vault.save.tip')} className={`inline-flex shrink-0 items-center gap-1.5 text-[12px] ${tone}`}>
-      {dot && <span className={`h-[7px] w-[7px] rounded-full ${dot}`} />}
-      {label}
-    </span>
-  )
-}
-
 /** Nhật ký agent đọc / ghi note, mới nhất trước. */
 function ActivityList({
   events,
@@ -732,4 +717,11 @@ function Folder({ node, depth, selected, onSelect, recent, now }: Omit<TreeProps
       {open && node.children && <Tree nodes={node.children} depth={depth + 1} selected={selected} onSelect={onSelect} recent={recent} now={now} />}
     </>
   )
+}
+
+/** Note tính từ gốc workspace (để agent mở được); vault nằm chỗ khác thì đường dẫn đầy đủ. */
+function notePath(root: string, vaultPath: string, rel: string): string {
+  const s = (p: string): string => p.replace(/\\/g, '/').replace(/\/+$/, '')
+  const full = `${s(vaultPath)}/${rel}`
+  return full.toLowerCase().startsWith(`${s(root).toLowerCase()}/`) ? full.slice(s(root).length + 1) : full
 }

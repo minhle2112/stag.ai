@@ -3,7 +3,7 @@ import { Button, Modal } from './Modal'
 import { tx, useT } from '../i18n'
 
 /**
- * Agent Codex sắp sửa file trong vùng khoá của việc agent khác: hỏi người dùng (hộp thoại đầu hàng đợi).
+ * Agent Codex / Antigravity sắp sửa file trong vùng khoá của việc agent khác: hỏi người dùng (hộp thoại đầu hàng đợi).
  * Claude Code tự hỏi trong terminal của nó nên không qua đây.
  */
 export function ScopeAskDialog(): React.JSX.Element | null {

@@ -1,0 +1,58 @@
+// Đưa đoạn vừa bôi đen (ở file, diff, note) tới một agent: vào ô soạn tin, hoặc gửi luôn kèm lời hỏi.
+import { agentFolder, joinRoot } from '@shared/projects'
+import { agentKind, type Agent, type Workspace } from '@shared/types'
+import { focusStopped, addDraftText } from '../../store/drafts'
+import { useAgents, type WorkspaceAgents } from '../../store/agents'
+import { useBoard } from '../../store/board'
+import { useChat } from '../../store/chat'
+import { useChatUi } from '../../store/chatUi'
+import { pasteIntoTerminal } from '../../terminals'
+import { quoteRef, withQuotes, type Quoted } from '../chat/quotes'
+
+export interface Picked {
+  text: string
+  /** Đường dẫn '/' tính từ gốc workspace, hoặc đường dẫn tuyệt đối (vault nằm ngoài workspace). */
+  rel?: string
+  from?: number
+  to?: number
+}
+
+/** Agent hỏi được: mọi agent trừ ô terminal thường. */
+export const askable = (w: WorkspaceAgents | undefined): Agent[] => (w?.agents ?? []).filter((a) => agentKind(a) !== 'terminal')
+
+/** Agent chọn sẵn: ô đang chọn, không thì agent đang chạy đầu tiên, không nữa thì agent đầu tiên. */
+export function defaultAgent(w: WorkspaceAgents | undefined): Agent | undefined {
+  const all = askable(w)
+  return all.find((a) => a.id === w?.focused) ?? all.find((a) => w?.running[a.id]) ?? all[0]
+}
+
+/** Đường dẫn theo cách agent nhìn thấy: tính từ thư mục nó đứng (agent của project đứng ở thư mục con). */
+export function pathFor(rel: string, root: string, folder: string): string {
+  if (/^[A-Za-z]:|^[\\/]/.test(rel) || !folder) return rel
+  const f = `${folder.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')}/`
+  return rel.toLowerCase().startsWith(f.toLowerCase()) ? rel.slice(f.length) : joinRoot(root, rel)
+}
+
+export type Delivered = 'added' | 'sent' | 'approval' | 'failed'
+
+/** `now`: gửi luôn; phiên chưa chạy thì để sẵn trong ô giao việc. */
+export async function deliver(ws: Workspace, agent: Agent, p: Picked, note: string, now: boolean): Promise<Delivered> {
+  const q: Quoted = { text: p.text, ...(p.rel ? { ref: quoteRef(pathFor(p.rel, ws.path, agentFolder(ws, agent)), p.from, p.to) } : {}), note }
+  const running = !!useAgents.getState().byWs[ws.id]?.running[agent.id]
+  if (agent.cell === 'chat') {
+    if (running && now) return (await useChat.getState().send(agent.id, withQuotes([q], ''))) ? 'sent' : 'failed'
+    useChatUi.getState().addQuote(agent.id, q)
+    if (!running) focusStopped(agent.id)
+    return 'added'
+  }
+  const text = withQuotes([q], '')
+  if (!running) {
+    addDraftText(agent.id, text)
+    focusStopped(agent.id)
+    return 'added'
+  }
+  // CLI đang mở hộp xin quyền: chữ dán vào đó thành phím trả lời hộp.
+  const st = useBoard.getState().byWs[ws.id]?.statuses.find((x) => x.agentId === agent.id)
+  if (st?.activity === 'waiting' && st.reason === 'permission') return 'approval'
+  return pasteIntoTerminal(agent.id, now ? text : `${text}\n\n`, now) ? (now ? 'sent' : 'added') : 'failed'
+}

@@ -94,6 +94,19 @@ export async function userStatusLine(projectDir: string, configDir = claudeConfi
   return null
 }
 
+/** permissions.defaultMode của Claude Code (cục bộ → dự án → người dùng); null = không đặt. */
+export async function userPermissionMode(projectDir: string, configDir = claudeConfigDir()): Promise<string | null> {
+  for (const f of [join(projectDir, '.claude', 'settings.local.json'), join(projectDir, '.claude', 'settings.json'), join(configDir, 'settings.json')]) {
+    try {
+      const mode = (JSON.parse((await readText(f)) ?? '{}') as { permissions?: { defaultMode?: unknown } } | null)?.permissions?.defaultMode
+      if (typeof mode === 'string' && mode) return mode
+    } catch {
+      // File hỏng: Claude Code cũng bỏ qua.
+    }
+  }
+  return null
+}
+
 /**
  * Git Bash mà Claude Code dùng để chạy lệnh statusLine (không có thì Claude Code dùng PowerShell):
  * CLAUDE_CODE_GIT_BASH_PATH, rồi bash.exe cạnh git.exe trong PATH, rồi chỗ cài mặc định.

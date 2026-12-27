@@ -4,7 +4,7 @@ import type vi from '../vi/scope'
 const en: EnNamespace<typeof vi> = {
   title: 'Scope lock',
 
-  // ScopeAskDialog (Codex: the app asks the user)
+  // ScopeAskDialog (Codex, Antigravity: the app asks the user)
   'ask.allow': 'Allow edit',
   'ask.wantsRun': 'Agent {name} wants to run a command that may modify {file}:',
   'ask.wantsEdit': 'Agent {name} wants to edit:',
@@ -19,7 +19,7 @@ const en: EnNamespace<typeof vi> = {
   // Settings → Scope lock
   desc: 'Each open task of an agent holds an area of code: the scope the agent declared when it took the task (task_start) plus the files it has edited. When another agent is about to edit inside that area, the app follows the mode below; the lock is released when the task is done or dropped. Changes apply right away, including to running sessions.',
   'mode.ask': 'Ask first',
-  'mode.askDesc': 'Claude asks right in its terminal (a permission prompt with the reason); Codex: the app shows a dialog and waits for you to allow or deny.',
+  'mode.askDesc': 'Claude asks right in its terminal (a permission prompt with the reason); Codex and Antigravity: the app shows a dialog and waits for you to allow or deny.',
   'mode.block': 'Block',
   'mode.blockDesc':
     'Never asks you: the agent is refused and works it out with the other agent (checks its task, asks it to narrow its scope or to say when it is done), doing other parts of its own task in the meantime.',

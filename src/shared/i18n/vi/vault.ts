@@ -96,8 +96,8 @@ export default {
   'graph.noType': 'không loại',
   // Trình soạn note
   'editor.placeholder': 'Note trống…',
-  'editor.deleted': 'Note vừa bị xoá hoặc đổi tên bên ngoài (agent hoặc chương trình khác) trong lúc bạn sửa.',
-  'editor.changed': 'Note vừa bị sửa bên ngoài (agent hoặc chương trình khác) trong lúc bạn đang sửa. Chưa ghi gì đè lên nhau.',
+  'editor.deleted': 'File vừa bị xoá hoặc đổi tên bên ngoài (agent hoặc chương trình khác) trong lúc bạn sửa.',
+  'editor.changed': 'File vừa bị sửa bên ngoài (agent hoặc chương trình khác) trong lúc bạn đang sửa. Chưa ghi gì đè lên nhau.',
   'editor.takeDisk': 'Lấy bản bên ngoài (bỏ chữ của tôi)',
   'editor.rewrite': 'Ghi lại bản của tôi',
   'editor.keepMine': 'Giữ bản của tôi (ghi đè)',

@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { ChatEvent, ChatImage, ChatItem } from '@shared/chat'
+import type { ChatControl, ChatDoc, ChatEvent, ChatImage, ChatItem } from '@shared/chat'
 import { applyEvent, emptySlice, pushHistory, type ChatSlice } from '../components/chat/chatLogic'
 
 // Dữ liệu ô chat của từng agent. Main giữ danh sách `ChatItem` làm nguồn sự thật và đẩy thay đổi sang đây;
@@ -14,7 +14,9 @@ interface ChatState {
   history: Record<string, string[]>
   /** Nạp snapshot lần đầu cho agent (an toàn khi gọi nhiều lần). */
   ensure: (agentId: string) => void
-  send: (agentId: string, text: string, images?: ChatImage[]) => Promise<boolean>
+  send: (agentId: string, text: string, images?: ChatImage[], docs?: ChatDoc[]) => Promise<boolean>
+  /** Đổi model / effort / quyền, dừng tác vụ. Lỗi hiện trên ô soạn (slice.error); false = không đổi được. */
+  control: (agentId: string, c: ChatControl) => Promise<boolean>
   interrupt: (agentId: string) => void
   /**
    * Trả lời thẻ xin quyền. Cập nhật thẻ ngay (main sẽ gửi lại bản chính thức).
@@ -78,7 +80,7 @@ export const useChat = create<ChatState>((set, get) => {
           // Main đọc transcript bất đồng bộ: trong lúc đó phiên mới có thể đã gửi 'reset' (đã áp ở trên) → snapshot
           // này là hội thoại cũ, bỏ. Không có reset thì phản hồi tới sau mọi sự kiện gửi trước nó → mới nhất.
           if ((resets.get(agentId) ?? 0) !== epoch) return
-          patch(agentId, () => ({ items: snap.items, state: snap.state, loaded: true }))
+          patch(agentId, () => ({ items: snap.items, state: snap.state, loaded: true, ...(snap.catalog ? { catalog: snap.catalog } : {}) }))
         })
         .catch(() => {
           // Main chưa đăng ký / lỗi: coi như chưa có hội thoại, để ô vẫn dùng được; reset từ main sẽ phủ lên.
@@ -87,15 +89,25 @@ export const useChat = create<ChatState>((set, get) => {
         .finally(() => inflight.delete(agentId))
     },
 
-    async send(agentId, text, images) {
+    async control(agentId, c) {
+      try {
+        await window.stag.chat.control(agentId, c)
+        return true
+      } catch (e) {
+        patch(agentId, () => ({ error: errMsg(e) }))
+        return false
+      }
+    },
+
+    async send(agentId, text, images, docs) {
       const t = text.trim()
-      if (!t && !images?.length) return false
+      if (!t && !images?.length && !docs?.length) return false
       const phase = get().byAgent[agentId]?.state.phase
       const busy = phase === 'busy' || phase === 'waiting'
       set((s) => ({ history: { ...s.history, [agentId]: pushHistory(s.history[agentId] ?? [], t) } }))
       patch(agentId, (cur) => ({ error: undefined, queued: busy && t ? [...cur.queued, t] : cur.queued }))
       try {
-        await window.stag.chat.send({ agentId, text: t, images: images?.length ? images : undefined })
+        await window.stag.chat.send({ agentId, text: t, images: images?.length ? images : undefined, docs: docs?.length ? docs : undefined })
         return true
       } catch (e) {
         patch(agentId, (cur) => {

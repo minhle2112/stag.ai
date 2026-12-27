@@ -36,7 +36,7 @@ const answer = (agentId: string, requestId: string, behavior: 'allow' | 'deny', 
 /** Xin quyền chạy một tool: lý do, tóm tắt (lệnh / đường dẫn / diff) + Cho phép / Luôn cho phép / Từ chối (bên phải). */
 function PermissionAsk({ item, view, agentId, agentName, primary }: { item: AskItem; view: ToolView; agentId: string; agentName: string; primary: boolean }): React.JSX.Element {
   const t = useT()
-  const title = askHeadline(agentName, item.tool)
+  const title = askHeadline(agentName, item.tool, item.input)
   return (
     <div role="group" aria-label={title} className={FRAME}>
       <Head title={title} />
@@ -194,7 +194,7 @@ function QuestionAsk({
   )
 }
 
-/** Claude xin duyệt kế hoạch (ExitPlanMode): hiện kế hoạch markdown, Duyệt / Từ chối. */
+/** Agent xin duyệt kế hoạch (ExitPlanMode): hiện kế hoạch markdown, Duyệt / Từ chối. */
 function PlanAsk({ item, agentId, agentName, primary }: { item: AskItem; agentId: string; agentName: string; primary: boolean }): React.JSX.Element {
   const t = useT()
   const plan = planOf(item.input)
