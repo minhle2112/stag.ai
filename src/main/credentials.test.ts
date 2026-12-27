@@ -152,7 +152,8 @@ describe('credential_fill', () => {
       ['totp', 'grant'],
       ['login', 'once']
     ])
-  })
+  // Mã 2FA còn ≤ 2 giây thì app chờ mã mới (thêm 2,5 giây): hạn 5 giây mặc định không đủ.
+  }, 15_000)
 
   it('form gửi bằng GET: URL trả về không có mật khẩu (dạng mã hoá URL)', async () => {
     await addItem('auto')

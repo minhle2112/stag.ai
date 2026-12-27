@@ -31,6 +31,8 @@ export function Tooltips(): React.JSX.Element | null {
     }
 
     const onOver = (e: MouseEvent): void => {
+      // Đang giữ chuột (kéo tab, kéo vạch, bôi đen): không bật chú thích giữa chừng.
+      if (e.buttons) return hide()
       const el = (e.target as Element | null)?.closest?.<HTMLElement>('[data-tip],[title]') ?? null
       if (el === current) return
       hide()

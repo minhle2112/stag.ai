@@ -6,7 +6,7 @@ import { agentKind, type BrowserTab, type Workspace } from '@shared/types'
 import { useT } from '../../i18n'
 import { useAgents } from '../../store/agents'
 import { useBrowser } from '../../store/browser'
-import { activeKey, closePane, dockKeys, openPane, openType, paneType, useDock, type PaneType } from '../../store/dock'
+import { activeKey, closePane, dockKeys, halfOf, movePane, openPane, openType, paneType, sideOf, useDock, type PaneType } from '../../store/dock'
 import { useSettings } from '../../store/settings'
 import { useSidebarOpen, useUi } from '../../store/ui'
 import { BrowserPane } from '../BrowserPane'
@@ -20,6 +20,7 @@ import { ChangesPane } from './ChangesPane'
 import { PANE_MIN, reserved } from './dockWidth'
 import { FilesPane } from './FilesPane'
 import { PANE_TYPES, useKeyLabel } from './paneTypes'
+import { startTabDrag } from './tabDrag'
 import { TerminalPane } from './TerminalPane'
 
 /** Tỉ lệ độ rộng khung khi mép trái của nó ở `x`, đã giới hạn theo px. */
@@ -208,8 +209,10 @@ function DockBody({ ws, expanded, onExpand }: { ws: Workspace; expanded: boolean
       }
     }
     if (type === 'files') {
-      const rel = dock?.files[key]?.rel
-      return rel ? { ...base, icon: 'file', label: rel.split('/').pop()!, tip: rel } : base
+      const tab = dock?.files[key]
+      const rels = [tab?.rel, tab?.split?.rel].filter((r) => !!r) as string[]
+      const rel = halfOf(tab, sideOf(tab))?.rel ?? rels[0]
+      return rel ? { ...base, icon: tab?.split ? 'sr' : 'file', label: rel.split('/').pop()!, tip: rels.join('\n') } : base
     }
     if (type === 'term') {
       const a = terms.find((x) => `term:${x.id}` === key)
@@ -219,12 +222,27 @@ function DockBody({ ws, expanded, onExpand }: { ws: Workspace; expanded: boolean
     return base
   }
 
-  /** ←/→ chuyển tab khi con trỏ đang ở dải tab. */
+  const setResizing = useBrowser((s) => s.setResizing)
+  const drag = (e: React.PointerEvent<HTMLElement>, key: string): void => {
+    if (!row.current) return
+    startTabDrag(e, row.current, {
+      onStart: () => {
+        if (key !== active) openPane(wsId, key)
+        // Trang web là view gốc nằm trên HTML, chuột đi vào đó là mất: ẩn nó trong lúc kéo.
+        setResizing(true)
+      },
+      onDrop: (to) => movePane(wsId, key, to),
+      onEnd: () => setResizing(false)
+    })
+  }
+
+  /** ←/→ chuyển tab khi con trỏ đang ở dải tab; thêm Ctrl thì dời tab. */
   const onKeys = (e: React.KeyboardEvent): void => {
     const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
     const i = active ? keys.indexOf(active) : -1
     if (!step || i < 0) return
     e.preventDefault()
+    if (e.ctrlKey) return movePane(wsId, active!, i + step)
     const next = keys[(i + step + keys.length) % keys.length]
     openPane(wsId, next)
     requestAnimationFrame(() => row.current?.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus())
@@ -236,9 +254,9 @@ function DockBody({ ws, expanded, onExpand }: { ws: Workspace; expanded: boolean
   return (
     <>
       <div className="flex h-10 shrink-0 items-center gap-1 border-b border-line px-2">
-        <div ref={row} role="tablist" onKeyDown={onKeys} className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]!">
+        <div ref={row} role="tablist" onKeyDown={onKeys} className="relative flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]!">
           {keys.map((k) => (
-            <TabButton key={k} view={viewOf(k)} active={k === active} onSelect={() => openPane(wsId, k)} onClose={() => void closePane(wsId, k)} onRename={k.startsWith('term:') ? () => setRenaming(k.slice(5)) : undefined} />
+            <TabButton key={k} view={viewOf(k)} active={k === active} onSelect={() => openPane(wsId, k)} onDrag={(e) => drag(e, k)} onClose={() => void closePane(wsId, k)} onRename={k.startsWith('term:') ? () => setRenaming(k.slice(5)) : undefined} />
           ))}
         </div>
         <AddButton wsId={wsId} />
@@ -258,7 +276,7 @@ function DockBody({ ws, expanded, onExpand }: { ws: Workspace; expanded: boolean
   )
 }
 
-function TabButton({ view, active, onSelect, onClose, onRename }: { view: TabView; active: boolean; onSelect: () => void; onClose: () => void; onRename?: () => void }): React.JSX.Element {
+function TabButton({ view, active, onSelect, onDrag, onClose, onRename }: { view: TabView; active: boolean; onSelect: () => void; onDrag: (e: React.PointerEvent<HTMLElement>) => void; onClose: () => void; onRename?: () => void }): React.JSX.Element {
   const t = useT()
   return (
     <div
@@ -268,6 +286,7 @@ function TabButton({ view, active, onSelect, onClose, onRename }: { view: TabVie
       data-tab={view.key}
       data-tip={view.tip}
       onClick={onSelect}
+      onPointerDown={onDrag}
       onDoubleClick={onRename}
       onMouseDown={(e) => e.button === 1 && e.preventDefault()}
       onAuxClick={(e) => e.button === 1 && onClose()}

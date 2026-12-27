@@ -30,7 +30,7 @@ vi.mock('./browser', () => ({ useBrowser: { getState: () => ({ byWs: { w: st.web
 vi.mock('./ui', () => ({ useUi: { getState: () => ({ setDockOpen: (o: boolean) => void (st.open = o), dockOpen: () => st.open }) } }))
 vi.mock('./workspaces', () => ({ useWorkspaces: { getState: () => ({ activeId: 'w' }) } }))
 
-import { closePane, dockNow, openFile, openPane, openType, toggleType, useDock, wantsFocus } from './dock'
+import { closeHalf, closePane, dockNow, movePane, openFile, openPane, openType, setFile, setSplitRatio, sideOf, splitFiles, toggleType, useDock, wantsFocus } from './dock'
 
 const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 
@@ -67,6 +67,40 @@ describe('khung bên', () => {
     expect(useDock.getState().byWs.w.files['files:2'].goto?.line).toBe(7)
     openFile('w', 'A.ts')
     expect(dockNow('w').active).toBe('files:1')
+  })
+
+  it('chia đôi: file bấm vào nửa đang chọn, đóng nửa nào thì nửa kia ở lại', () => {
+    const tab = () => useDock.getState().byWs.w.files['files:1']
+    openFile('w', 'a.ts', 3)
+    splitFiles('w', 'files:1')
+    expect([sideOf(tab()), tab().split]).toEqual([1, { rel: null }])
+    // Mở từ hội thoại: vào nửa trống, không mở tab mới.
+    openFile('w', 'b.ts')
+    expect([tab().rel, tab().split?.rel, dockNow('w').keys]).toEqual(['a.ts', 'b.ts', ['files:1']])
+    // File đang có ở nửa đầu: chọn nửa đó.
+    openFile('w', 'A.ts')
+    expect([sideOf(tab()), tab().split?.rel]).toEqual([0, 'b.ts'])
+    setFile('w', 'files:1', 'c.ts')
+    expect([tab().rel, tab().goto, tab().split?.rel]).toEqual(['c.ts', undefined, 'b.ts'])
+    setSplitRatio('w', 'files:1', 0.95)
+    expect(tab().ratio).toBe(0.8)
+    closeHalf('w', 'files:1', 0)
+    expect(tab()).toEqual({ rel: 'b.ts' })
+    splitFiles('w', 'files:1')
+    closeHalf('w', 'files:1', 1)
+    expect(tab()).toEqual({ rel: 'b.ts' })
+  })
+
+  it('kéo đổi thứ tự tab: tab đang xem không đổi, web và terminal kéo được như file', () => {
+    st.web = { tabs: [{ id: '1' }], activeTabId: '1' }
+    openPane('w', 'changes')
+    openFile('w', 'a.ts')
+    expect(dockNow('w').keys).toEqual(['web:1', 'changes', 'files:1'])
+    movePane('w', 'web:1', 2)
+    expect(dockNow('w')).toEqual({ keys: ['changes', 'files:1', 'web:1'], active: 'files:1' })
+    movePane('w', 'files:1', 0)
+    movePane('w', 'khong-co', 0)
+    expect(dockNow('w').keys).toEqual(['files:1', 'changes', 'web:1'])
   })
 
   it('web: theo tab đang hoạt động ở main; agent đổi trang thì tab sáng đổi theo', () => {

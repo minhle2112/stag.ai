@@ -13,12 +13,27 @@ import { useWorkspaces } from './workspaces'
  */
 export type PaneType = 'changes' | 'web' | 'files' | 'term' | 'computer'
 
-export interface FileTab {
+/** Một nửa của tab Files. */
+export interface FileHalf {
   /** File đang mở (đường dẫn '/' từ gốc workspace); null = chưa chọn file. */
   rel: string | null
   /** Dòng cần cuộn tới; `at` đổi mỗi lần yêu cầu để bấm lại cùng một dòng vẫn cuộn. */
   goto?: { line: number; at: number }
 }
+
+/** Tab Files: một file, hoặc chia đôi thành hai nửa (`split` = nửa phải / dưới). */
+export interface FileTab extends FileHalf {
+  split?: FileHalf
+  /** Nửa đang chọn: file bấm trong cây mở vào đây. */
+  side?: Side
+  /** Phần của nửa đầu (0…1), mặc định chia đều. */
+  ratio?: number
+}
+export type Side = 0 | 1
+
+export const SPLIT_RATIO = { min: 0.2, max: 0.8 }
+export const sideOf = (t: FileTab | undefined): Side => (t?.split && t.side ? 1 : 0)
+export const halfOf = (t: FileTab | undefined, side: Side): FileHalf | undefined => (side ? t?.split : t)
 
 export interface DockWs {
   order: string[]
@@ -127,18 +142,49 @@ export function openFiles(wsId: string): void {
   openPane(wsId, key)
 }
 
-/** Đổi file đang mở của một tab Files (bấm trong cây file của tab đó). */
-export function setFile(wsId: string, key: string, rel: string | null, line?: number): void {
-  patch(wsId, (d) => ({ files: { ...d.files, [key]: { rel, ...(line ? { goto: { line, at: Date.now() } } : {}) } } }))
+const patchTab = (wsId: string, key: string, fn: (t: FileTab) => FileTab): void => patch(wsId, (d) => ({ files: { ...d.files, [key]: fn(d.files[key] ?? { rel: null }) } }))
+
+/** Đổi file đang mở của một tab Files (bấm trong cây file của tab đó); đang chia đôi thì đổi ở nửa `side`, mặc định nửa đang chọn. */
+export function setFile(wsId: string, key: string, rel: string | null, line?: number, side?: Side): void {
+  patchTab(wsId, key, (t) => {
+    const half: FileHalf = { rel, ...(line ? { goto: { line, at: Date.now() } } : {}) }
+    const at = side ?? sideOf(t)
+    if (!t.split) return half
+    const { goto: _old, ...rest } = t
+    return at ? { ...t, split: half, side: 1 } : { ...rest, ...half, side: 0 }
+  })
 }
 
-/** Mở một file từ nơi khác (hội thoại, Ctrl+K, Thay đổi): tab đang mở file đó, không có thì tab Files trống, không nữa thì tab mới. */
+/** Chia đôi: nửa mới trống và được chọn, chờ bấm một file trong cây. */
+export function splitFiles(wsId: string, key: string): void {
+  patchTab(wsId, key, (t) => (t.split ? t : { ...t, split: { rel: null }, side: 1 }))
+}
+
+/** Đóng một nửa, nửa còn lại chiếm cả tab. */
+export function closeHalf(wsId: string, key: string, side: Side): void {
+  patchTab(wsId, key, (t) => (t.split ? (side ? { rel: t.rel, ...(t.goto ? { goto: t.goto } : {}) } : t.split) : t))
+}
+
+export function selectHalf(wsId: string, key: string, side: Side): void {
+  const t = useDock.getState().byWs[wsId]?.files[key]
+  if (t?.split && sideOf(t) !== side) patchTab(wsId, key, (x) => ({ ...x, side }))
+}
+
+export function setSplitRatio(wsId: string, key: string, ratio: number): void {
+  patchTab(wsId, key, (t) => ({ ...t, ratio: Math.max(SPLIT_RATIO.min, Math.min(SPLIT_RATIO.max, ratio)) }))
+}
+
+/** Mở một file từ nơi khác (hội thoại, Ctrl+K, Thay đổi): tab (hoặc nửa tab) đang mở file đó, không có thì chỗ Files trống, không nữa thì tab mới. */
 export function openFile(wsId: string, rel: string, line?: number): void {
   const { keys } = dockNow(wsId)
   const files = useDock.getState().byWs[wsId]?.files ?? {}
   const mine = keys.filter((k) => paneType(k) === 'files')
-  const key = mine.find((k) => files[k]?.rel?.toLowerCase() === rel.toLowerCase()) ?? mine.find((k) => !files[k]?.rel) ?? newFilesKey(keys)
-  setFile(wsId, key, rel, line)
+  const find = (ok: (r: string | null | undefined) => boolean): { key: string; side: Side } | undefined => {
+    for (const key of mine) for (const side of [0, 1] as const) if ((!side || files[key]?.split) && ok(halfOf(files[key], side)?.rel)) return { key, side }
+    return undefined
+  }
+  const { key, side } = find((r) => r?.toLowerCase() === rel.toLowerCase()) ?? find((r) => !r) ?? { key: newFilesKey(keys), side: 0 as Side }
+  setFile(wsId, key, rel, line, side)
   openPane(wsId, key)
 }
 
@@ -174,6 +220,15 @@ export function toggleType(type: PaneType): void {
   const cur = useUi.getState().dockOpen() ? dockNow(wsId).active : null
   if (cur && paneType(cur) === type) useUi.getState().setDockOpen(false)
   else void openType(wsId, type)
+}
+
+/** Kéo tab tới vị trí `to` trong dải (tính sau khi đã nhấc nó ra). */
+export function movePane(wsId: string, key: string, to: number): void {
+  const { keys } = dockNow(wsId)
+  if (!keys.includes(key)) return
+  const order = keys.filter((k) => k !== key)
+  order.splice(Math.max(0, Math.min(order.length, to)), 0, key)
+  patch(wsId, () => ({ order }))
 }
 
 /** Đóng một tab: web đóng trang, terminal tắt và bỏ hẳn (shell đang chạy thì hỏi trước). Đang xem tab đó thì chuyển sang tab cạnh nó. */

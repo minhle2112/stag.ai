@@ -1,0 +1,132 @@
+import { flushSync } from 'react-dom'
+
+export interface Box {
+  left: number
+  width: number
+}
+
+/** Vị trí tab `from` sẽ đứng khi nó lệch `dx`: vượt quá giữa tab bên cạnh là đổi chỗ. */
+export function dropIndex(boxes: readonly Box[], from: number, dx: number): number {
+  const mid = (b: Box): number => b.left + b.width / 2
+  const left = boxes[from].left + dx
+  const right = left + boxes[from].width
+  let to = from
+  while (to < boxes.length - 1 && to >= from && right > mid(boxes[to + 1])) to++
+  while (to > 0 && to <= from && left < mid(boxes[to - 1])) to--
+  return to
+}
+
+/** Kéo chừng này px mới coi là kéo, ít hơn là bấm. */
+const START = 4
+/** Các tab khác trượt nhường chỗ, và tab đang kéo về đúng ô lúc thả. */
+const SLIDE = 'transform 170ms cubic-bezier(0.2, 0, 0, 1)'
+const EDGE = 28
+
+/**
+ * Kéo đổi thứ tự tab trong dải `row` (con trực tiếp có `data-tab`): tab đi sát chuột, tab khác trượt nhường chỗ. Mọi thứ ghi
+ * thẳng vào style nên không vẽ lại React lúc kéo; thứ tự thật chỉ đổi khi thả. Esc = bỏ.
+ */
+export function startTabDrag(e: React.PointerEvent<HTMLElement>, row: HTMLElement, o: { onStart: () => void; onDrop: (to: number) => void; onEnd: () => void }): void {
+  if (e.button !== 0 || (e.target as Element).closest('button')) return
+  const el = e.currentTarget
+  const startX = e.clientX
+  const startScroll = row.scrollLeft
+  let x = startX
+  let on = false
+  let frame = 0
+  let to = 0
+
+  const tabs = (): HTMLElement[] => [...row.querySelectorAll<HTMLElement>(':scope > [data-tab]')]
+  // offsetLeft / offsetWidth không tính transform: đo lại mỗi lần được, độ rộng tab có thể đổi giữa lúc kéo (trang tải xong…).
+  const layout = (): { all: HTMLElement[]; boxes: Box[]; from: number; gap: number } => {
+    const all = tabs()
+    const boxes = all.map((t) => ({ left: t.offsetLeft, width: t.offsetWidth }))
+    return { all, boxes, from: all.indexOf(el), gap: boxes.length > 1 ? boxes[1].left - boxes[0].left - boxes[0].width : 0 }
+  }
+  const draw = (): void => {
+    const { all, boxes, from, gap } = layout()
+    if (from < 0) return finish(false)
+    const last = boxes[boxes.length - 1]
+    const raw = x - startX + row.scrollLeft - startScroll
+    const dx = Math.max(boxes[0].left - boxes[from].left, Math.min(raw, last.left + last.width - boxes[from].left - boxes[from].width))
+    to = dropIndex(boxes, from, dx)
+    const step = boxes[from].width + gap
+    all.forEach((t, i) => {
+      if (i === from) t.style.transform = `translateX(${dx}px)`
+      else {
+        t.style.transition = SLIDE
+        t.style.transform = i > from && i <= to ? `translateX(${-step}px)` : i < from && i >= to ? `translateX(${step}px)` : ''
+      }
+    })
+  }
+  /** Nhiều tab quá phải cuộn: giữ chuột ở mép thì dải tự cuộn. */
+  const loop = (): void => {
+    const r = row.getBoundingClientRect()
+    const by = x < r.left + EDGE ? -7 : x > r.right - EDGE ? 7 : 0
+    if (by) row.scrollLeft += by
+    draw()
+    if (on) frame = requestAnimationFrame(loop)
+  }
+  const move = (ev: PointerEvent): void => {
+    if (ev.pointerId !== e.pointerId) return
+    x = ev.clientX
+    if (on || Math.abs(x - startX) < START) return
+    on = true
+    el.setPointerCapture(e.pointerId)
+    el.style.zIndex = '2'
+    el.style.transition = 'none'
+    document.body.style.cursor = 'default'
+    flushSync(o.onStart)
+    frame = requestAnimationFrame(loop)
+  }
+  const key = (ev: KeyboardEvent): void => {
+    if (ev.key !== 'Escape' || !on) return
+    ev.preventDefault()
+    ev.stopPropagation()
+    finish(false)
+  }
+  const up = (): void => finish(true)
+  const cancel = (): void => finish(false)
+
+  function finish(drop: boolean): void {
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', up)
+    window.removeEventListener('pointercancel', cancel)
+    window.removeEventListener('blur', cancel)
+    window.removeEventListener('keydown', key, true)
+    if (!on) return
+    on = false
+    cancelAnimationFrame(frame)
+    document.body.style.cursor = ''
+    // Thả chuột sinh thêm một cú click: không tính.
+    const eat = (ev: MouseEvent): void => ev.stopPropagation()
+    window.addEventListener('click', eat, { capture: true, once: true })
+    setTimeout(() => window.removeEventListener('click', eat, true), 0)
+
+    if (drop) draw()
+    const { all, boxes, from } = layout()
+    const target = drop && from >= 0 ? to : from
+    const rest = from < 0 || target === from ? 0 : target > from ? boxes[target].left + boxes[target].width - boxes[from].width - boxes[from].left : boxes[target].left - boxes[from].left
+    el.style.transition = SLIDE
+    el.style.transform = `translateX(${rest}px)`
+    if (!drop) all.forEach((t) => t !== el && (t.style.transform = ''))
+    setTimeout(() => {
+      // Đổi thứ tự thật và bỏ dịch chuyển trong cùng một khung hình: mắt không thấy nhảy.
+      if (from >= 0 && target !== from) flushSync(() => o.onDrop(target))
+      for (const t of tabs()) {
+        t.style.transition = 'none'
+        t.style.transform = ''
+        t.style.zIndex = ''
+      }
+      void row.offsetWidth
+      for (const t of tabs()) t.style.transition = ''
+      o.onEnd()
+    }, 175)
+  }
+
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', up)
+  window.addEventListener('pointercancel', cancel)
+  window.addEventListener('blur', cancel)
+  window.addEventListener('keydown', key, true)
+}
