@@ -726,6 +726,7 @@ app.whenReady().then(async () => {
           })
       }))
   })
+  ipcMain.on(IPC.winQuit, () => void requestQuit())
   registerIpc(ptys, workspaces, agents, board, browser, settings, activity, artifacts, notifier, adapters, external, secrets, oauth, approvals, skills, plugins, vaultIndexer, devServers, products)
   // Góp ý còn trong hàng chờ từ lần chạy trước: nạp sẵn để được gửi khi agent rảnh, kể cả khi chưa mở tab.
   for (const w of workspaces.list()) void products.warm(w).catch(() => {})

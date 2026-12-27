@@ -7,6 +7,8 @@ export const IPC = {
   winClose: 'win:close',
   winIsMaximized: 'win:is-maximized',
   winMaximized: 'win:maximized',
+  winEdit: 'win:edit',
+  winQuit: 'win:quit',
   ptySpawn: 'pty:spawn',
   ptyWrite: 'pty:write',
   ptyResize: 'pty:resize',

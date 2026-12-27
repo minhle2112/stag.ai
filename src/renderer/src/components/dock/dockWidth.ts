@@ -5,14 +5,13 @@ import { useDockOpen, useSidebarOpen, useUi } from '../../store/ui'
 /** Độ rộng tối thiểu (px) của khung bên và của phần agent bên trái. */
 export const PANE_MIN = 320
 const MAIN_MIN = 360
-/** Hai thanh ngoài cùng bên trái (Rail, Sidebar) và cột thông tin phiên (InfoPanel). */
-const RAIL_W = 48
-const SIDEBAR_W = 224
+/** Cột trái (Sidebar) và cột thông tin phiên (InfoPanel). */
+const SIDEBAR_W = 272
 const INFO_W = 264
 
 /** Phần cửa sổ khung bên không được lấn vào. */
 export function reserved(sidebar: boolean, info: boolean): number {
-  return RAIL_W + (sidebar ? SIDEBAR_W : 0) + MAIN_MIN + (info ? INFO_W : 0)
+  return (sidebar ? SIDEBAR_W : 0) + MAIN_MIN + (info ? INFO_W : 0)
 }
 
 const subscribe = (fn: () => void): (() => void) => {

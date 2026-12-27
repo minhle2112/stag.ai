@@ -225,10 +225,12 @@ describe('file phiên trong .sessions/', () => {
     const a = await svc.create({ workspaceId: ws.id, kind: 'claude', name: 'Dev', role: '', permissionMode: 'default' })
     pty.fail = true
     await expect(svc.start(owner, { agentId: a.id, resume: false, cols: 80, rows: 24 })).rejects.toThrow(/spawn lỗi/)
-    await new Promise((r) => setTimeout(r, 30))
-    expect(await sessionFiles()).toEqual([])
-    expect(await fs.readdir(skills.sessionsRoot).catch(() => [])).toEqual([])
-    expect((await readStore()).openSessions ?? []).toEqual([])
+    // Dọn chạy nền: chờ tới khi xong, không chờ một khoảng cố định (máy bận thì không kịp).
+    await vi.waitFor(async () => {
+      expect(await sessionFiles()).toEqual([])
+      expect(await fs.readdir(skills.sessionsRoot).catch(() => [])).toEqual([])
+      expect((await readStore()).openSessions ?? []).toEqual([])
+    })
   })
 
   it('Codex: phiên đóng thì dọn; app tắt đột ngột thì lần mở sau dọn (id phiên khác lastSessionId)', async () => {
@@ -239,8 +241,7 @@ describe('file phiên trong .sessions/', () => {
     expect((await sessionFiles()).length).toBeGreaterThan(0)
     pty.onExit?.()
     expect(await sessionFiles()).toEqual([])
-    await new Promise((r) => setTimeout(r, 30))
-    expect((await readStore()).openSessions ?? []).toEqual([])
+    await vi.waitFor(async () => expect((await readStore()).openSessions ?? []).toEqual([]))
 
     // Lần này app "chết" khi phiên đang chạy (không gọi onExit / shutdown), Codex đã báo thread id riêng.
     await svc.start(owner, { agentId: a.id, resume: false, cols: 80, rows: 24 })

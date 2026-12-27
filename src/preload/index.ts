@@ -80,6 +80,10 @@ const api = {
     minimize: (): void => ipcRenderer.send(IPC.winMinimize),
     toggleMaximize: (): void => ipcRenderer.send(IPC.winToggleMaximize),
     close: (): void => ipcRenderer.send(IPC.winClose),
+    /** Menu Sửa: làm trên ô đang có con trỏ. */
+    edit: (what: 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll'): void => ipcRenderer.send(IPC.winEdit, what),
+    /** Thoát hẳn (hỏi lại nếu còn phiên chạy), khác nút × có thể chỉ thu xuống khay. */
+    quit: (): void => ipcRenderer.send(IPC.winQuit),
     isMaximized: (): Promise<boolean> => ipcRenderer.invoke(IPC.winIsMaximized),
     onMaximized(cb: (maximized: boolean) => void): () => void {
       const fn = (_e: IpcRendererEvent, maximized: boolean): void => cb(maximized)

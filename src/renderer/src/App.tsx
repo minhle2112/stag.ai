@@ -20,7 +20,6 @@ import { Sidebar } from './components/Sidebar'
 import { VaultView } from './components/VaultView'
 import { VoiceHotkeys } from './components/VoicePanel'
 import { CommandPalette } from './components/shell/CommandPalette'
-import { Rail } from './components/shell/Rail'
 import { StatusBar } from './components/shell/StatusBar'
 import { TitleBar } from './components/shell/TitleBar'
 import { Tooltips } from './components/shell/Tooltips'
@@ -28,6 +27,7 @@ import { WorkspaceFlowDialogs } from './components/shell/WorkspaceFlowDialogs'
 import { CreateProjectDialog } from './components/projects/CreateProjectDialog'
 import { DeleteProjectDialog } from './components/projects/DeleteProjectDialog'
 import { openAgent, useAgents } from './store/agents'
+import { goNav, startNavHistory } from './store/nav'
 import { pageTab, slotsOf, usePlugins } from './store/plugins'
 import { useSettings } from './store/settings'
 import { startNewWorkspace } from './store/workspaceFlow'
@@ -40,7 +40,7 @@ import { useDockOpen, useSidebarOpen, useUi, type MainTab } from './store/ui'
 import { useActiveWorkspace, useWorkspaces } from './store/workspaces'
 import { useT } from './i18n'
 
-/** Ctrl+1…4 → màn hình tương ứng ở thanh icon bên trái. */
+/** Ctrl+1…4 → màn hình tương ứng ở cột trái. */
 const VIEW_KEYS: Record<string, MainTab> = { '1': 'agents', '2': 'artifacts', '3': 'vault', '4': 'log' }
 
 /** Phím tắt của khung bên (kiểu Claude Desktop): bấm lại khi đang xem đúng tab đó thì đóng khung. */
@@ -60,7 +60,7 @@ export function App(): React.JSX.Element {
   const terminalFontSize = useSettings((s) => s.value.app.general.terminalFontSize)
   const settingsValue = useSettings((s) => s.value)
   const pluginItems = usePlugins((s) => s.items)
-  // Trang riêng của plugin (slot page) đang chạy và bật cho workspace này: một mục ở thanh icon bên trái.
+  // Trang riêng của plugin (slot page) đang chạy và bật cho workspace này: một mục ở cột trái.
   const pages = slotsOf(pluginItems, settingsValue, 'page', active?.id)
   const page = tab.startsWith('plugin:') ? pages.find((x) => pageTab(x.plugin.manifest.id, x.slot.id) === tab) : undefined
 
@@ -70,6 +70,28 @@ export function App(): React.JSX.Element {
 
   useEffect(() => startThemeBus(), [])
   useEffect(() => startComputerBus(), [])
+  useEffect(() => startNavHistory(), [])
+
+  // Lùi / tiến: Alt+← / → (trong terminal và ô nhập là phím của chúng) và hai nút cạnh của chuột.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (!e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
+      if ((document.activeElement as HTMLElement | null)?.closest?.('.xterm, .cm-editor')) return
+      e.preventDefault()
+      goNav(e.key === 'ArrowLeft' ? -1 : 1)
+    }
+    const onMouse = (e: MouseEvent): void => {
+      if (e.button !== 3 && e.button !== 4) return
+      e.preventDefault()
+      goNav(e.button === 3 ? -1 : 1)
+    }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('mouseup', onMouse)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('mouseup', onMouse)
+    }
+  }, [])
 
   useEffect(() => setTerminalFontSize(terminalFontSize), [terminalFontSize])
 
@@ -174,57 +196,59 @@ export function App(): React.JSX.Element {
 
   return (
     <div className="flex h-full flex-col">
-      <TitleBar />
-
-      <div className="relative flex min-h-0 flex-1">
-        {sidebarOpen ? <Sidebar /> : <Rail />}
-
-        <main className="relative min-w-0 flex-1 bg-bg">
-          {loaded && !active && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center text-muted">
-              <div>{t('shell.app.noWorkspace')}</div>
-              <button
-                onClick={() => void startNewWorkspace()}
-                className="rounded-md bg-accent px-3 py-1.5 font-medium text-accent-on hover:brightness-110"
-              >
-                {t('shell.app.newWorkspace')}
-              </button>
-            </div>
-          )}
-
-          {items
-            .filter((w) => visited.includes(w.id))
-            .map((w) => (
-              <div key={w.id} className={`absolute inset-0 ${main === 'agents' && w.id === active?.id ? '' : 'view-hidden'}`}>
-                <AgentGrid workspace={w} />
-              </div>
-            ))}
-
-          {active && main === 'vault' && (
-            <div className="absolute inset-0">
-              <VaultView key={active.id} workspace={active} />
-            </div>
-          )}
-          {active && main === 'artifacts' && (
-            <div className="absolute inset-0">
-              <ArtifactsView key={active.id} workspace={active} />
-            </div>
-          )}
-          {active && main === 'log' && <LogView key={active.id} workspace={active} />}
-          {active && main?.startsWith('plugin:') && (
-            <div className="absolute inset-0">
-              {page ? (
-                <PluginFrame plugin={page.plugin} slot={page.slot} workspace={active} />
-              ) : (
-                <Placeholder text={t('shell.app.pluginPageGone')} />
+      <div className="flex min-h-0 flex-1">
+        {sidebarOpen && <Sidebar />}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <TitleBar />
+          <div className="relative flex min-h-0 flex-1">
+            <main className="relative min-w-0 flex-1 bg-bg">
+              {loaded && !active && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center text-muted">
+                  <div>{t('shell.app.noWorkspace')}</div>
+                  <button
+                    onClick={() => void startNewWorkspace()}
+                    className="rounded-md bg-accent px-3 py-1.5 font-medium text-accent-on hover:brightness-110"
+                  >
+                    {t('shell.app.newWorkspace')}
+                  </button>
+                </div>
               )}
-            </div>
-          )}
-          {settingsOpen && <SettingsPage />}
-        </main>
 
-        {info && active && <InfoPanel ws={active} />}
-        {dockOpen && active && <Dock workspace={active} info={info} />}
+              {items
+                .filter((w) => visited.includes(w.id))
+                .map((w) => (
+                  <div key={w.id} className={`absolute inset-0 ${main === 'agents' && w.id === active?.id ? '' : 'view-hidden'}`}>
+                    <AgentGrid workspace={w} />
+                  </div>
+                ))}
+
+              {active && main === 'vault' && (
+                <div className="absolute inset-0">
+                  <VaultView key={active.id} workspace={active} />
+                </div>
+              )}
+              {active && main === 'artifacts' && (
+                <div className="absolute inset-0">
+                  <ArtifactsView key={active.id} workspace={active} />
+                </div>
+              )}
+              {active && main === 'log' && <LogView key={active.id} workspace={active} />}
+              {active && main?.startsWith('plugin:') && (
+                <div className="absolute inset-0">
+                  {page ? (
+                    <PluginFrame plugin={page.plugin} slot={page.slot} workspace={active} />
+                  ) : (
+                    <Placeholder text={t('shell.app.pluginPageGone')} />
+                  )}
+                </div>
+              )}
+              {settingsOpen && <SettingsPage />}
+            </main>
+
+            {info && active && <InfoPanel ws={active} />}
+            {dockOpen && active && <Dock workspace={active} info={info} />}
+          </div>
+        </div>
       </div>
 
       <StatusBar />

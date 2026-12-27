@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'react'
 import { useComputer } from '../../store/computer'
 import { useBrowser } from '../../store/browser'
-import { useDockOpen, useUi } from '../../store/ui'
+import { useDockOpen, useSidebarOpen, useUi } from '../../store/ui'
 import { useActiveWorkspace } from '../../store/workspaces'
 import { useInfoColumn } from '../dock/dockWidth'
 import { ShareButton } from '../dock/ShareMenu'
-import { Icon } from '../Icon'
+import { WorkspaceSwitcher } from '../WorkspaceSwitcher'
 import { IconButton } from './IconButton'
+import { TopControls } from './TopControls'
 import { useT } from '../../i18n'
 
 /**
- * Thanh tiêu đề tự vẽ (cao 36px): logo, đường dẫn workspace, ô "Tìm hoặc chạy lệnh" và đúng ba nút như Claude Desktop:
- * chia sẻ hội thoại, thông tin phiên, khung bên. Việc khác nằm ở Ctrl+K, thanh bên và phím tắt. Nút thu nhỏ / phóng to /
+ * Thanh tiêu đề tự vẽ (cao 44px, bên phải cột trái): nút chọn workspace và ba nút như Claude Desktop: chia sẻ hội thoại,
+ * thông tin phiên, khung bên. Cột trái ẩn thì có thêm bốn nút của nó. Việc khác nằm ở menu ☰, Ctrl+K và phím tắt. Nút thu nhỏ / phóng to /
  * đóng cũng tự vẽ (lớp phủ gốc của Windows gần như không đổi màu khi rê chuột).
  */
 export function TitleBar(): React.JSX.Element {
@@ -19,41 +20,19 @@ export function TitleBar(): React.JSX.Element {
   const active = useActiveWorkspace()
   const dockOpen = useDockOpen()
   const setDockOpen = useUi((s) => s.setDockOpen)
-  const setPalette = useUi((s) => s.setPalette)
+  const sidebar = useSidebarOpen()
   const info = useInfoColumn()
   // Agent đang dùng trình duyệt / máy tính mà khung bên đóng: chấm xanh trên nút.
   const driving = useBrowser((s) => !!active && !!s.byWs[active.id]?.tabs.some((x) => x.owner.kind === 'agent'))
   const holding = useComputer((s) => !!s.state?.holder)
 
   return (
-    <header
-      className="drag relative flex h-9 shrink-0 items-center gap-3 border-b border-line bg-bg0 pl-3"
-    >
-      <div className="grid h-5 w-5 shrink-0 place-items-center rounded-[5px] bg-accent text-[12px] leading-none font-bold text-accent-on">S</div>
-      <div className="flex min-w-0 items-center gap-2 text-[12px] text-dim">
-        <span>stag.ai</span>
-        {active && (
-          <>
-            <span>/</span>
-            <b className="truncate font-semibold text-fg" data-tip={active.path}>
-              {active.name}
-            </b>
-          </>
-        )}
-      </div>
-
-      <button
-        type="button"
-        onClick={() => setPalette(true)}
-        className="no-drag absolute left-1/2 flex h-6 w-[min(440px,36vw)] -translate-x-1/2 items-center gap-2 rounded-md border border-line-2 bg-panel pr-1.5 pl-2 text-[12px] text-dim hover:border-line-3 hover:text-muted"
-      >
-        <Icon name="search" size="s" />
-        <span className="truncate">{t('shell.title.search')}</span>
-        <kbd className="ml-auto rounded border border-line-2 border-b-2 bg-panel-2 px-1 font-mono text-[11px] text-muted">Ctrl K</kbd>
-      </button>
-
+    <header className="drag flex h-11 shrink-0 items-center gap-2 border-b border-line bg-bg pl-3">
+      {!sidebar && <TopControls />}
+      <WorkspaceSwitcher />
+      <div className="min-w-0 flex-1" />
       {active && (
-        <div className="ml-auto flex h-full items-center gap-1.5 pr-2">
+        <div className="flex h-full items-center gap-1.5 pr-2">
           <ShareButton ws={active} />
           <IconButton icon="list" tip={t('dock.info')} on={info.on} onClick={info.toggle} />
           <IconButton icon="sider" tip={t('dock.toggle')} on={dockOpen} dot={(driving || holding) && !dockOpen} onClick={() => setDockOpen(!dockOpen)} />

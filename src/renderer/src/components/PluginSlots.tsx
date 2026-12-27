@@ -13,16 +13,16 @@ export function SidebarPluginLinks(): React.JSX.Element | null {
   const slots = slotsOf(items, settings, 'sidebar', ws?.id)
   if (!slots.length) return null
   return (
-    <div className="shrink-0 border-t border-line px-2 py-2">
+    <div className="shrink-0 border-t border-line py-2 pr-2.5 pl-2">
       {slots.map(({ plugin, slot }) => (
         <button
           key={`${plugin.manifest.id}:${slot.id}`}
           onClick={() => void runSlot(plugin, slot, ws?.id)}
           data-tip={`${plugin.manifest.displayName} (plugin)`}
-          className="flex h-[30px] w-full items-center gap-2 rounded-md px-2 text-left text-[13px] text-muted hover:bg-panel-2 hover:text-fg"
+          className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-muted hover:bg-panel-2 hover:text-fg"
         >
           <span className="flex shrink-0 text-dim">
-            <Icon name={plugin.manifest.icon && plugin.manifest.icon in ICONS ? (plugin.manifest.icon as IconName) : 'plug'} size="s" />
+            <Icon name={plugin.manifest.icon && plugin.manifest.icon in ICONS ? (plugin.manifest.icon as IconName) : 'plug'} />
           </span>
           <span className="min-w-0 truncate">{slot.displayName}</span>
         </button>

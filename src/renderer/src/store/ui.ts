@@ -105,7 +105,7 @@ interface UiState {
   panes: PanePrefs
   /** Bảng lệnh (Ctrl+K). */
   palette: boolean
-  /** Menu chọn workspace (nút ở đầu thanh bên, hoặc ô trên rail khi thanh bên ẩn; Ctrl+Shift+O). */
+  /** Menu chọn workspace (nút ở đầu thanh trên cùng; Ctrl+Shift+O). */
   wsMenu: boolean
   setWsMenu: (open: boolean) => void
   setPalette: (open: boolean) => void

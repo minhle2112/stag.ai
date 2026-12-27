@@ -14,9 +14,8 @@ import { AgentMenuPanel } from './AgentMenu'
 import { Icon } from './Icon'
 import { SidebarPluginLinks } from './PluginSlots'
 import { RenameAgentDialog } from './RenameAgentDialog'
-import { SideFoot, SideNav } from './shell/Rail'
-import { WorkspaceSwitcher } from './WorkspaceSwitcher'
-import { ProjectMark } from './projects/ProjectMark'
+import { SideFoot, SideNav } from './shell/SideNav'
+import { TopControls } from './shell/TopControls'
 import { t, useT } from '../i18n'
 
 const COLLAPSED_KEY = 'stag.sideCollapsed'
@@ -30,8 +29,8 @@ function readCollapsed(): string[] {
 }
 
 /**
- * Cột trái: Mới / Tìm kiếm / Sản phẩm / Vault, rồi nút chọn workspace (menu liệt kê mọi workspace) với project và agent
- * của workspace đang xem, đáy là hàng icon Cài đặt / plugin / Nhật ký. Mỗi agent chỉ có tên + chấm trạng thái ở mép phải; % context và "⋯" hiện khi rê chuột.
+ * Cột trái (độ rộng, cỡ chữ, font theo Claude Desktop, cao hết cửa sổ): bốn nút góc trên, Mới / Tìm kiếm / Sản phẩm / Vault,
+ * rồi project và agent của workspace đang xem (chọn workspace ở thanh trên cùng), đáy là hàng icon Cài đặt / plugin / Nhật ký. Mỗi agent chỉ có tên + chấm trạng thái ở mép phải; % context và "⋯" hiện khi rê chuột.
  */
 export function Sidebar(): React.JSX.Element {
   useT()
@@ -39,13 +38,13 @@ export function Sidebar(): React.JSX.Element {
   const none = useWorkspaces((s) => s.items.length === 0)
 
   return (
-    <aside className="flex w-56 shrink-0 flex-col overflow-hidden border-r border-line bg-bg">
-      <SideNav />
-      <div className="shrink-0 px-2 pt-2 pb-1">
-        <WorkspaceSwitcher />
+    <aside className="flex w-[272px] shrink-0 flex-col overflow-hidden border-r border-line bg-bg font-ui text-[14px] leading-5 side-ui">
+      <div className="drag flex h-11 shrink-0 items-center px-3">
+        <TopControls />
       </div>
+      <SideNav />
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+      <div className="mt-[18px] min-h-0 flex-1 overflow-y-auto pr-2.5 pb-2 pl-2">
         {active && <WorkspaceBody key={active.id} ws={active} />}
         {none && (
           <button
@@ -106,11 +105,12 @@ function WorkspaceBody({ ws }: { ws: Workspace }): React.JSX.Element | null {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrop(null)
       }}
     >
-      {groupsOf(ws, team).map((g) => {
+      {groupsOf(ws, team).map((g, i, all) => {
         const ids = g.agents.map((a) => a.id)
         const closed = g.head && collapsed.includes(`${ws.id}:${g.place}`)
         return (
-          <div key={g.place} className={g.head ? 'mt-3 first:mt-1' : 'mt-1'}>
+          // Nhóm trên đang mở thì cách ra; các nhóm thu gọn đứng sát nhau.
+          <div key={g.place} className={`flex flex-col gap-0.5 ${!i ? '' : collapsed.includes(`${ws.id}:${all[i - 1].place}`) ? 'mt-1' : 'mt-[18px]'}`}>
             {g.head && <PlaceRow ws={ws} project={g.project} agents={g.agents} open={!closed} onToggle={() => toggle(g.place)} />}
             {!closed &&
               g.agents.map((a, j) => (
@@ -169,9 +169,9 @@ function AddProjectRow({ wsId }: { wsId: string }): React.JSX.Element {
       onClick={() => useUi.getState().setNewProject({ wsId })}
       data-tip={`${t('shell.side.newProject')} · Ctrl+Shift+P`}
       data-tip-side="right"
-      className="mt-3 flex h-[30px] w-full items-center gap-2 rounded-md px-2 text-left text-dim hover:bg-panel-2 hover:text-fg"
+      className="mt-[18px] flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-dim hover:bg-panel-2 hover:text-fg"
     >
-      <Icon name="plus" size="s" />
+      <Icon name="plus" size={18} className="-mx-px" />
       {t('shell.side.addProject')}
     </button>
   )
@@ -212,7 +212,6 @@ function AgentRow({
   const place = agentPlace(ws.id, agent)
   const shown = leaves(place === state.place ? state.layout : (state.layouts[place] ?? state.layout)).includes(agent.id)
   const task = useBoard((s) => s.byWs[ws.id]?.tasks.find((t) => t.agentId === agent.id && t.status === 'open'))
-  const grouped = !!ws.projects?.length
   const terminal = agentKind(agent) === 'terminal'
   const view = statusView(running, starting, status, agentKind(agent))
   const ctx = running && !terminal ? contextView(status, compact) : null
@@ -258,7 +257,7 @@ function AgentRow({
         onDoubleClick={() => setRenaming(true)}
         data-tip={tip}
         data-tip-side="right"
-        className={`group ${grouped ? 'ml-[18px]' : ''} flex h-[30px] cursor-pointer items-center gap-2 rounded-md pr-2.5 pl-2 hover:bg-panel-2 ${dragging ? 'opacity-40' : ''} ${
+        className={`group flex h-8 cursor-pointer items-center gap-2 rounded-lg px-2.5 hover:bg-panel-2 ${dragging ? 'opacity-40' : ''} ${
           selected ? 'bg-panel-3' : ''
         }`}
       >
@@ -312,7 +311,7 @@ function groupsOf(ws: Workspace, agents: Agent[]): Array<{ place: string; projec
   }))
 }
 
-/** Dòng đầu nhóm (Chung / project): bấm để mở tab đó trên lưới; mũi tên thu gọn / mở nhóm; "+" tạo agent ở đó. */
+/** Dòng đầu nhóm (Chung / project): bấm để mở tab đó trên lưới; mũi tên cạnh tên thu gọn / mở nhóm; "+" tạo agent ở đó. */
 function PlaceRow({
   ws,
   project,
@@ -342,8 +341,9 @@ function PlaceRow({
       onClick={show}
       data-tip={project ? `${project.folder}${project.goal ? `\n${project.goal}` : ''}` : t('shell.side.rootTip')}
       data-tip-side="right"
-      className={`group flex h-[30px] cursor-pointer items-center gap-1.5 rounded-md pr-2.5 pl-0.5 font-semibold hover:bg-panel-2 ${current ? 'text-fg' : 'text-muted'}`}
+      className={`group flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-[12px] font-semibold hover:bg-panel-2 ${current ? 'text-fg' : 'text-dim'}`}
     >
+      <span className="min-w-0 truncate">{project ? project.name : t('common.name.rootProject')}</span>
       <button
         type="button"
         onClick={(e) => {
@@ -354,10 +354,8 @@ function PlaceRow({
         aria-expanded={open}
         className="grid h-5 w-5 shrink-0 place-items-center rounded text-dim hover:bg-panel-3 hover:text-fg"
       >
-        <Icon name="cd" size="s" className={`transition-transform ${open ? '' : '-rotate-90'}`} />
+        <Icon name="cd" size={12} className={`transition-transform ${open ? '' : '-rotate-90'}`} />
       </button>
-      <ProjectMark project={project} size={9} />
-      <span className="min-w-0 truncate">{project ? project.name : t('common.name.rootProject')}</span>
       <span className="flex-1" />
       <button
         type="button"
@@ -402,13 +400,13 @@ function MonorepoHint({ ws }: { ws: Workspace }): React.JSX.Element {
     more: found.length > shown.length ? t('shell.side.monorepoMore', { count: found.length - shown.length }) : ''
   })
   return (
-    <div className="mt-3 flex h-[30px] items-center rounded-md text-muted hover:bg-panel-2">
+    <div className="mt-[18px] flex h-8 items-center rounded-lg text-muted hover:bg-panel-2">
       <button
         type="button"
         onClick={() => useUi.getState().setNewProject({ wsId: ws.id, folder: found[0] })}
         data-tip={tip}
         data-tip-side="right"
-        className="flex h-full min-w-0 flex-1 items-center gap-2 px-2 text-left hover:text-fg"
+        className="flex h-full min-w-0 flex-1 items-center gap-2.5 px-2.5 text-left hover:text-fg"
       >
         <span className="flex shrink-0 text-accent">
           <Icon name="spark" size="s" />

@@ -41,10 +41,10 @@ function Tile({ name, size = 20 }: { name: string; size?: number }): React.JSX.E
 }
 
 /**
- * Nút chọn workspace: ở đầu thanh bên (tên + mũi tên) hoặc trên rail khi thanh bên ẩn (`compact`: chỉ ô chữ cái).
+ * Nút chọn workspace ở đầu thanh trên cùng: chỉ tên + mũi tên.
  * Bấm (hoặc Ctrl+Shift+O) mở menu liệt kê mọi workspace. Chấm vàng = có agent đang chờ ở workspace KHÁC.
  */
-export function WorkspaceSwitcher({ compact = false }: { compact?: boolean }): React.JSX.Element {
+export function WorkspaceSwitcher(): React.JSX.Element {
   useT()
   const items = useWorkspaces((s) => s.items)
   const activeId = useWorkspaces((s) => s.activeId)
@@ -63,9 +63,6 @@ export function WorkspaceSwitcher({ compact = false }: { compact?: boolean }): R
     }
   }, [items])
 
-  // Nút biến mất (ẩn / hiện thanh bên) thì đóng menu, để nút kia không tự bật menu lên.
-  useEffect(() => () => useUi.getState().setWsMenu(false), [])
-
   const tip = `${active ? `${active.path}\n` : ''}${t('shell.side.switchWorkspace')}${elsewhere ? `\n${t('shell.side.waitingElsewhere')}` : ''}`
   const name = active?.name ?? t('shell.side.newWorkspace')
 
@@ -79,36 +76,25 @@ export function WorkspaceSwitcher({ compact = false }: { compact?: boolean }): R
         aria-expanded={open}
         aria-label={`${t('shell.side.switchWorkspace')}: ${name}`}
         data-tip={open ? undefined : tip}
-        data-tip-side="right"
-        className={
-          compact
-            ? `relative grid h-9 w-9 shrink-0 place-items-center rounded-[7px] hover:bg-panel-2 ${open ? 'bg-panel-2' : ''}`
-            : `flex h-8 w-full items-center gap-2 rounded-md px-1.5 text-left hover:bg-panel-2 ${open ? 'bg-panel-2' : ''}`
-        }
+        className={`no-drag flex h-7 max-w-[260px] min-w-0 items-center gap-1 rounded-lg pr-1.5 pl-2 font-ui text-[14px] text-fg hover:bg-panel-3 ${open ? 'bg-panel-3' : ''}`}
       >
-        <Tile name={name} size={compact ? 22 : 20} />
-        {!compact && <span className="min-w-0 flex-1 truncate font-semibold text-fg">{name}</span>}
-        {!compact && (
-          <span className="relative flex shrink-0 text-dim">
-            <Icon name="updown" size="s" />
-            {elsewhere && <span className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-wait" />}
-          </span>
-        )}
-        {compact && elsewhere && <span className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-wait" />}
+        <span className="min-w-0 truncate">{name}</span>
+        <span className="relative flex shrink-0 text-dim">
+          <Icon name="cd" size="s" />
+          {elsewhere && <span className="absolute -top-0.5 -right-1 h-1.5 w-1.5 rounded-full bg-wait" />}
+        </span>
       </button>
-      {open && <WorkspaceMenu anchor={ref} side={compact ? 'right' : 'below'} waiting={waiting} onClose={() => setOpen(false)} />}
+      {open && <WorkspaceMenu anchor={ref} waiting={waiting} onClose={() => setOpen(false)} />}
     </>
   )
 }
 
 function WorkspaceMenu({
   anchor,
-  side,
   waiting,
   onClose
 }: {
   anchor: React.RefObject<HTMLButtonElement | null>
-  side: 'below' | 'right'
   waiting: Record<string, number>
   onClose: () => void
 }): React.JSX.Element {
@@ -132,13 +118,13 @@ function WorkspaceMenu({
     const place = (): void => {
       const r = anchor.current?.getBoundingClientRect()
       if (!r) return
-      const top = Math.max(8, Math.min(side === 'below' ? r.bottom + 4 : r.top, window.innerHeight - 160))
-      setPos({ left: side === 'below' ? r.left : r.right + 8, top, maxHeight: Math.min(520, window.innerHeight - top - 8) })
+      const top = Math.max(8, Math.min(r.bottom + 4, window.innerHeight - 160))
+      setPos({ left: r.left, top, maxHeight: Math.min(520, window.innerHeight - top - 8) })
     }
     place()
     window.addEventListener('resize', place)
     return () => window.removeEventListener('resize', place)
-  }, [anchor, side])
+  }, [anchor])
 
   useEffect(() => {
     if (pos) input.current?.focus()
@@ -170,12 +156,12 @@ function WorkspaceMenu({
 
   return (
     <>
-      <div className="fixed inset-0 z-40" onClick={close} onContextMenu={(e) => (e.preventDefault(), close())} />
+      <div className="no-drag fixed inset-0 z-40" onClick={close} onContextMenu={(e) => (e.preventDefault(), close())} />
       <div
         role="dialog"
         aria-label={t('shell.side.switchWorkspace')}
         style={pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight } : { visibility: 'hidden' }}
-        className="fixed z-50 flex w-[260px] flex-col overflow-hidden rounded-[10px] border border-line-2 bg-pop text-[13px] text-fg shadow-pop"
+        className="no-drag fixed z-50 flex w-[260px] flex-col overflow-hidden rounded-[10px] border border-line-2 bg-pop text-[13px] text-fg shadow-pop"
         // Bấm vào menu không làm ô tìm mất focus, nên phím mũi tên / Enter / Esc luôn chạy.
         onMouseDown={(e) => {
           if (e.target !== input.current) e.preventDefault()

@@ -63,6 +63,9 @@ export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents
     else win.maximize()
   })
   ipcMain.on(IPC.winClose, (e) => BrowserWindow.fromWebContents(e.sender)?.close())
+  ipcMain.on(IPC.winEdit, (e, what: unknown) => {
+    if (what === 'undo' || what === 'redo' || what === 'cut' || what === 'copy' || what === 'paste' || what === 'selectAll') e.sender[what]()
+  })
   ipcMain.handle(IPC.winIsMaximized, (e) => !!BrowserWindow.fromWebContents(e.sender)?.isMaximized())
 
   ipcMain.handle(IPC.ptySpawn, (e, opts: PtySpawnOptions) => ptys.spawn(e.sender, opts))
