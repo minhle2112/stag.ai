@@ -15,6 +15,7 @@ import type { EditorStatus } from '../vault/SourceEditor'
 import { FileEditor } from './FileEditor'
 import { resolveRel } from './fileSearch'
 import { usePoll } from './FileTree'
+import { usePaneZoom } from '../../zoom'
 
 const STAT_MS = 2000
 /** Thời gian chờ nội dung dựng đủ dài để cuộn về chỗ cũ (PDF, Word dựng dần). */
@@ -74,10 +75,15 @@ export function FileView({
       .catch(() => {})
   }
 
+  // Ctrl + cuộn: ảnh và PDF tự lo; còn lại phóng cả nội dung bằng CSS `zoom`.
+  const zoomKind = editing || kind === 'text' || kind === 'markdown' ? 'text' : ['image', 'pdf', 'video', 'audio'].includes(kind) ? undefined : 'page'
+  const percent = usePaneZoom((s) => (zoomKind ? s[zoomKind] : 100))
+  const zoomed = percent === 100 ? undefined : { zoom: percent / 100 }
+
   const p = { ws, rel, version: version ?? '' }
   if (editing)
     return (
-      <div ref={host} data-rel={rel} className="h-full">
+      <div ref={host} data-rel={rel} data-zoom={zoomKind} style={zoomed} className="h-full">
         <FileEditor ws={ws} rel={rel} version={version ?? ''} gone={gone} onStatus={onStatus} />
       </div>
     )
@@ -98,7 +104,7 @@ export function FileView({
 
   return (
     // `@container`: cột "cấu trúc" của CodeView tự ẩn theo bề rộng của khung này.
-    <div ref={host} data-rel={rel} onScrollCapture={onScroll} tabIndex={-1} data-scroller className="@container h-full overflow-auto outline-none">
+    <div ref={host} data-rel={rel} data-zoom={zoomKind} style={zoomed} onScrollCapture={onScroll} tabIndex={-1} data-scroller className="@container h-full overflow-auto outline-none">
       {view}
     </div>
   )

@@ -30,7 +30,7 @@ export function TerminalPane({ ws, agent }: { ws: Workspace; agent: Agent }): Re
   }, [ws.id, agent.id, start])
 
   return (
-    <div className="relative h-full bg-t-bg pt-1 pl-2" onClick={() => focusTerminal(agent.id)}>
+    <div data-zoom="chat" className="relative h-full bg-t-bg pt-1 pl-2" onClick={() => focusTerminal(agent.id)}>
       <div ref={host} className="h-full w-full overflow-hidden" />
       <VoicePanel agentId={agent.id} />
       {!running && !starting && (

@@ -1,11 +1,12 @@
 // Xem trước artifact ngay trong app theo loại file. Thư viện nặng (pdf.js, docx-preview, SheetJS, JSZip) chỉ tải
 // khi cần (import động → chunk riêng). Nội dung từ file của agent luôn được vẽ trong shadow DOM (không lẫn CSS với
 // app) hoặc iframe sandbox (HTML), và CSP của app chặn mọi script nội tuyến.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Workspace } from '@shared/types'
 import { t as tNow, useT } from '../../i18n'
 import { Icon } from '../Icon'
 import { Seg } from '../ui/Seg'
+import { useZoomZone } from '../../zoom'
 import { extOf, fileUrl, formatSize } from './stacks'
 
 // ---------- tiện ích chung ----------
@@ -85,23 +86,95 @@ function Loading(): React.JSX.Element {
 // ---------- ảnh ----------
 
 /** Ảnh trên nền ô vuông tối (thấy rõ phần trong suốt), kèm kích thước thật của ảnh. */
+/** 100% = vừa khung. Ctrl + cuộn phóng tại con trỏ, kéo để di chuyển; mở lại thì về vừa khung. */
 export function ImageView({ ws, rel, version, onError }: { ws: Workspace; rel: string; version: string; onError: () => void }): React.JSX.Element {
   const t = useT()
-  const [dim, setDim] = useState<string | null>(null)
+  const box = useRef<HTMLDivElement>(null)
+  const img = useRef<HTMLImageElement>(null)
+  const [dim, setDim] = useState<{ w: number; h: number } | null>(null)
+  const [room, setRoom] = useState({ w: 0, h: 0 })
+  const [scale, setScale] = useState(1)
+  /** Điểm của ảnh (0–1) phải nằm yên dưới con trỏ sau khi đổi cỡ. */
+  const hold = useRef<{ fx: number; fy: number; x: number; y: number } | null>(null)
+  const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
+
+  useEffect(() => {
+    const el = box.current!
+    const ro = new ResizeObserver(() => setRoom({ w: el.offsetWidth, h: el.offsetHeight }))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  // Lề 24 px mỗi bên, thêm chỗ cho dòng kích thước bên dưới. Ảnh nhỏ giữ cỡ thật.
+  const fit = dim ? Math.max(0.01, Math.min(1, (room.w - 48) / dim.w, (room.h - 80) / dim.h)) : 1
+
+  useZoomZone(box, {
+    zoom: (by, at) => {
+      const r = img.current?.getBoundingClientRect()
+      if (!dim || !r?.width) return null
+      const next = Math.max(0.25, Math.min(Math.max(8, 4 / fit), scale * 1.2 ** by))
+      hold.current = { fx: (at.x - r.left) / r.width, fy: (at.y - r.top) / r.height, ...at }
+      setScale(next)
+      return Math.round(next * 100)
+    },
+    reset: () => {
+      setScale(1)
+      return 100
+    }
+  })
+  useLayoutEffect(() => {
+    const h = hold.current
+    const r = img.current?.getBoundingClientRect()
+    hold.current = null
+    if (!h || !r) return
+    box.current!.scrollLeft += r.left + h.fx * r.width - h.x
+    box.current!.scrollTop += r.top + h.fy * r.height - h.y
+  }, [scale])
+
+  const onPointerDown = (e: React.PointerEvent): void => {
+    const el = box.current!
+    // Bấm vào chính khung = thanh cuộn.
+    if (e.button !== 0 || e.target === el || (el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)) return
+    drag.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop }
+    el.setPointerCapture(e.pointerId)
+  }
+  const onPointerMove = (e: React.PointerEvent): void => {
+    const d = drag.current
+    if (!d) return
+    box.current!.scrollLeft = d.left - (e.clientX - d.x)
+    box.current!.scrollTop = d.top - (e.clientY - d.y)
+  }
+  const stopDrag = (): void => {
+    drag.current = null
+  }
+
   return (
-    <div className="flex min-h-full flex-col items-center justify-center gap-2.5 bg-[repeating-conic-gradient(#14171a_0%_25%,#101215_0%_50%)] bg-[length:16px_16px] p-6">
-      <img
-        src={fileUrl(ws.id, rel, version)}
-        draggable={false}
-        onError={onError}
-        onLoad={(e) => setDim(`${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight}`)}
-        className="max-h-full max-w-full rounded-[4px] object-contain shadow-float"
-      />
-      {dim && (
-        <div className="font-mono text-[11px] text-dim">
-          {dim} · {extOf(rel).toUpperCase() || t('artifacts.pv.image')}
-        </div>
-      )}
+    <div
+      ref={box}
+      data-image-view
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={stopDrag}
+      onPointerCancel={stopDrag}
+      className={`h-full overflow-auto ${scale > 1 ? 'cursor-grab active:cursor-grabbing' : ''}`}
+    >
+      <div className="flex min-h-full w-max min-w-full flex-col items-center justify-center gap-2.5 bg-[repeating-conic-gradient(#14171a_0%_25%,#101215_0%_50%)] bg-[length:16px_16px] p-6">
+        <img
+          ref={img}
+          src={fileUrl(ws.id, rel, version)}
+          draggable={false}
+          onError={onError}
+          // SVG không ghi kích thước: naturalWidth có thể là 0.
+          onLoad={(e) => setDim({ w: e.currentTarget.naturalWidth || 300, h: e.currentTarget.naturalHeight || 300 })}
+          style={dim ? { width: dim.w * fit * scale, height: dim.h * fit * scale } : { visibility: 'hidden', maxWidth: 1, maxHeight: 1 }}
+          className="max-w-none rounded-[4px] shadow-float"
+        />
+        {dim && (
+          <div className="font-mono text-[11px] text-dim">
+            {dim.w} × {dim.h} · {extOf(rel).toUpperCase() || t('artifacts.pv.image')}
+          </div>
+        )}
+      </div>
     </div>
   )
 }
@@ -178,6 +251,25 @@ export function pinElement(p: PinMark): HTMLElement {
   return el
 }
 
+/** Nhớ điểm của trang PDF đang nằm ở toạ độ `at`; hàm trả về cuộn sao cho điểm đó về đúng chỗ cũ sau khi đổi cỡ trang. */
+function holdPage(host: HTMLElement, at: { x: number; y: number }): () => void {
+  const boxes = [...host.querySelectorAll<HTMLElement>('[data-page]')]
+  const box = boxes.find((b) => b.getBoundingClientRect().bottom >= at.y) ?? boxes.at(-1)
+  if (!box) return () => {}
+  const r = box.getBoundingClientRect()
+  const fx = (at.x - r.left) / r.width
+  const fy = (at.y - r.top) / r.height
+  return () => {
+    const now = host.querySelector(`[data-page="${box.dataset.page}"]`)?.getBoundingClientRect()
+    if (!now) return
+    host.parentElement!.scrollLeft += now.left + fx * now.width - at.x
+    host.parentElement!.scrollTop += now.top + fy * now.height - at.y
+  }
+}
+
+const PDF_MIN = 0.5
+const PDF_MAX = 3
+
 export function PdfView({
   ws,
   rel,
@@ -207,6 +299,30 @@ export function PdfView({
   const pick = useRef({ picking, onPick, onPin })
   pick.current = { picking, onPick, onPin }
 
+  // Ctrl + cuộn: co giãn ngay các trang đang có, thôi cuộn mới vẽ lại cho nét.
+  const root = useRef<HTMLDivElement>(null)
+  /** `drawn`: cỡ của các trang đang hiện · `want`: cỡ đang cuộn tới · `at`: con trỏ lúc cuộn. */
+  const live = useRef<{ drawn: number; want: number; at: { x: number; y: number } | null; timer: number }>({ drawn: 1, want: 1, at: null, timer: 0 })
+  const preview = (want: number, at: { x: number; y: number } | null): number => {
+    const el = host.current
+    const l = live.current
+    l.want = want
+    l.at = at
+    if (el) {
+      const back = at && holdPage(el, at)
+      el.style.zoom = String(want / l.drawn)
+      back?.()
+    }
+    clearTimeout(l.timer)
+    l.timer = window.setTimeout(() => setZoom(want), 180)
+    return Math.round(want * 100)
+  }
+  useEffect(() => () => clearTimeout(live.current.timer), [])
+  useZoomZone(root, {
+    zoom: (by, at) => preview(Math.max(PDF_MIN, Math.min(PDF_MAX, +(live.current.want * 1.15 ** by).toFixed(2))), at),
+    reset: () => preview(1, null)
+  })
+
   useEffect(() => {
     const el = host.current
     if (!data || !el) return
@@ -218,14 +334,21 @@ export function PdfView({
       },
       { root: el.parentElement, rootMargin: '600px' }
     )
-    el.replaceChildren()
+    // Đang có trang trên màn hình: dựng bộ mới ở ngoài rồi thay một lần, không chớp trắng.
+    const redraw = el.childElementCount > 0
+    const into = redraw ? document.createDocumentFragment() : el
+    live.current.want = zoom
+    if (!redraw) {
+      live.current.drawn = zoom
+      el.style.zoom = ''
+    }
     setFailed(null)
     ;(async () => {
       try {
         doc = await openPdf(data)
         if (cancelled) return
         setPages(doc.numPages)
-        const width = Math.max(200, el.clientWidth - 32) * zoom
+        const width = Math.max(200, el.parentElement!.clientWidth - 32) * zoom
         const ratio = window.devicePixelRatio || 1
         for (let n = 1; n <= doc.numPages; n++) {
           const page = await doc.getPage(n)
@@ -233,7 +356,7 @@ export function PdfView({
           const base = page.getViewport({ scale: 1 })
           const scale = width / base.width
           const vp = page.getViewport({ scale })
-          const box = document.createElement('div') as HTMLDivElement & { draw?: () => void }
+          const box = document.createElement('div') as HTMLDivElement & { draw?: () => Promise<void> }
           box.dataset.page = String(n)
           Object.assign(box.style, { position: 'relative', width: `${vp.width}px`, height: `${vp.height}px`, margin: '0 auto 16px', background: '#fff', boxShadow: '0 6px 30px rgba(0,0,0,.5)' })
           box.draw = () => {
@@ -243,10 +366,26 @@ export function PdfView({
             canvas.height = Math.floor(vp.height * ratio)
             Object.assign(canvas.style, { width: '100%', height: '100%', display: 'block' })
             box.appendChild(canvas)
-            void page.render({ canvas, viewport: page.getViewport({ scale: scale * ratio }) }).promise.catch(() => {})
+            return page.render({ canvas, viewport: page.getViewport({ scale: scale * ratio }) }).promise.catch(() => {})
           }
-          el.appendChild(box)
+          into.appendChild(box)
           io.observe(box)
+        }
+        if (redraw) {
+          const pane = el.parentElement!.getBoundingClientRect()
+          const seen = [...el.querySelectorAll<HTMLElement>('[data-page]')].filter((b) => {
+            const r = b.getBoundingClientRect()
+            return r.bottom > pane.top && r.top < pane.bottom
+          })
+          await Promise.all(seen.map((b) => into.querySelector<HTMLElement & { draw?: () => Promise<void> }>(`[data-page="${b.dataset.page}"]`)?.draw?.()))
+          if (cancelled) return
+          const back = holdPage(el, live.current.at ?? { x: pane.left + pane.width / 2, y: pane.top + pane.height / 2 })
+          el.replaceChildren(into)
+          // Đã cuộn tiếp trong lúc vẽ: giữ mức đang cuộn tới.
+          el.style.zoom = live.current.want === zoom ? '' : String(live.current.want / zoom)
+          live.current.drawn = zoom
+          live.current.at = null
+          back()
         }
         if (!cancelled) setLaid((x) => x + 1)
       } catch (e) {
@@ -285,7 +424,7 @@ export function PdfView({
   if (loading) return <Loading />
   if (error || failed) return <Note>{error ?? t('artifacts.pv.pdfFailed', { error: failed ?? '' })}</Note>
   return (
-    <div className="flex h-full flex-col bg-stage">
+    <div ref={root} data-pdf-view className="flex h-full flex-col bg-stage">
       <div className="flex shrink-0 items-center justify-center gap-1 py-1.5 text-[12px] text-muted">
         <span className="mr-1 font-mono text-[11px]">{pages ? `${pages} trang` : ''}</span>
         <ZoomButtons zoom={zoom} setZoom={setZoom} />
@@ -302,7 +441,7 @@ function ZoomButtons({ zoom, setZoom }: { zoom: number; setZoom: (z: number) => 
   const btn = 'inline-grid h-6 w-6 place-items-center rounded-md text-muted hover:bg-panel-3 hover:text-fg disabled:opacity-40'
   return (
     <>
-      <button type="button" className={btn} disabled={zoom <= 0.5} data-tip={t('artifacts.pv.zoomOut')} onClick={() => setZoom(Math.max(0.5, +(zoom - 0.25).toFixed(2)))}>
+      <button type="button" className={btn} disabled={zoom <= PDF_MIN} data-tip={t('artifacts.pv.zoomOut')} onClick={() => setZoom(Math.max(PDF_MIN, +(zoom - 0.25).toFixed(2)))}>
         <MinusIcon />
       </button>
       <button
@@ -313,7 +452,7 @@ function ZoomButtons({ zoom, setZoom }: { zoom: number; setZoom: (z: number) => 
       >
         {Math.round(zoom * 100)}%
       </button>
-      <button type="button" className={btn} disabled={zoom >= 3} data-tip={t('artifacts.pv.zoomIn')} onClick={() => setZoom(Math.min(3, +(zoom + 0.25).toFixed(2)))}>
+      <button type="button" className={btn} disabled={zoom >= PDF_MAX} data-tip={t('artifacts.pv.zoomIn')} onClick={() => setZoom(Math.min(PDF_MAX, +(zoom + 0.25).toFixed(2)))}>
         <Icon name="plus" size="s" />
       </button>
     </>

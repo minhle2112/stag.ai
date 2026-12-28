@@ -23,6 +23,7 @@ export default {
   'nav.back': 'Lùi',
   'nav.forward': 'Tới',
   'nav.reload': 'Tải lại',
+  'nav.zoomReset': 'Về cỡ 100% · Ctrl+0',
   'nav.urlPlaceholder': 'Nhập URL',
   'devtools.close': 'Đóng DevTools',
   'devtools.open': 'Mở DevTools',

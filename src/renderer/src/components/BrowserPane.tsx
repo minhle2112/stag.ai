@@ -259,6 +259,11 @@ function AddressBar({ wsId, tab, children }: { wsId: string; tab: BrowserTab | u
         spellCheck={false}
         className="mx-1 h-7 min-w-0 flex-1 rounded-md border border-line-2 bg-bg0 px-2.5 text-[12.5px] text-fg outline-none select-text placeholder:text-dim focus:border-accent"
       />
+      {tab?.zoom && (
+        <button type="button" data-tip={t('browser.nav.zoomReset')} onClick={() => void window.stag.browser.zoomReset(wsId, tab.id)} className="mr-0.5 h-7 shrink-0 rounded-md px-1.5 font-mono text-[11.5px] text-muted hover:bg-panel-3 hover:text-fg">
+          {tab.zoom}%
+        </button>
+      )}
       {tab && <KeyButton tab={tab} />}
       {children}
     </div>

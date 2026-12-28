@@ -7,6 +7,7 @@ import { DEFAULT_BROWSER, type Agent, type BrowserPermissionAsk, type BrowserSet
 import { VIEWPORT_WIDTH, type Rect, type ViewportKind } from '@shared/inspect'
 import snapshotSrc from './inject/snapshot.js?raw'
 import { PAGE_BG, type ThemeState } from '@shared/theme'
+import { ZOOM_STEPS } from '@shared/zoom'
 
 interface ConsoleEntry {
   level: string
@@ -338,6 +339,8 @@ export class BrowserService {
     wc.on('did-navigate-in-page', changed)
     wc.on('devtools-opened', changed)
     wc.on('devtools-closed', changed)
+    // Ctrl + cuộn trong trang (Electron chỉ báo, không tự phóng).
+    wc.on('zoom-changed', (_e, dir) => this.zoomPage(tab.wsId, tab.id, dir === 'in' ? 1 : -1))
     // Ctrl+Shift+C khi trang đang giữ bàn phím (ô Browser đang chọn): bật / tắt Soi. Ô khác (terminal) không nhận
     // phím này nên không đụng tới phím chép của terminal.
     wc.on('before-input-event', (e, input) => {
@@ -347,6 +350,10 @@ export class BrowserService {
       if (pane && this.shortcut) {
         e.preventDefault()
         return this.shortcut(pane)
+      }
+      if (!input.shift && (input.code === 'Digit0' || input.code === 'Numpad0')) {
+        e.preventDefault()
+        return this.zoomPage(tab.wsId, tab.id, 0)
       }
       if (!input.shift) return
       if (input.key.toLowerCase() === 'l' && this.themeToggle) {
@@ -588,6 +595,17 @@ export class BrowserService {
     return on
   }
 
+  /** Phóng to / thu nhỏ trang một nấc; 0 = về 100%. Chromium giữ mức này theo tên miền, như Chrome. */
+  zoomPage(wsId: string, tabId: string, dir: 1 | -1 | 0): void {
+    const wc = this.byWs.get(wsId)?.tabs.find((x) => x.id === tabId)?.view.webContents
+    if (!wc || wc.isDestroyed()) return
+    const now = Math.round(wc.getZoomFactor() * 100)
+    const next = !dir ? 100 : dir > 0 ? ZOOM_STEPS.find((s) => s > now) : ZOOM_STEPS.findLast((s) => s < now)
+    if (!next || next === now) return
+    wc.setZoomFactor(next / 100)
+    this.emit(wsId)
+  }
+
   setViewport(wsId: string, tabId: string, kind: ViewportKind): void {
     const t = this.tab(wsId, tabId)
     if (t.viewport === kind) return
@@ -788,6 +806,7 @@ export class BrowserService {
     })()`
     const pos = (await tab.view.webContents.executeJavaScript(js)) as { x: number; y: number } | null
     if (!pos) throw new Error(`Element [${ref}] not found (did the page change?). Call browser_snapshot to get fresh refs.`)
+    // Trang đang phóng to cũng không cần nhân: Input của CDP nhận toạ độ theo px của trang (đã thử ở 175%).
     return pos
   }
 
@@ -887,6 +906,7 @@ export class BrowserService {
 function describeTab(t: Tab): BrowserTab {
   const wc = t.view.webContents
   const dead = wc.isDestroyed()
+  const zoom = dead ? 100 : Math.round(wc.getZoomFactor() * 100)
   return {
     id: t.id,
     owner: t.owner,
@@ -898,6 +918,7 @@ function describeTab(t: Tab): BrowserTab {
     devtools: !dead && wc.isDevToolsOpened(),
     inspect: t.inspect,
     viewport: t.viewport,
+    ...(zoom !== 100 ? { zoom } : {}),
     ...(t.before !== undefined ? { before: t.before } : {}),
     ...(t.dev ? { dev: t.dev } : {})
   }

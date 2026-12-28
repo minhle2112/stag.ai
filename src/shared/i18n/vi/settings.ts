@@ -30,7 +30,7 @@ export default {
   'general.shell': 'Shell cho ô Terminal',
   'general.shellDesc': 'Đã chuyển sang Adapter → Terminal.',
   'general.fontSize': 'Cỡ chữ',
-  'general.fontSizeDesc': 'Cho mọi ô agent (terminal và ô Chat) và ô Terminal. Áp dụng ngay.',
+  'general.fontSizeDesc': 'Cho mọi ô agent (terminal và ô Chat) và ô Terminal. Áp dụng ngay. Đổi nhanh: Ctrl + cuộn chuột trong ô, Ctrl + 0 về cỡ gốc.',
   'general.fontSizeLabel': 'Cỡ chữ terminal',
   'general.notifications': 'Thông báo',
   'general.notifyWaiting': 'Khi agent chờ bạn',

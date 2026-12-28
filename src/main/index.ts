@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, protocol, safeStorage, session, shell, Tray, utilityProcess } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, protocol, safeStorage, screen, session, shell, Tray, utilityProcess } from 'electron'
 import { IPC } from '@shared/ipc'
 import { AdapterService } from './adapters'
 import { AgentService } from './agents'
@@ -567,6 +567,8 @@ function createWindow(): void {
     autoHideMenuBar: true,
     // Thanh tiêu đề do giao diện tự vẽ, cả ba nút thu nhỏ / phóng to / đóng (lớp phủ gốc của Windows gần như không đổi màu khi rê chuột).
     titleBarStyle: 'hidden',
+    // Bản cài lấy icon của stag.ai.exe (build/icon.ico); bản dev chạy bằng electron.exe nên phải chỉ rõ.
+    ...(app.isPackaged ? {} : { icon: join(app.getAppPath(), 'build', 'icon.png') }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -591,6 +593,13 @@ function createWindow(): void {
   })
   // Người dùng vừa đổi sáng / tối trong Cài đặt của Windows rồi quay lại app.
   win.on('focus', () => theme.refreshWindows())
+  // Ctrl + cuộn khi con trỏ ở trên iframe: trang app không nhận được sự kiện, chỉ có báo hiệu này.
+  // Kèm chỗ con trỏ: trang app cũng không biết chuột đang ở đâu trong iframe.
+  win.webContents.on('zoom-changed', (_e, dir) => {
+    const at = screen.getCursorScreenPoint()
+    const b = win.getContentBounds()
+    win.webContents.send(IPC.winZoomWheel, dir === 'in' ? 1 : -1, { x: at.x - b.x, y: at.y - b.y })
+  })
   // Nút phóng to / thu về ở thanh tiêu đề đổi biểu tượng theo trạng thái cửa sổ.
   win.on('maximize', () => win.webContents.send(IPC.winMaximized, true))
   win.on('unmaximize', () => win.webContents.send(IPC.winMaximized, false))

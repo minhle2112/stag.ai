@@ -63,7 +63,7 @@ export function SidePane({ ws, agent }: { ws: Workspace; agent: Agent }): React.
   }, [])
 
   return (
-    <div data-side-chat className="@container/chat relative flex h-full min-h-0 flex-col bg-panel text-[13px]" style={zoom === 1 ? undefined : { zoom }}>
+    <div data-side-chat data-zoom="chat" className="@container/chat relative flex h-full min-h-0 flex-col bg-panel text-[13px]" style={zoom === 1 ? undefined : { zoom }}>
       <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line pr-1.5 pl-3 text-[12px] text-muted">
         <span className="min-w-0 truncate">{name}</span>
         <span data-tip={t('dock.side.readOnlyTip')} className="shrink-0 rounded-full border border-line-2 px-1.5 text-[11px] text-dim">

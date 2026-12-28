@@ -79,36 +79,6 @@ export function VoiceHotkeys(): React.JSX.Element | null {
   )
 }
 
-/** Nút micro trên tiêu đề ô: bấm để nói, bấm lần nữa để dừng (thay cho giữ phím). Chỉ hiện khi rê chuột vào ô, trừ lúc đang nói. */
-export function MicButton({ wsId, agentId }: { wsId: string; agentId: string }): React.JSX.Element | null {
-  const enabled = useSettings((s) => s.value.app.voice.enabled)
-  const hotkey = useSettings((s) => s.value.app.voice.hotkey)
-  const mine = useVoiceFor(agentId)
-  const phase = useVoice((s) => s.phase)
-  const t = useT()
-  if (!enabled) return null
-  const live = mine && (phase === 'opening' || phase === 'listening')
-  const tip = live ? t('voice.panel.stop') : t('voice.panel.speakHold', { key: VOICE_HOTKEYS[hotkey] })
-  return (
-    <button
-      type="button"
-      data-tip={tip}
-      aria-label={live ? t('voice.panel.stop') : t('voice.panel.speak')}
-      onMouseDown={(e) => e.stopPropagation()}
-      onClick={(e) => {
-        e.stopPropagation()
-        if (live) void endVoice()
-        else void beginVoice({ wsId, agentId })
-      }}
-      className={`h-[22px] w-[22px] place-items-center rounded-md ${
-        live ? 'inline-grid animate-pulse bg-danger/20 text-danger' : 'hidden text-muted group-hover/cell:inline-grid hover:bg-panel-3 hover:text-fg'
-      }`}
-    >
-      <Icon name="mic" />
-    </button>
-  )
-}
-
 /** Khung giọng nói ở đáy ô agent: đang nghe / đang nhận dạng / xem trước để sửa / lỗi. */
 export function VoicePanel({ agentId }: { agentId: string }): React.JSX.Element | null {
   const mine = useVoiceFor(agentId)

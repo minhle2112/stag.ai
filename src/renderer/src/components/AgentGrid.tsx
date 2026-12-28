@@ -14,7 +14,7 @@ import { contextView, statusView, type StatusMark } from '../status'
 import { attachTerminal, fitTerminal, focusTerminal } from '../terminals'
 import { AgentMenuPanel } from './AgentMenu'
 import { Icon, type IconName } from './Icon'
-import { MicButton, VoicePanel } from './VoicePanel'
+import { VoicePanel } from './VoicePanel'
 import { ChatCell } from './chat/ChatCell'
 import { useChat } from '../store/chat'
 import { ContextPopover } from './chat/ContextPopover'
@@ -264,7 +264,7 @@ const AgentCell = memo(function AgentCell({ ws, agent }: { ws: Workspace; agent:
   }, [agent.id, chat])
 
   return (
-    <div className="group/cell @container/cell absolute inset-0 flex flex-col bg-panel" data-cell={agent.id} onMouseDown={() => focus(ws.id, agent.id)}>
+    <div className="group/cell @container/cell absolute inset-0 flex flex-col bg-panel" data-cell={agent.id} data-zoom="chat" onMouseDown={() => focus(ws.id, agent.id)}>
       <CellHeader className={focused ? 'bg-panel-3 in-data-[theme=light]:bg-accent/8' : 'bg-panel'}>
         <span className={`sdot ${view.mark}`} data-tip={view.label} />
         <b
@@ -288,7 +288,6 @@ const AgentCell = memo(function AgentCell({ ws, agent }: { ws: Workspace; agent:
         <div className="flex-1" />
         {running && !terminal && <CtxMeter agentId={agent.id} status={status} chat={chat} />}
         <span className="flex shrink-0 items-center gap-px">
-          {running && !terminal && <MicButton wsId={ws.id} agentId={agent.id} />}
           <CloseBtn wsId={ws.id} agentId={agent.id} running={running} />
           <MaxBtn />
           <HeadBtn icon="more" tip={t('agents.grid.menuTip')} keep btnRef={menuBtn} onClick={() => setMenu(!menu)} />

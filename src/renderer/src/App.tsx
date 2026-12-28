@@ -41,6 +41,9 @@ import { closePane, dockNow, toggleType, type PaneType } from './store/dock'
 import { useDockOpen, useSidebarOpen, useUi, type MainTab } from './store/ui'
 import { useActiveWorkspace, useWorkspaces } from './store/workspaces'
 import { useT } from './i18n'
+import { startZoom } from './zoom'
+import { AppMark } from './components/shell/AppMark'
+import { ZoomHud } from './components/shell/ZoomHud'
 
 /** Ctrl+1…4 → màn hình tương ứng ở cột trái. */
 const VIEW_KEYS: Record<string, MainTab> = { '1': 'agents', '2': 'artifacts', '3': 'vault', '4': 'log' }
@@ -70,6 +73,7 @@ export function App(): React.JSX.Element {
     load()
   }, [load])
 
+  useEffect(() => startZoom(), [])
   useEffect(() => startThemeBus(), [])
   useEffect(() => startComputerBus(), [])
   useEffect(() => startNavHistory(), [])
@@ -273,6 +277,11 @@ export function App(): React.JSX.Element {
       <div className="absolute top-2 left-3 z-20">
         <TopControls />
       </div>
+      {/* Giữa cửa sổ, không theo cột trái; chuột đi xuyên qua để vẫn kéo được cửa sổ ở đây. */}
+      <div data-app-mark className="pointer-events-none absolute top-0 left-1/2 grid h-11 -translate-x-1/2 place-items-center">
+        <AppMark size={22} />
+      </div>
+      <ZoomHud />
 
       <BrowserAskDialog />
       <ScopeAskDialog />

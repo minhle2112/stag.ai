@@ -892,6 +892,8 @@ export interface BrowserTab {
   inspect?: boolean
   /** Khung màn hình: desk = cả ô, tab = 820px, mob = 390px. */
   viewport?: 'desk' | 'tab' | 'mob'
+  /** Mức phóng của trang (%), chỉ có khi khác 100. */
+  zoom?: number
   /** Đang xem ảnh bản TRƯỚC của góp ý số này. */
   before?: number
   /** Tab đang chờ dev server mở cổng (Tab mới → "Dùng cái này"); có `error` = không chạy được. */

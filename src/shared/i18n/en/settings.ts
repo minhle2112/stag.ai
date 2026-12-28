@@ -33,7 +33,7 @@ const en: EnNamespace<typeof vi> = {
   'general.shell': 'Shell for Terminal cells',
   'general.shellDesc': 'Moved to Adapters → Terminal.',
   'general.fontSize': 'Font size',
-  'general.fontSizeDesc': 'For every agent cell (terminal and Chat) and Terminal cell. Applies right away.',
+  'general.fontSizeDesc': 'For every agent cell (terminal and Chat) and Terminal cell. Applies right away. Quick way: Ctrl + scroll in a cell, Ctrl + 0 to reset.',
   'general.fontSizeLabel': 'Terminal font size',
   'general.notifications': 'Notifications',
   'general.notifyWaiting': 'When an agent is waiting for you',

@@ -12,8 +12,6 @@ const en: EnNamespace<typeof vi> = {
 
   // Voice panel in an agent cell
   'panel.stop': 'Stop speaking',
-  'panel.speak': 'Speak to type',
-  'panel.speakHold': 'Speak to type (or hold {key})',
   'panel.hint': 'release {key} (or click the mic button) to stop · Esc to cancel',
   'panel.hintLoading': 'loading model · release {key} (or click the mic button) to stop · Esc to cancel',
   'panel.loadingModel': 'Loading model (first use after a while)…',

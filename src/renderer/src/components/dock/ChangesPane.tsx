@@ -8,6 +8,7 @@ import { Icon, type IconName } from '../Icon'
 import { IconButton } from '../shell/IconButton'
 import { placeKey, splitRel, totals, useChanges } from './changes'
 import { DiffView } from './DiffView'
+import { usePaneZoom } from '../../zoom'
 
 /** Ít file thay đổi thế này thì mở sẵn file đầu tiên. */
 const AUTO_OPEN = 5
@@ -91,6 +92,7 @@ function ChangesList({ ws, base, memoKey }: { ws: Workspace; base: string; memoK
     if (alive.current) setSpin(false)
   }
 
+  const zoom = usePaneZoom((s) => s.text)
   const sum = totals(files)
   return (
     <div className="flex h-full min-h-0 flex-col bg-bg text-[13px]">
@@ -110,7 +112,7 @@ function ChangesList({ ws, base, memoKey }: { ws: Workspace; base: string; memoK
       </div>
       <div className="relative min-h-0 flex-1">
         <SelectionAsk ws={ws} />
-        <div data-changes className="h-full overflow-y-auto">
+        <div data-changes data-zoom="text" style={zoom === 100 ? undefined : { zoom: zoom / 100 }} className="h-full overflow-y-auto">
         {!data ? (
           error && <Blank icon="info" text={error} />
         ) : data.status === 'noRepo' ? (

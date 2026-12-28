@@ -90,6 +90,12 @@ const api = {
       const fn = (_e: IpcRendererEvent, maximized: boolean): void => cb(maximized)
       ipcRenderer.on(IPC.winMaximized, fn)
       return () => ipcRenderer.removeListener(IPC.winMaximized, fn)
+    },
+    /** Ctrl + cuộn trên iframe trong trang app (xem zoom.ts). */
+    onZoomWheel(cb: (dir: 1 | -1, at: { x: number; y: number }) => void): () => void {
+      const fn = (_e: IpcRendererEvent, dir: 1 | -1, at: { x: number; y: number }): void => cb(dir, at)
+      ipcRenderer.on(IPC.winZoomWheel, fn)
+      return () => ipcRenderer.removeListener(IPC.winZoomWheel, fn)
     }
   },
   pty: {
@@ -223,6 +229,8 @@ const api = {
     back: (workspaceId: string, tabId: string): Promise<void> => ipcRenderer.invoke(IPC.browserBack, workspaceId, tabId),
     forward: (workspaceId: string, tabId: string): Promise<void> => ipcRenderer.invoke(IPC.browserForward, workspaceId, tabId),
     reload: (workspaceId: string, tabId: string): Promise<void> => ipcRenderer.invoke(IPC.browserReload, workspaceId, tabId),
+    /** Đưa trang về cỡ 100%. */
+    zoomReset: (workspaceId: string, tabId: string): Promise<void> => ipcRenderer.invoke(IPC.browserZoomReset, workspaceId, tabId),
     /** Vị trí vùng hiển thị trang (null = ẩn). */
     setBounds: (workspaceId: string | null, rect: ViewRect | null): void => ipcRenderer.send(IPC.browserBounds, workspaceId, rect),
     answer: (askId: string, allow: boolean): Promise<void> => ipcRenderer.invoke(IPC.browserAnswer, askId, allow),

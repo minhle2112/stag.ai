@@ -7,6 +7,8 @@ export const IPC = {
   winClose: 'win:close',
   winIsMaximized: 'win:is-maximized',
   winMaximized: 'win:maximized',
+  /** main → renderer: Ctrl + cuộn mà trang app không bắt được (con trỏ trên iframe): 1 = phóng to, -1 = thu nhỏ. */
+  winZoomWheel: 'win:zoom-wheel',
   winEdit: 'win:edit',
   winQuit: 'win:quit',
   ptySpawn: 'pty:spawn',
@@ -57,6 +59,7 @@ export const IPC = {
   browserBack: 'browser:back',
   browserForward: 'browser:forward',
   browserReload: 'browser:reload',
+  browserZoomReset: 'browser:zoom-reset',
   browserBounds: 'browser:bounds',
   browserAsk: 'browser:ask',
   browserAnswer: 'browser:answer',

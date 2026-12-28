@@ -25,6 +25,7 @@ const en: EnNamespace<typeof vi> = {
   'nav.back': 'Back',
   'nav.forward': 'Forward',
   'nav.reload': 'Reload',
+  'nav.zoomReset': 'Back to 100% · Ctrl+0',
   'nav.urlPlaceholder': 'Enter URL',
   'devtools.close': 'Close DevTools',
   'devtools.open': 'Open DevTools',

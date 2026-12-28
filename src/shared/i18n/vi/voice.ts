@@ -10,8 +10,6 @@ export default {
 
   // Khung giọng nói trong ô agent (VoicePanel.tsx)
   'panel.stop': 'Dừng nói',
-  'panel.speak': 'Nói để gõ',
-  'panel.speakHold': 'Nói để gõ (hoặc giữ {key})',
   'panel.hint': 'thả {key} (hoặc bấm nút micro) để dừng · Esc huỷ',
   'panel.hintLoading': 'đang nạp model · thả {key} (hoặc bấm nút micro) để dừng · Esc huỷ',
   'panel.loadingModel': 'Đang nạp model (lần đầu sau một lúc không dùng)…',
