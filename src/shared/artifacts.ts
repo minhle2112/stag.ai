@@ -264,7 +264,7 @@ export function similarity(a: string, b: string): number {
 }
 
 /** Cặp chỉ số (i trong a, j trong b) của dãy con chung dài nhất theo `eq`. Dãy quá dài → chỉ ghép chữ giống hệt duy nhất. */
-function lcsPairs<T, U>(a: readonly T[], b: readonly U[], eq: (x: T, y: U) => boolean, limit = 4_000_000): Array<[number, number]> {
+export function lcsPairs<T, U>(a: readonly T[], b: readonly U[], eq: (x: T, y: U) => boolean, limit = 4_000_000): Array<[number, number]> {
   const n = a.length
   const m = b.length
   if (!n || !m) return []

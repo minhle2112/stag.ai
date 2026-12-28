@@ -10,6 +10,7 @@ import type { NoteWriteResult } from '@shared/types'
 import { useT } from '../../i18n'
 import { Button } from '../Modal'
 import { syncAction } from './editSync'
+import { textChanges } from '../../keepPlace'
 
 /** Ngừng gõ chừng này thì tự lưu (Obsidian cũng tự lưu). */
 const AUTOSAVE_MS = 800
@@ -167,8 +168,10 @@ export function SourceEditor({ disk, write, extensions, onStatus }: Props): Reac
   function replaceDoc(next: string): void {
     const v = view.current
     if (!v) return
-    const head = Math.min(v.state.selection.main.head, next.length)
-    v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: next }, selection: { anchor: head } })
+    // Chỉ thay những dòng khác nhau: con trỏ và chỗ đang xem đi theo chữ, không nhảy về đầu file.
+    const changes = v.state.changes(textChanges(v.state.doc.toString(), next.replace(/\r\n?/g, '\n')))
+    const place = v.scrollSnapshot().map(changes)
+    v.dispatch({ changes, effects: place ?? [] })
   }
 
   // Tạo trình soạn một lần cho mỗi file (component được gắn key theo file).

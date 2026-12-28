@@ -26,6 +26,20 @@ export function defaultAgent(w: WorkspaceAgents | undefined): Agent | undefined 
   return all.find((a) => a.id === w?.focused) ?? all.find((a) => w?.running[a.id]) ?? all[0]
 }
 
+const ASKED = 'stag.askAgent'
+
+function askedAll(): Record<string, string> {
+  try {
+    return (JSON.parse(localStorage.getItem(ASKED) ?? 'null') as Record<string, string> | null) ?? {}
+  } catch {
+    return {}
+  }
+}
+
+/** Agent đã hỏi lần trước ở workspace này (nhớ cả khi mở lại app). */
+export const lastAsked = (wsId: string): string | null => askedAll()[wsId] ?? null
+export const rememberAsked = (wsId: string, agentId: string): void => localStorage.setItem(ASKED, JSON.stringify({ ...askedAll(), [wsId]: agentId }))
+
 /** Đường dẫn theo cách agent nhìn thấy: tính từ thư mục nó đứng (agent của project đứng ở thư mục con). */
 export function pathFor(rel: string, root: string, folder: string): string {
   if (/^[A-Za-z]:|^[\\/]/.test(rel) || !folder) return rel

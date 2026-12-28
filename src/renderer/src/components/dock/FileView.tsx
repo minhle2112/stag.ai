@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Workspace } from '@shared/types'
 import { useLocale, useT } from '../../i18n'
 import { openPane, type FileTab } from '../../store/dock'
-import { CodeView } from '../artifacts/CodeView'
+import { CodeView, LINE_H } from '../artifacts/CodeView'
 import { DocxView, FontView, HtmlView, ImageView, Note, OtherView, PdfView, PptxView, SheetView, ZipView } from '../artifacts/previewers'
 import { extOf, fileUrl, previewKind } from '../artifacts/stacks'
 import { findHeadingEl } from '../vault/scroll'
@@ -16,6 +16,7 @@ import { FileEditor } from './FileEditor'
 import { resolveRel } from './fileSearch'
 import { usePoll } from './FileTree'
 import { usePaneZoom } from '../../zoom'
+import { holdBlock, holdLine } from '../../keepPlace'
 
 const STAT_MS = 2000
 /** Thời gian chờ nội dung dựng đủ dài để cuộn về chỗ cũ (PDF, Word dựng dần). */
@@ -62,7 +63,7 @@ export function FileView({
   const kind = source ? 'text' : previewKind(rel)
   const tab = `${ws.id}|${tabKey}`
   const jump = goto && jumped.get(tab) !== goto.at ? goto : undefined
-  const onScroll = useKeepScroll(host, `${tab}|${rel}|${kind}`, version, !!jump)
+  const onScroll = useKeepScroll(host, `${tab}|${rel}|${kind}`, version, !!jump, kind !== 'text' && kind !== 'markdown')
 
   const runInBrowser = (): void => {
     const url = `file:///${`${ws.path.replace(/\\/g, '/').replace(/\/+$/, '')}/${rel}`
@@ -159,9 +160,10 @@ function useVersion(host: React.RefObject<HTMLElement | null>, wsId: string, rel
 
 /**
  * Nhớ chỗ cuộn của khung (hoặc khung cuộn bên trong: PDF, bảng tính, code) và đưa về đó khi mở lại tab hay khi file vừa đọc
- * lại. `skip` = sắp nhảy tới một dòng nên không đưa về.
+ * lại. `skip` = sắp nhảy tới một dòng nên không đưa về. `rebuilt` = bộ xem dựng lại từ đầu sau khi đọc xong (Word, Excel…):
+ * bản cũ còn trên màn hình lúc file vừa đổi, nên giữ chỗ suốt thời gian chờ chứ không chỉ một lần.
  */
-function useKeepScroll(host: React.RefObject<HTMLDivElement | null>, key: string, version: string | null, skip: boolean): (e: React.UIEvent) => void {
+function useKeepScroll(host: React.RefObject<HTMLDivElement | null>, key: string, version: string | null, skip: boolean, rebuilt: boolean): (e: React.UIEvent) => void {
   const restoring = useRef(false)
   const skipNow = useRef(skip)
   skipNow.current = skip
@@ -181,7 +183,7 @@ function useKeepScroll(host: React.RefObject<HTMLDivElement | null>, key: string
       const box = el.scrollHeight > el.clientHeight ? el : el.querySelector<HTMLElement>('.overflow-auto')
       if (box && box.scrollHeight - box.clientHeight >= want - 1) {
         if (Math.abs(box.scrollTop - want) > 1) box.scrollTop = want
-        return stop()
+        if (!rebuilt) return stop()
       }
       if (performance.now() > until) return stop()
       raf = requestAnimationFrame(step)
@@ -190,7 +192,7 @@ function useKeepScroll(host: React.RefObject<HTMLDivElement | null>, key: string
     for (const type of ['wheel', 'pointerdown', 'keydown']) el.addEventListener(type, stop, true)
     raf = requestAnimationFrame(step)
     return stop
-  }, [host, key, version])
+  }, [host, key, version, rebuilt])
   return (e) => {
     const el = e.target as HTMLElement
     // Chỉ khung nội dung (không phải cột "cấu trúc" của CodeView); lúc đang dựng lại nội dung thì trình duyệt tự kéo về 0, không phải người dùng.
@@ -217,20 +219,40 @@ function TextFile({
   // Giữ chữ cũ trong lúc đọc lại: khung không trống đi một nhịp, chỗ cuộn giữ nguyên.
   const [got, setGot] = useState<{ text: string; cut: boolean } | 'binary' | 'failed' | null>(null)
   const [again, setAgain] = useState(0)
+  const mark = useRef<HTMLSpanElement>(null)
+  const shown = useRef<string | null>(null)
+  shown.current = got && typeof got === 'object' ? got.text : null
+  /** Đưa về đúng đoạn đang đọc sau khi vẽ bản mới. */
+  const keep = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => {
+    keep.current?.()
+    keep.current = null
+  }, [got])
   useEffect(() => {
     let alive = true
+    const hold = (next: string): (() => void) | null => {
+      const box = mark.current?.closest<HTMLElement>('[data-rel]')
+      const before = shown.current
+      if (!box || before === null || before === next) return null
+      if (markdown) return holdBlock(box, box, before, next)
+      const code = box.querySelector<HTMLElement>('[data-lines]')?.closest<HTMLElement>('[data-scroller]')
+      return code ? holdLine(code, LINE_H, before, next) : null
+    }
     window.stag.artifacts
       .text(ws.id, rel)
       .then((r) => {
         if (!alive) return
-        if (r.status === 'ok') setGot({ text: r.text, cut: r.truncated })
+        if (r.status === 'ok') {
+          keep.current = hold(r.text)
+          setGot({ text: r.text, cut: r.truncated })
+        }
         else if (r.status === 'binary') setGot('binary')
       })
       .catch(() => alive && setGot('failed'))
     return () => {
       alive = false
     }
-  }, [ws.id, rel, version, again])
+  }, [ws.id, rel, version, again, markdown])
 
   // Chạy sau effect của CodeView (con trước, cha sau): lúc này đã nhảy xong.
   const ready = got !== null
@@ -265,12 +287,14 @@ function TextFile({
   if (markdown)
     return (
       <>
+        <span ref={mark} hidden />
         <MarkdownFile ws={ws} rel={rel} version={version} text={got.text} onOpen={onOpen} />
         {cut}
       </>
     )
   return (
     <div className="flex h-full flex-col">
+      <span ref={mark} hidden />
       <div className="min-h-0 flex-1">
         <CodeView text={got.text} rel={rel} goto={beyond ? undefined : goto} />
       </div>

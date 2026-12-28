@@ -27,6 +27,13 @@ describe('placeBar', () => {
   })
 })
 
+describe('placeBar khi vùng chọn đã cuộn khuất', () => {
+  const at = (top: number): number => placeBar({ left: 100, top, right: 200, bottom: top + 20 }, 100, 24, 320, 400).top
+  it('bám mép trên / dưới, quay lại thì theo chữ', () => {
+    expect([at(-300), at(900), at(200)]).toEqual([4, 372, 170])
+  })
+})
+
 describe('quoteText', () => {
   it('gộp dòng trống thừa, bỏ khoảng trắng cuối dòng', () => {
     expect(quoteText('\n a  \r\n\n\n\nb\n')).toBe('a\n\nb')

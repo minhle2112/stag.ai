@@ -7,6 +7,22 @@ export interface Found extends Picked {
   rect: DOMRect
   /** Các đoạn chữ đang chọn trên trang (trình soạn tự vẽ vùng chọn của nó nên không có). */
   ranges?: Range[]
+  /** Khung hiện giờ của chính vùng chọn đó (sau khi cuộn, đổi cỡ); null = không đo được, dùng khung cũ. */
+  measure: () => DOMRect | null
+  /** Vùng chọn còn không. */
+  alive: () => boolean
+}
+
+/** Khung vùng chọn trong trình soạn. Nó chỉ dựng phần quanh chỗ đang xem: đầu / cuối nằm ngoài thì lấy mép phần đã dựng. */
+function editorRect(view: EditorView, from: number, to: number): DOMRect | null {
+  const { viewport: vp } = view
+  const inView = (pos: number): number => Math.max(vp.from, Math.min(vp.to, pos))
+  const a = view.coordsAtPos(inView(from))
+  const b = view.coordsAtPos(inView(to), -1)
+  if (!a || !b) return null
+  const left = a.top === b.top ? Math.min(a.left, b.left) : view.contentDOM.getBoundingClientRect().left + 40
+  const right = a.top === b.top ? Math.max(a.right, b.right) : Math.max(a.right, b.right, left + 200)
+  return new DOMRect(left, a.top, right - left, b.bottom - a.top)
 }
 
 const el = (n: Node): Element | null => (n instanceof Element ? n : n.parentElement)
@@ -48,13 +64,12 @@ export function readSelection(body: HTMLElement): Found | null {
     const { from, to } = view.state.selection.main
     const raw = view.state.sliceDoc(from, to)
     if (!raw.trim()) return null
-    const a = view.coordsAtPos(Math.max(from, view.viewport.from))
-    const b = view.coordsAtPos(Math.min(to, view.viewport.to), -1)
-    if (!a || !b) return null
+    const rect = editorRect(view, from, to)
+    if (!rect) return null
     const line = view.state.doc.lineAt(from).number
-    const left = a.top === b.top ? Math.min(a.left, b.left) : view.contentDOM.getBoundingClientRect().left + 40
-    const right = a.top === b.top ? Math.max(a.right, b.right) : Math.max(a.right, b.right, left + 200)
-    return { text: raw.replace(/\s+$/, ''), rect: new DOMRect(left, a.top, right - left, b.bottom - a.top), ...at, from: line, to: line + lineSpan(raw) - 1 }
+    // Cuộn xa thì trình soạn gỡ các dòng đang chọn khỏi trang (vùng chọn của trình duyệt mất theo): hỏi chính nó.
+    const alive = (): boolean => !view.state.selection.main.empty
+    return { text: raw.replace(/\s+$/, ''), rect, measure: () => editorRect(view, from, to), alive, ...at, from: line, to: line + lineSpan(raw) - 1 }
   }
 
   if (!body.contains(range.endContainer)) {
@@ -66,7 +81,14 @@ export function readSelection(body: HTMLElement): Found | null {
   const rect = range.getBoundingClientRect()
   const raw = s.toString()
   if (!raw.trim() || (!rect.width && !rect.height)) return null
-  const found = { rect, ranges: textRanges(range), ...at }
+  // Bản sao: sống tiếp khi con trỏ sang ô nhập (trình duyệt bỏ chọn lúc đó).
+  const kept = range.cloneRange()
+  const measure = (): DOMRect | null => {
+    const r = kept.getBoundingClientRect()
+    return r.width || r.height ? r : null
+  }
+  const alive = (): boolean => window.getSelection()?.isCollapsed === false
+  const found = { rect, ranges: textRanges(range), measure, alive, ...at }
 
   const code = start.closest<HTMLElement>('[data-lines]')
   if (code) {

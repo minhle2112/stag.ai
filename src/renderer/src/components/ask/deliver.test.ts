@@ -1,9 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
+const mem = vi.hoisted(() => {
+  const m = new Map<string, string>()
+  ;(globalThis as Record<string, unknown>).localStorage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }
+  return m
+})
 vi.mock('../../terminals', () => ({ pasteIntoTerminal: () => true, onAgentExit: () => () => {} }))
 vi.mock('../../store/agents', () => ({ useAgents: {} }))
 vi.mock('../../store/board', () => ({ useBoard: {} }))
 vi.mock('../../store/chat', () => ({ useChat: {} }))
-import { askable, defaultAgent, pathFor } from './deliver'
+import { askable, defaultAgent, lastAsked, pathFor, rememberAsked } from './deliver'
 import { lineSpan } from './readSelection'
 
 describe('hỏi agent từ đoạn bôi đen', () => {
@@ -19,6 +24,14 @@ describe('hỏi agent từ đoạn bôi đen', () => {
     expect(defaultAgent(w)?.id).toBe('a')
     expect(defaultAgent({ ...(w as object), focused: 't' } as never)?.id).toBe('b')
     expect(defaultAgent(undefined)).toBeUndefined()
+  })
+  it('nhớ agent đã hỏi theo từng workspace, dữ liệu hỏng thì coi như chưa hỏi', () => {
+    expect(lastAsked('w1')).toBeNull()
+    rememberAsked('w1', 'a')
+    rememberAsked('w2', 'b')
+    expect([lastAsked('w1'), lastAsked('w2')]).toEqual(['a', 'b'])
+    mem.set('stag.askAgent', '{')
+    expect(lastAsked('w1')).toBeNull()
   })
   it('kéo tới đầu dòng kế không tính thêm dòng', () => {
     expect([lineSpan('a'), lineSpan('a\n'), lineSpan('a\nb'), lineSpan('a\nb\n')]).toEqual([1, 1, 2, 2])

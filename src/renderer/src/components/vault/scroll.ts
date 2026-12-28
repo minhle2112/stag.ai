@@ -1,7 +1,7 @@
 import { headingKey } from './markdown'
 
 /** Chỗ cần cuộn tới sau khi note hiện ra. */
-export type ScrollTarget = { top: number } | { heading: string; flash?: boolean } | { line: number; flash?: boolean }
+export type ScrollTarget = { top: number } | { keep: () => void } | { heading: string; flash?: boolean } | { line: number; flash?: boolean }
 
 /** Khối có `data-line` gần nhất phía trên (hoặc đúng) dòng `line`; khối lồng nhau thì lấy khối trong cùng. */
 export function findLineEl(root: HTMLElement, line: number): HTMLElement | null {
@@ -37,6 +37,7 @@ export function flash(el: HTMLElement): void {
 }
 
 export function scrollToTarget(scroller: HTMLElement, body: HTMLElement, t: ScrollTarget): void {
+  if ('keep' in t) return t.keep()
   if ('top' in t) {
     scroller.scrollTop = t.top
     return

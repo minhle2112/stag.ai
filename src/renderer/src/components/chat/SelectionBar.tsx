@@ -30,7 +30,7 @@ function readSelection(host: HTMLElement, body: HTMLElement): Picked | null {
 
 /**
  * Thanh nút nổi cạnh chữ vừa bôi đen trong hội thoại: Trích dẫn (vào ô soạn tin) và Chép. Nằm trong khung của ô nên
- * không bao giờ rơi lên pane trình duyệt. Mất khi cuộn, bấm chỗ khác hoặc bỏ chọn.
+ * không bao giờ rơi lên pane trình duyệt. Cuộn thì đi theo chữ (khuất thì bám mép); mất khi bấm chỗ khác hoặc bỏ chọn.
  */
 export function SelectionBar({
   host,
@@ -95,17 +95,26 @@ export function SelectionBar({
       if (!bar.current?.contains(e.target as Node)) hide()
     }
     const sc = scroller.current
+    const move = (): void => {
+      const h = host.current
+      const s = window.getSelection()
+      if (!h || !s?.rangeCount) return
+      const sel = toLocal(s.getRangeAt(0).getBoundingClientRect(), h.getBoundingClientRect(), h.offsetWidth)
+      setPicked((p) => p && { ...p, sel })
+      // Chữ đang chọn đã khuất: không giữ hội thoại lại nữa, để nó tự cuộn theo tin mới như thường.
+      hold.current(sel.bottom > 0 && sel.top < h.offsetHeight)
+    }
     document.addEventListener('selectionchange', onSel)
     document.addEventListener('mousedown', onDown, true)
-    sc?.addEventListener('scroll', hide)
+    sc?.addEventListener('scroll', move)
     window.addEventListener('resize', hide)
     return () => {
       document.removeEventListener('selectionchange', onSel)
       document.removeEventListener('mousedown', onDown, true)
-      sc?.removeEventListener('scroll', hide)
+      sc?.removeEventListener('scroll', move)
       window.removeEventListener('resize', hide)
     }
-  }, [open, scroller])
+  }, [open, scroller, host])
 
   // Ô bị gỡ lúc thanh đang hiện: trả lại quyền tự cuộn.
   useEffect(() => () => hold.current(false), [])

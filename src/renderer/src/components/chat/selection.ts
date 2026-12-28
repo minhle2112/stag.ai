@@ -21,12 +21,14 @@ export function toLocal(r: Box, host: Box, layoutWidth: number): Box {
 
 /**
  * Chỗ đặt thanh nút `w`×`h` cho vùng chọn `sel`, trong khung `W`×`H` (cùng hệ toạ độ): trên vùng chọn, không đủ chỗ thì
- * xuống dưới, vẫn không đủ (chọn dài hơn cả khung) thì nằm sát mép trên. Luôn nằm trọn trong khung.
+ * xuống dưới, vẫn không đủ (chọn dài hơn cả khung) thì nằm sát mép trên. Luôn nằm trọn trong khung: vùng chọn đã cuộn
+ * khuất thì bám mép gần nó nhất.
  */
 export function placeBar(sel: Box, w: number, h: number, W: number, H: number): { left: number; top: number } {
   let top = sel.top - GAP - h
   if (top < EDGE) top = sel.bottom + GAP
-  if (top + h > H - EDGE) top = EDGE
+  if (sel.top >= H) top = H - EDGE - h
+  else if (top + h > H - EDGE) top = EDGE
   const mid = (Math.max(sel.left, 0) + Math.min(sel.right, W)) / 2
   const left = Math.max(EDGE, Math.min(mid - w / 2, W - w - EDGE))
   return { left, top: Math.max(EDGE, top) }

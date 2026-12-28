@@ -6,8 +6,9 @@ import { Popover } from '../canvas/frame'
 import { placeBar, toLocal } from '../chat/selection'
 import { Icon } from '../Icon'
 import { AgentAvatar } from '../ui/AgentAvatar'
-import { askable, defaultAgent, deliver, type Delivered } from './deliver'
+import { askable, defaultAgent, deliver, lastAsked, rememberAsked, type Delivered } from './deliver'
 import { readSelection, type Found } from './readSelection'
+import { usePaneZoom } from '../../zoom'
 
 const HIGHLIGHT = 'stag-ask'
 /** Lời báo "Đã đưa vào…" hiện chừng này rồi tắt. */
@@ -100,7 +101,7 @@ function Bar({
   const t = useT()
   const team = useAgents((s) => s.byWs[ws.id])
   const agents = askable(team)
-  const [chosen, setChosen] = useState<string | null>(null)
+  const [chosen, setChosen] = useState(() => lastAsked(ws.id))
   const agent = agents.find((a) => a.id === chosen) ?? defaultAgent(team)
   const running = !!agent && !!team?.running[agent.id]
   const [text, setText] = useState('')
@@ -110,10 +111,17 @@ function Bar({
   const [done, setDone] = useState<{ how: Delivered; name: string } | null>(null)
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
 
-  useLayoutEffect(() => {
+  // Đi theo đoạn chữ khi cuộn / đổi cỡ; chữ khuất thì bám mép khung (không tự mất).
+  const zoom = usePaneZoom((s) => s.text)
+  const rect = useRef(found.rect)
+  const place = useCallback(() => {
     const b = box.current
-    if (b) setPos(placeBar(toLocal(found.rect, host.getBoundingClientRect(), host.offsetWidth), b.offsetWidth, b.offsetHeight, host.offsetWidth, host.offsetHeight))
-  }, [found, asking, done, host, box])
+    if (!b) return
+    rect.current = found.measure() ?? rect.current
+    const next = placeBar(toLocal(rect.current, host.getBoundingClientRect(), host.offsetWidth), b.offsetWidth, b.offsetHeight, host.offsetWidth, host.offsetHeight)
+    setPos((p) => (p && p.left === next.left && p.top === next.top ? p : next))
+  }, [found, host, box])
+  useLayoutEffect(place, [place, asking, done, zoom])
 
   useEffect(() => {
     if (!done || done.how === 'approval' || done.how === 'failed') return
@@ -125,16 +133,13 @@ function Bar({
   const open = asking && !done
   useEffect(() => {
     const onSel = (): void => {
-      if (!open && !done && window.getSelection()?.isCollapsed !== false) onClose()
+      if (!open && !done && !found.alive()) onClose()
     }
     const onDown = (e: MouseEvent): void => {
       const at = e.target as Element
       // Menu chọn agent nằm ngoài thanh. Đã gõ dở lời hỏi thì bấm ra ngoài không làm mất chữ.
       if (box.current?.contains(at) || document.querySelector('[data-ask-menu]') || (open && typed.current.trim())) return
       onClose()
-    }
-    const onScroll = (): void => {
-      if (!open) onClose()
     }
     const onKey = (e: KeyboardEvent): void => {
       if (!open && !done && e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'l') {
@@ -147,23 +152,33 @@ function Bar({
       e.stopPropagation()
       onClose()
     }
+    let raf = 0
+    const onScroll = (): void => {
+      place()
+      // Trình soạn dựng dòng mới sau sự kiện này: đo lại khi nó xong.
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(place)
+    }
     document.addEventListener('selectionchange', onSel)
     document.addEventListener('mousedown', onDown, true)
     document.addEventListener('keydown', onKey, true)
     host.addEventListener('scroll', onScroll, true)
-    window.addEventListener('resize', onClose)
+    const ro = new ResizeObserver(place)
+    ro.observe(host)
     return () => {
       document.removeEventListener('selectionchange', onSel)
       document.removeEventListener('mousedown', onDown, true)
       document.removeEventListener('keydown', onKey, true)
       host.removeEventListener('scroll', onScroll, true)
-      window.removeEventListener('resize', onClose)
+      cancelAnimationFrame(raf)
+      ro.disconnect()
     }
-  }, [open, done, host, box, onClose])
+  }, [open, done, found, host, box, place, onClose])
 
   const go = (now: boolean): void => {
     if (!agent) return
     const name = agent.name
+    if (asking) rememberAsked(ws.id, agent.id)
     void deliver(ws, agent, found, text, now)
       .catch((): Delivered => 'failed')
       .then((how) => {
@@ -199,7 +214,10 @@ function Bar({
         where={found.rel ? `${found.rel.split(/[\\/]/).pop()}${found.from ? `:${found.from}${found.to && found.to > found.from ? `-${found.to}` : ''}` : ''}` : ''}
         text={text}
         onText={setText}
-        onAgent={setChosen}
+        onAgent={(id) => {
+          setChosen(id)
+          rememberAsked(ws.id, id)
+        }}
         onGo={go}
       />
     )

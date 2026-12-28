@@ -3,7 +3,7 @@ import { useT } from '../../i18n'
 import { highlightLines, splitLines, symbolsOf } from './code'
 
 /** Chiều cao một dòng (px). Cố định để cuộn tới một dòng chỉ cần phép nhân, không cần một phần tử cho mỗi dòng. */
-const LINE_H = 20
+export const LINE_H = 20
 /** Đệm trên của khung code (py-2). */
 const PAD_Y = 8
 

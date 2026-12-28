@@ -17,6 +17,7 @@ import { GraphView } from './vault/GraphView'
 import { kindLabel, LiveBadges } from './vault/LiveBadge'
 import { renderNote } from './vault/markdown'
 import { SelectionAsk } from './ask/SelectionAsk'
+import { holdBlock } from '../keepPlace'
 import { useSlide } from './shell/useSlide'
 import { NoteEditor } from './vault/NoteEditor'
 import { SaveBadge, type EditorStatus } from './vault/SourceEditor'
@@ -222,7 +223,10 @@ export function VaultView({ workspace }: { workspace: Workspace }): React.JSX.El
       const prev = loaded.current
       if (prev?.rel === current && prev.text === text) return // nội dung không đổi
       loaded.current = { rel: current, text }
-      if (prev?.rel === current && !pending.current) pending.current = { top: scrollerRef.current?.scrollTop ?? 0 }
+      if (prev?.rel === current && !pending.current) {
+        const [sc, body] = [scrollerRef.current, bodyRef.current]
+        pending.current = sc && body && prev.text !== null && text !== null ? { keep: holdBlock(sc, body, prev.text, text) } : { top: sc?.scrollTop ?? 0 }
+      }
       setDoc({ rel: current, text })
     }
     window.stag.vault.read(vaultPath, current).then(show, () => show(null))
