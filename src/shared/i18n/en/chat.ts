@@ -48,8 +48,14 @@ const en: EnNamespace<typeof vi> = {
   'interrupted': 'Turn interrupted',
 
   // chatLogic.ts
-  'steps.done': { one: '{count} step', other: '{count} steps' },
-  'steps.withThinking': ' · with thinking',
+  'steps.did': '{list}',
+  'steps.cmd': { one: 'ran {count} command', other: 'ran {count} commands' },
+  'steps.edit': { one: 'edited {count} file', other: 'edited {count} files' },
+  'steps.read': { one: 'read {count} file', other: 'read {count} files' },
+  'steps.search': { one: 'searched once', other: 'searched {count} times' },
+  'steps.web': { one: 'looked at the web once', other: 'looked at the web {count} times' },
+  'steps.agent': { one: 'ran {count} subagent', other: 'ran {count} subagents' },
+  'steps.other': { one: 'used another tool', other: 'used other tools {count} times' },
   'steps.thinking': 'Thinking',
   'steps.asks': { one: '{count} request answered', other: '{count} requests answered' },
   'outcome.interrupted': 'interrupted',

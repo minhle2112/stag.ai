@@ -2,7 +2,7 @@
 // lịch sử ↑, kiểm tra ảnh dán. Tách riêng để vitest chạy trong Node.
 import type { ChatCatalog, ChatBlock, ChatEvent, ChatImage, ChatItem, ChatState } from '@shared/chat'
 import { fmtNumber, fmtTime, t as tr, type PlainKey } from '@shared/i18n'
-import { stepName } from './toolSummary'
+import { stepName, stepFiles } from './toolSummary'
 
 type AskItem = Extract<ChatItem, { kind: 'ask' }>
 type ToolBlock = Extract<ChatBlock, { type: 'tool' }>
@@ -303,30 +303,48 @@ export function buildRows(items: ChatItem[], phase: string, opts: { splitThinkin
   return rows
 }
 
-/** Tóm tắt khối bước (lúc không chạy): "Đã làm 4 bước · có suy nghĩ", chip tên tool, số bước lỗi. */
-export function stepsSummary(entries: StepEntry[]): { label: string; chips: string[]; failed: number; running: ToolBlock | null } {
-  let tools = 0
-  let thinking = false
+type StepKind = 'cmd' | 'edit' | 'read' | 'search' | 'web' | 'agent' | 'other'
+const STEP_KIND: Record<string, StepKind> = {
+  Bash: 'cmd',
+  PowerShell: 'cmd',
+  Edit: 'edit',
+  MultiEdit: 'edit',
+  Write: 'edit',
+  NotebookEdit: 'edit',
+  ApplyPatch: 'edit',
+  Read: 'read',
+  Grep: 'search',
+  Glob: 'search',
+  WebFetch: 'web',
+  WebSearch: 'web',
+  Task: 'agent',
+  Agent: 'agent'
+}
+const STEP_KINDS: StepKind[] = ['cmd', 'edit', 'read', 'search', 'web', 'agent', 'other']
+
+/** Tóm tắt khối bước (lúc không chạy): "Đã chạy 4 lệnh, sửa 2 file"; số bước lỗi; tool đang chạy. File đếm theo số file, không theo số lần. */
+export function stepsSummary(entries: StepEntry[]): { label: string; failed: number; running: ToolBlock | null } {
+  const seen = new Map<StepKind, Set<string>>()
   let failed = 0
   let asks = 0
   let running: ToolBlock | null = null
-  const chips: string[] = []
   for (const e of entries) {
-    if (e.type === 'thinking') thinking = true
-    else if (e.type === 'ask') asks++
-    else {
-      tools++
-      if (e.block.state === 'error' || e.block.state === 'denied') failed++
-      if (e.block.state === 'running' && !running) running = e.block
-      const chip = stepName(e.block.name, e.block.input)
-      if (!chips.includes(chip)) chips.push(chip)
-    }
+    if (e.type === 'ask') asks++
+    if (e.type !== 'tool') continue
+    if (e.block.state === 'error' || e.block.state === 'denied') failed++
+    if (e.block.state === 'running' && !running) running = e.block
+    const kind = STEP_KIND[stepName(e.block.name, e.block.input)] ?? 'other'
+    const files = kind === 'edit' || kind === 'read' ? stepFiles(e.block.name, e.block.input) : []
+    const ids = seen.get(kind) ?? new Set<string>()
+    for (const id of files.length ? files : [e.key]) ids.add(id)
+    seen.set(kind, ids)
   }
-  let label: string
-  if (tools) label = `${tr('chat.steps.done', { count: tools })}${thinking ? tr('chat.steps.withThinking') : ''}`
-  else if (thinking) label = tr('chat.steps.thinking')
-  else label = tr('chat.steps.asks', { count: asks })
-  return { label, chips, failed, running }
+  const parts = STEP_KINDS.flatMap((k) => (seen.has(k) ? [tr(`chat.steps.${k}`, { count: seen.get(k)!.size })] : []))
+  if (parts.length) {
+    const label = tr('chat.steps.did', { list: parts.join(', ') })
+    return { label: label.charAt(0).toUpperCase() + label.slice(1), failed, running }
+  }
+  return { label: asks ? tr('chat.steps.asks', { count: asks }) : tr('chat.steps.thinking'), failed, running }
 }
 
 /** Đang chạy: có tool chưa xong hoặc đang stream suy nghĩ. */

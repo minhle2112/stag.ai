@@ -46,8 +46,14 @@ export default {
   'interrupted': 'Đã ngắt lượt',
 
   // chatLogic.ts
-  'steps.done': 'Đã làm {count} bước',
-  'steps.withThinking': ' · có suy nghĩ',
+  'steps.did': 'Đã {list}',
+  'steps.cmd': 'chạy {count} lệnh',
+  'steps.edit': 'sửa {count} file',
+  'steps.read': 'đọc {count} file',
+  'steps.search': 'tìm {count} lần',
+  'steps.web': 'tra web {count} lần',
+  'steps.agent': 'gọi {count} agent con',
+  'steps.other': 'dùng công cụ khác {count} lần',
   'steps.thinking': 'Suy nghĩ',
   'steps.asks': '{count} yêu cầu đã trả lời',
   'outcome.interrupted': 'đã ngắt',

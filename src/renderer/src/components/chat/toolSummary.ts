@@ -245,6 +245,8 @@ export interface ToolView {
   icon: IconName
   /** Tên thân thiện ("Chạy lệnh"). */
   label: string
+  /** Lời agent tự tả việc này (Bash của Claude); có thì hiện thay cho lệnh. */
+  title?: string
   /** Một dòng tóm tắt tham số (đã rút gọn). */
   summary: string
   /** "+3 −1" cho Edit / Write… (null = không có). */
@@ -358,6 +360,7 @@ export function describeTool(rawName: string, rawInput: unknown, opts: DescribeO
       return {
         icon: 'term',
         label: lbl('Bash'),
+        ...(description.trim() ? { title: clip(firstLine(description), SUMMARY_MAX) } : {}),
         summary: clip(firstLine(command) || description, SUMMARY_MAX),
         stats: null,
         detail: { kind: 'bash', command, description }
@@ -625,6 +628,14 @@ function indentJson(json: string): string {
 /** Tên ngắn cho một dòng bước / chip: "Bash", "task_done" (bỏ tiền tố mcp__server__). Có tham số thì tách được agy sửa / ghi file. */
 export function stepName(name: string, input?: unknown): string {
   return parseMcpName(name)?.tool ?? agyMeta(name)?.step ?? canonTool(name, input).name
+}
+
+/** File mà một bước đọc / sửa (để đếm "sửa 2 file"). */
+export function stepFiles(name: string, input: unknown): string[] {
+  const { name: n, input: v } = canonTool(name, input)
+  const i = rec(v)
+  if (n === 'ApplyPatch') return (Array.isArray(i.changes) ? i.changes : []).map((c) => str(rec(c).path)).filter(Boolean)
+  return [str(i.file_path) || str(i.path) || str(i.notebook_path)].filter(Boolean)
 }
 
 /** Kết quả ngắn bên phải một dòng bước: "214 dòng", "4 kết quả", "✓" / "✗"; null = để biểu tượng trạng thái lo. */

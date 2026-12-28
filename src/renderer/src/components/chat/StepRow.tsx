@@ -36,7 +36,7 @@ export function ThinkingStep({ text, active }: { text: string; active: boolean }
         aria-expanded={open}
         className="flex min-h-[30px] w-full items-center gap-2 px-2.5 py-1 text-left text-[12px] text-dim italic hover:bg-panel disabled:hover:bg-transparent"
       >
-        <span className="min-w-[42px] shrink-0 font-semibold not-italic">{t('chat.think')}</span>
+        <span className="shrink-0 pl-6 not-italic">{t('chat.think')}</span>
         <span className="min-w-0 flex-1 truncate">{open ? '' : firstLine(text) || t('chat.thinking')}</span>
         {active && <span className="sdot in" />}
       </button>
@@ -51,7 +51,7 @@ function TaskStatus({ block, root }: { block: ToolBlock; root?: string }): React
   const line = taskLine(block, taskOf(useContext(TasksCtx), block), root)
   if (!line) return null
   return (
-    <div className={`flex min-w-0 flex-wrap items-center gap-x-1.5 px-2.5 pb-1.5 pl-[62px] text-[11px] @max-[420px]/chat:pl-2.5 ${line.tone === 'error' ? 'text-danger' : 'text-dim'}`}>
+    <div className={`flex min-w-0 flex-wrap items-center gap-x-1.5 px-2.5 pb-1.5 pl-[34px] text-[11px] @max-[420px]/chat:pl-2.5 ${line.tone === 'error' ? 'text-danger' : 'text-dim'}`}>
       {/* Tool đã trả về mà tác vụ còn chạy (chạy nền): dòng trên không còn vòng xoay. */}
       {line.running && block.state !== 'running' && <span className="sdot in" />}
       {line.text && <span className="max-w-full min-w-0 truncate">{line.text}</span>}
@@ -132,7 +132,8 @@ function AgentOutput({ block }: { block: ToolBlock }): React.JSX.Element | null 
 }
 
 /**
- * Một dòng trong khối "Đã làm N bước": tên tool, tham số (mono), kết quả ngắn (+/− cho file, ✓ / ✗, số dòng…).
+ * Một dòng trong khối bước: biểu tượng, lời tả của agent (không có thì tên việc + tham số), kết quả ngắn (+/− cho file, ✗,
+ * số dòng…).
  * Bấm để mở chi tiết (lệnh / diff / output / ảnh / việc của agent con); kiểu xem Chi tiết thì mở sẵn.
  */
 export const StepRow = memo(
@@ -148,7 +149,11 @@ export const StepRow = memo(
     const file = scope && fileOf(view.detail)
     const failed = block.state === 'error' || block.state === 'denied'
     const agent = isAgentTool(block.name)
-    const result = stepResult(block.name, block.state, block.output)
+    /** Lệnh: lời tả hoặc chính lệnh đã đủ nói, không cần chữ "Chạy lệnh". */
+    const command = view.detail.kind === 'bash'
+    const outcome = stepResult(block.name, block.state, block.output)
+    // Xong bình thường thì không cần dấu ✓ ở từng dòng.
+    const result = outcome?.tone === 'ok' ? null : outcome
     const stats = view.stats && !failed && block.state !== 'running' ? view.stats : null
     // Lỗi: dòng đầu của thông báo ngay dưới để khỏi phải mở ra mới biết.
     const errLine = failed && block.output ? clipLines(block.output.trim(), 1).head : ''
@@ -161,11 +166,14 @@ export const StepRow = memo(
           aria-expanded={open}
           className="flex min-h-[30px] w-full items-center gap-2 px-2.5 py-1 text-left text-[12px] hover:bg-panel"
         >
-          <span className="min-w-[42px] shrink-0 font-semibold text-fg" data-tip={view.label}>
-            {stepName(block.name, block.input)}
+          <span className="grid w-4 shrink-0 place-items-center text-dim" data-tip={stepName(block.name, block.input)}>
+            <Icon name={view.icon} size={13} />
           </span>
-          <span className="min-w-0 flex-1 truncate font-mono text-muted" data-tip={view.summary.length > 60 ? view.summary : undefined}>
-            {file ? (
+          {!command && <span className="shrink-0 text-fg">{view.label}</span>}
+          <span className={`min-w-0 flex-1 truncate ${view.title ? 'text-fg' : 'font-mono text-muted'}`} data-tip={!view.title && view.summary.length > 60 ? view.summary : undefined}>
+            {view.title ? (
+              view.title
+            ) : file ? (
               // Nằm trong nút của cả dòng nên chỉ là span; bàn phím: mở dòng ra rồi tới đường dẫn bên trong.
               <span
                 className="hover:text-fg hover:underline"
@@ -192,10 +200,10 @@ export const StepRow = memo(
         </button>
         {/* Chỉ bước mở tác vụ mới nghe state.tasks, bước thường không vẽ lại theo. */}
         {(agent || block.taskId || !!block.children?.length) && <TaskStatus block={block} root={root} />}
-        {!open && errLine && <div className="truncate px-2.5 pb-1.5 pl-[62px] font-mono text-[11px] text-danger/80">{errLine}</div>}
+        {!open && errLine && <div className="truncate px-2.5 pb-1.5 pl-[34px] font-mono text-[11px] text-danger/80">{errLine}</div>}
         {/* Ảnh kết quả (chụp màn hình…) hiện ngay cả khi dòng đang gập: đó là thứ đáng xem nhất của bước. */}
         {!open && !!block.images?.length && (
-          <div className="px-2.5 pb-1.5 pl-[62px] @max-[420px]/chat:pl-2.5">
+          <div className="px-2.5 pb-1.5 pl-[34px] @max-[420px]/chat:pl-2.5">
             <ChatImages images={block.images} small />
           </div>
         )}

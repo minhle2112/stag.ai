@@ -161,11 +161,16 @@ describe('buildRows / firstPendingAsk / showWorking', () => {
     const rows = buildRows([asst('a', [{ type: 'thinking', text: 'x' }, tool('1'), tool('2', 'error'), tool('3', 'running', 'mcp__stag__task_done')])], 'busy')
     const entries = rows[0].type === 'steps' ? rows[0].entries : []
     const s = stepsSummary(entries)
-    expect(s.label).toBe('Đã làm 3 bước · có suy nghĩ')
-    expect(s.chips).toEqual(['Bash', 'task_done'])
+    expect(s.label).toBe('Đã chạy 2 lệnh, dùng công cụ khác 1 lần')
     expect(s.failed).toBe(1)
     expect(s.running?.toolUseId).toBe('3')
     expect(stepsSummary([{ type: 'thinking', key: 'k', text: 'x', active: false }]).label).toBe('Suy nghĩ')
+  })
+
+  it('nhãn khối bước: đếm file chứ không đếm số lần sửa', () => {
+    const step = (id: string, name: string, input: unknown) => ({ type: 'tool' as const, key: id, block: { type: 'tool' as const, toolUseId: id, name, input, state: 'ok' as const } })
+    const list = [step('1', 'Edit', { file_path: 'a.ts' }), step('2', 'Write', { file_path: 'a.ts' }), step('3', 'Edit', { file_path: 'b.ts' }), step('4', 'Read', { file_path: 'a.ts' }), step('5', 'Grep', { pattern: 'x' })]
+    expect(stepsSummary(list).label).toBe('Đã sửa 2 file, đọc 1 file, tìm 1 lần')
   })
 
   it('thẻ xin quyền chờ đầu tiên', () => {

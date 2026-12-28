@@ -27,8 +27,6 @@ const LONG_LINES = 10
 const LONG_CHARS = 900
 /** Kết quả lệnh `/` dài hơn chừng này dòng thì gập. */
 const COMMAND_LINES = 30
-/** Chip tên tool tối đa trên dòng tóm tắt khối bước. */
-const MAX_CHIPS = 4
 /** Dòng diff thu gọn trên thẻ file. */
 const MINI_DIFF_ROWS = 4
 /** Thẻ file hiện sẵn; nhiều hơn thì gập. */
@@ -242,8 +240,8 @@ function useTick(on: boolean): void {
 }
 
 /**
- * Mọi tool + suy nghĩ liên tiếp của một lượt: một dòng "Đã làm N bước" (chip tên tool bên phải), mặc định đóng.
- * Đang chạy thì tự mở và tiêu đề thành "Đang chạy <lệnh> · 14s". Kiểu xem Chi tiết: mở sẵn.
+ * Mọi tool + suy nghĩ liên tiếp của một lượt: một dòng chữ "Đã chạy 4 lệnh, sửa 2 file", đang chạy thì là việc đang làm
+ * "· 14s". Luôn đóng tới khi bấm (như Claude Desktop); kiểu xem Chi tiết: mở sẵn.
  */
 function StepsGroup({ entries, agentId, agentName, root }: { entries: StepEntry[]; agentId: string; agentName: string; root?: string }): React.JSX.Element {
   const t = useT()
@@ -252,62 +250,34 @@ function StepsGroup({ entries, agentId, agentName, root }: { entries: StepEntry[
   const s = useMemo(() => stepsSummary(entries), [entries, locale])
   const active = stepsActive(entries)
   const mode = useContext(ViewModeCtx)
-  const [open, toggle] = useFold(active || mode === 'verbose')
+  const [open, toggle] = useFold(mode === 'verbose')
   useTick(!!s.running)
   const since = s.running ? Math.max(0, Date.now() - seenAt(s.running.toolUseId)) : 0
-  const chips = s.chips.slice(0, MAX_CHIPS)
-  const more = s.chips.length - chips.length
 
   return (
-    <div className="overflow-hidden rounded-[10px] border border-line bg-bg">
-      <button
-        type="button"
-        onClick={toggle}
-        aria-expanded={open}
-        className="flex min-h-[32px] w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] text-muted hover:text-fg"
-      >
-        <Icon name="cr" size={12} className={`shrink-0 transition-transform ${open ? 'rotate-90' : ''}`} />
-        {active ? (
-          <>
-            <span className="sdot in" />
-            <span className="min-w-0 truncate">
-              {s.running ? (
-                <>
-                  {t('chat.running')} <span className="font-mono text-fg">{runningText(s.running, root)}</span>
-                  {since >= 1000 && <> · {formatDuration(since)}</>}
-                </>
-              ) : (
-                t('chat.thinking')
-              )}
-            </span>
-          </>
-        ) : (
-          <span className="min-w-0 truncate">{s.label}</span>
-        )}
+    <div data-steps>
+      <button type="button" onClick={toggle} aria-expanded={open} className="group/steps flex max-w-full items-center gap-1.5 py-0.5 text-left text-[13px] text-muted hover:text-fg">
+        {active && <span className="sdot in shrink-0" />}
+        <span className="min-w-0 truncate">{active ? (s.running ? runningText(s.running, root) : t('chat.thinking')) : s.label}</span>
+        {active && since >= 1000 && <span className="shrink-0 text-dim">· {formatDuration(since)}</span>}
         {s.failed > 0 && <span className="shrink-0 text-danger">· {t('chat.errors', { count: s.failed })}</span>}
-        {chips.length > 0 && (
-          <span className="ml-auto flex shrink-0 gap-1 @max-[420px]/chat:hidden">
-            {chips.map((c) => (
-              <span key={c} className="max-w-[110px] truncate rounded-full bg-panel-3 px-1.5 py-px font-mono text-[10.5px] text-muted">
-                {c}
-              </span>
-            ))}
-            {more > 0 && <span className="rounded-full bg-panel-3 px-1.5 py-px font-mono text-[10.5px] text-dim">+{more}</span>}
-          </span>
-        )}
+        <Icon name="cr" size={12} className={`shrink-0 text-dim transition-transform group-hover/steps:text-fg ${open ? 'rotate-90' : ''}`} />
       </button>
-      {open &&
-        entries.map((e) =>
-          e.type === 'tool' ? (
-            <StepRow key={e.key} block={e.block} root={root} />
-          ) : e.type === 'thinking' ? (
-            <ThinkingStep key={e.key} text={e.text} active={e.active} />
-          ) : (
-            <div key={e.key} className="border-t border-line px-1.5 py-1.5">
-              <AskCard item={e.item} agentId={agentId} agentName={agentName} root={root} primary={false} />
-            </div>
-          )
-        )}
+      {open && (
+        <div className="mt-1.5 overflow-hidden rounded-[10px] border border-line bg-bg">
+          {entries.map((e) =>
+            e.type === 'tool' ? (
+              <StepRow key={e.key} block={e.block} root={root} />
+            ) : e.type === 'thinking' ? (
+              <ThinkingStep key={e.key} text={e.text} active={e.active} />
+            ) : (
+              <div key={e.key} className="border-t border-line px-1.5 py-1.5">
+                <AskCard item={e.item} agentId={agentId} agentName={agentName} root={root} primary={false} />
+              </div>
+            )
+          )}
+        </div>
+      )}
     </div>
   )
 }

@@ -3,15 +3,16 @@
 import type { ChatBlock, ChatTask } from '@shared/chat'
 import { t as tr } from '@shared/i18n'
 import { formatDuration, tokens } from './chatLogic'
-import { describeTool, stepName } from './toolSummary'
+import { describeTool } from './toolSummary'
 
 type ToolBlock = Extract<ChatBlock, { type: 'tool' }>
 
-/** Chữ cho tool đang chạy: lệnh của Bash, còn lại "Read src/a.ts". */
+/** Chữ cho tool đang chạy: lời tả (không có thì lệnh) của Bash, còn lại "Đọc file src/a.ts". */
 export function runningText(b: ToolBlock, root?: string): string {
   const v = describeTool(b.name, b.input, { root })
-  if (b.name === 'Bash' || b.name === 'PowerShell') return v.summary || tr('chat.command')
-  return [stepName(b.name, b.input), v.summary].filter(Boolean).join(' ')
+  if (v.title) return v.title
+  if (b.name === 'Bash' || b.name === 'PowerShell') return v.summary || v.label
+  return [v.label, v.summary].filter(Boolean).join(' ')
 }
 
 export const isAgentTool = (name: string): boolean => name === 'Task' || name === 'Agent' || name === 'invoke_subagent'

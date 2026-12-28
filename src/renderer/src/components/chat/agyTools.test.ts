@@ -75,9 +75,9 @@ describe('tool chỉ agy có', () => {
     expect(describeTool('browser_click_element', { toolSummary: 'Click Save', Index: 3 })).toMatchObject({ label: 'Dùng trình duyệt', summary: 'Click Save' })
     expect(askHeadline('Dev', 'browser_subagent')).toBe('Dev muốn dùng trình duyệt')
   })
-  it('chip của khối bước dùng tên ngắn, gộp tool cùng loại', () => {
+  it('nhãn khối bước gộp tool cùng loại', () => {
     const tool = (name: string, input: unknown): StepEntry => ({ type: 'tool', key: name, block: { type: 'tool', toolUseId: name, name, input, state: 'ok' } })
-    expect(stepsSummary([tool('Write', edit), tool('browser_navigate', {}), tool('browser_scroll', {}), tool('mcp__stag__task_list', {})]).chips).toEqual(['Edit', 'Browser', 'task_list'])
+    expect(stepsSummary([tool('Write', edit), tool('browser_navigate', {}), tool('browser_scroll', {}), tool('mcp__stag__task_list', {})]).label).toBe('Đã sửa 1 file, dùng công cụ khác 3 lần')
   })
   it('tool lạ của Claude / Codex không bị đổi', () => {
     expect(describeTool('exec_command', { a: 'x' })).toMatchObject({ label: 'exec_command', summary: 'x' })

@@ -32,7 +32,7 @@ describe('taskLine', () => {
 
   it('chưa có activity thì lấy tool đang chạy bên trong', () => {
     const b = tool('a', { name: 'Agent', state: 'running', children: [tool('1', { state: 'running', input: { file_path: 'a.ts' } })] })
-    expect(taskLine(b, null)?.text).toBe('Read a.ts')
+    expect(taskLine(b, null)?.text).toBe('Đọc file a.ts')
     expect(taskLine(tool('a', { name: 'Agent', state: 'running' }), null)?.text).toBe('Đang làm…')
   })
 
