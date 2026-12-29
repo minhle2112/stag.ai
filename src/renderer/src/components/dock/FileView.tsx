@@ -15,6 +15,7 @@ import type { EditorStatus } from '../vault/SourceEditor'
 import { FileEditor } from './FileEditor'
 import { resolveRel } from './fileSearch'
 import { usePoll } from './FileTree'
+import { VideoView } from './VideoView'
 import { usePaneZoom } from '../../zoom'
 import { holdBlock, holdLine } from '../../keepPlace'
 
@@ -93,7 +94,8 @@ export function FileView({
   else if (version === null) view = null
   else if (kind === 'text' || kind === 'markdown') view = <TextFile {...p} markdown={kind === 'markdown'} goto={jump} onJumped={(at) => jumped.set(tab, at)} onOpen={onOpen} />
   else if (kind === 'image') view = <Picture key={version} {...p} />
-  else if (kind === 'video' || kind === 'audio') view = <Media key={version} {...p} kind={kind} />
+  else if (kind === 'video') view = <Video {...p} />
+  else if (kind === 'audio') view = <Media key={version} {...p} />
   else if (kind === 'pdf') view = <PdfView {...p} />
   else if (kind === 'docx') view = <DocxView {...p} />
   else if (kind === 'sheet') view = <SheetView {...p} />
@@ -373,9 +375,15 @@ function Picture(p: ViewProps): React.JSX.Element {
   return failed ? <OtherView {...p} /> : <ImageView {...p} onError={() => setFailed(true)} />
 }
 
-function Media({ ws, rel, version, kind }: ViewProps & { kind: 'video' | 'audio' }): React.JSX.Element {
+/** Không gắn `key` theo bản: agent dựng lại file lúc đang gõ câu hỏi thì không mất chữ. */
+function Video(p: ViewProps): React.JSX.Element {
+  const [failed, setFailed] = useState<string | null>(null)
+  return failed === p.version ? <OtherView {...p} /> : <VideoView {...p} onError={() => setFailed(p.version)} />
+}
+
+function Media({ ws, rel, version }: ViewProps): React.JSX.Element {
   const [failed, setFailed] = useState(false)
   if (failed) return <OtherView ws={ws} rel={rel} version={version} />
   const media = { src: fileUrl(ws.id, rel, version), controls: true, onError: () => setFailed(true) }
-  return <div className="grid min-h-full place-items-center p-5">{kind === 'video' ? <video {...media} className="max-h-full max-w-full rounded-lg bg-black" /> : <audio {...media} className="w-full max-w-[520px]" />}</div>
+  return <div className="grid min-h-full place-items-center p-5"><audio {...media} className="w-full max-w-[520px]" /></div>
 }

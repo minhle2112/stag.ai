@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, Workspace } from '@shared/types'
-import { ArtifactLog, isRunnableFile, outputRel, pathTokens, serveArtifact, toolTouches } from './artifacts'
+import { ArtifactLog, isRunnableFile, outputRel, pathTokens, serveArtifact, toolTouches, MEDIA_KEY, serveStagFile } from './artifacts'
 
 // artifacts.ts → workspace.ts có import `app` của Electron (không dùng tới ở đây).
 vi.mock('electron', () => ({
@@ -176,6 +176,9 @@ describe('serveArtifact', () => {
     expect((await serveArtifact(ws, 'v.mp4', 'bytes=20-')).status).toBe(416)
     expect((await serveArtifact(ws, '../x.mp4', null)).status).toBe(403)
     expect((await serveArtifact(ws, 'nope.png', null)).status).toBe(404)
+    // Đọc điểm ảnh (CORS) chỉ mở cho URL có đúng khoá của lần chạy.
+    const cors = async (q: string): Promise<string | null> => (await serveStagFile(ws, new URL(`stag-file://w/v.mp4${q}`), null)).headers.get('access-control-allow-origin')
+    expect([await cors(''), await cors('?k=wrong'), await cors(`?v=1&k=${MEDIA_KEY}`)]).toEqual([null, null, '*'])
   })
 
   it('junction / symlink trong dự án trỏ ra ngoài → chặn (403), dù chuỗi đường dẫn nằm trong dự án', async () => {

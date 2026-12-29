@@ -7,6 +7,7 @@ import { useChatUi } from '../../store/chatUi'
 import { useSettings } from '../../store/settings'
 import { useUi } from '../../store/ui'
 import { Icon } from '../Icon'
+import { CellSwitchButton } from '../CellSwitch'
 import { StoppedDock, StoppedPanel, type StartSession } from '../StoppedPanel'
 import { ChatList } from './ChatList'
 import { Composer } from './Composer'
@@ -103,6 +104,8 @@ export function ChatCell({ ws, agent, running, starting, error, onStart }: ChatC
           onBlankClick={() => focusRef.current?.()}
         />
       )}
+
+      <CellSwitchButton wsId={ws.id} agent={agent} />
 
       {/* Có lịch sử mà phiên đã dừng: ô giao việc thay ô soạn tin, dưới hội thoại cũ. */}
       {stopped && !empty && <StoppedDock ws={ws} agent={agent} error={error} onStart={onStart} />}

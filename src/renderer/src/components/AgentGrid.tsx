@@ -13,6 +13,7 @@ import { CLI_LABEL, chatKind } from '../kinds'
 import { contextView, statusView, type StatusMark } from '../status'
 import { attachTerminal, fitTerminal, focusTerminal } from '../terminals'
 import { AgentMenuPanel } from './AgentMenu'
+import { CellSwitchButton } from './CellSwitch'
 import { Icon, type IconName } from './Icon'
 import { VoicePanel } from './VoicePanel'
 import { ChatCell } from './chat/ChatCell'
@@ -308,6 +309,7 @@ const AgentCell = memo(function AgentCell({ ws, agent }: { ws: Workspace; agent:
       ) : (
         <div className="relative min-h-0 flex-1 bg-t-bg pt-1 pl-2" data-cell-body onClick={() => focusTerminal(agent.id)}>
           <div ref={hostRef} className="h-full w-full overflow-hidden" />
+          {chatKind(kind) && <CellSwitchButton wsId={ws.id} agent={agent} />}
           <VoicePanel agentId={agent.id} />
           {!running && !starting && !pendingAuto && (
             <StoppedPanel ws={ws} agent={agent} error={error} onStart={onStart} />

@@ -40,10 +40,10 @@ export const useChatUi = create<ChatUiState>((set, get) => ({
   quotes: {},
   viewMode: savedMode(),
   addQuote(agentId, q) {
-    const { text, ref, note } = typeof q === 'string' ? { text: q } as Quoted : q
+    const { text, ref, note, picture } = typeof q === 'string' ? { text: q } as Quoted : q
     const t = text.trim()
     if (!t) return
-    set((s) => ({ quotes: { ...s.quotes, [agentId]: [...(s.quotes[agentId] ?? []), { id: `q${++seq}`, text: t, ...(ref ? { ref } : {}), ...(note?.trim() ? { note: note.trim() } : {}) }] } }))
+    set((s) => ({ quotes: { ...s.quotes, [agentId]: [...(s.quotes[agentId] ?? []), { id: `q${++seq}`, text: t, ...(ref ? { ref } : {}), ...(note?.trim() ? { note: note.trim() } : {}), ...(picture ? { picture } : {}) }] } }))
   },
   removeQuote(agentId, id) {
     set((s) => ({ quotes: { ...s.quotes, [agentId]: (s.quotes[agentId] ?? []).filter((q) => q.id !== id) } }))

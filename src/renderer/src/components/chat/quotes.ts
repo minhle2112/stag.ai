@@ -1,10 +1,17 @@
+import type { ChatImage } from '@shared/chat'
+
 /** Một đoạn trích gửi kèm tin: từ hội thoại (chỉ có chữ), hoặc từ file / diff / note (có `ref`, và lời nhắn riêng cho đoạn đó). */
 export interface Quoted {
   text: string
   /** Chỗ của đoạn: `src/a.ts:12-18`. */
   ref?: string
   note?: string
+  /** Ảnh gửi kèm đoạn này (cảnh video): đi cùng ảnh của tin, đánh số theo thứ tự. */
+  picture?: { url: string; image: ChatImage }
 }
+
+/** Ảnh của các đoạn trích, đúng thứ tự đánh số trong withQuotes; đặt TRƯỚC ảnh khác của tin. */
+export const quoteImages = (quotes: ReadonlyArray<string | Quoted>): ChatImage[] => quotes.flatMap((q) => (typeof q !== 'string' && q.picture ? [q.picture.image] : []))
 
 const lines = (s: string): string[] => s.split(/\r?\n/)
 const toQuoted = (q: string | Quoted): Quoted => (typeof q === 'string' ? { text: q } : q)
@@ -14,8 +21,9 @@ export const quoteRef = (rel: string, from?: number, to?: number): string => (fr
 
 /** Ghép trích dẫn + chữ gõ thành tin gửi đi: mỗi đoạn là một khối Markdown `> …` (dòng đầu là chỗ của đoạn), cách nhau một dòng trống. */
 export function withQuotes(quotes: ReadonlyArray<string | Quoted>, text: string): string {
+  let n = 0
   const blocks = quotes.map(toQuoted).flatMap((q) => [
-    [...(q.ref ? [`\`${q.ref}\``] : []), ...lines(q.text.trim())].map((l) => (l ? `> ${l}` : '>')).join('\n'),
+    [...(q.ref ? [`\`${q.ref}\``] : []), ...lines(q.picture ? `${q.text.trim()} [image ${++n}]` : q.text.trim())].map((l) => (l ? `> ${l}` : '>')).join('\n'),
     q.note?.trim() ?? ''
   ])
   return [...blocks, text.trim()].filter(Boolean).join('\n\n')

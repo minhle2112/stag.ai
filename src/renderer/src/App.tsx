@@ -42,6 +42,7 @@ import { useDockOpen, useSidebarOpen, useUi, type MainTab } from './store/ui'
 import { useActiveWorkspace, useWorkspaces } from './store/workspaces'
 import { useT } from './i18n'
 import { startZoom } from './zoom'
+import { CellSwitchDialog } from './components/CellSwitch'
 import { AppMark } from './components/shell/AppMark'
 import { ZoomHud } from './components/shell/ZoomHud'
 
@@ -284,6 +285,7 @@ export function App(): React.JSX.Element {
       <ZoomHud />
 
       <BrowserAskDialog />
+      <CellSwitchDialog />
       <ScopeAskDialog />
       <AgentRequestDialog />
       <CliWindowPicker />

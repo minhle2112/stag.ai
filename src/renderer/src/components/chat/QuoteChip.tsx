@@ -18,6 +18,7 @@ export function QuoteChip({ quote, onRemove }: { quote: ChatQuote; onRemove: () 
   const t = useT()
   return (
     <div className="flex shrink-0 items-start gap-1.5 rounded-md border-l-2 border-accent/60 bg-panel-3 py-1 pr-1 pl-2 text-[12px]">
+      {quote.picture && <img src={quote.picture.url} alt="" className="h-9 max-w-[72px] shrink-0 rounded-[4px] object-cover" />}
       <div className="min-w-0 flex-1">
         {quote.ref && <QuoteRef text={quote.ref} />}
         <span className={`${quote.note ? 'line-clamp-1' : 'line-clamp-2'} leading-[1.45] break-words whitespace-pre-line text-muted`}>{quote.text}</span>

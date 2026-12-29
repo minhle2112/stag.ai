@@ -4,6 +4,7 @@ import { CHUNG } from '@shared/projects'
 import { chatKind } from '../kinds'
 import { leaves } from '../layout'
 import { agentPlace, openAgent, useAgents } from '../store/agents'
+import { toggleCell, useCellSwitch } from '../store/cellSwitch'
 import { useBoard } from '../store/board'
 import { openSide } from '../store/dock'
 import { runSlot, slotsOf, usePlugins } from '../store/plugins'
@@ -52,7 +53,8 @@ export function AgentMenuPanel({
 }): React.JSX.Element {
   const t = useT()
   const state = useAgents((s) => s.byWs[ws.id])
-  const { start, stop, hide, remove, setCell, adopt } = useAgents()
+  const { start, stop, hide, remove, adopt } = useAgents()
+  const waitingSwitch = useCellSwitch((x) => !!x.waiting[agent.id])
   const openTask = useBoard((s) => s.byWs[ws.id]?.tasks.find((t) => t.agentId === agent.id && t.status === 'open'))
   const openSettings = useUi((s) => s.openSettings)
   const pluginItems = usePlugins((s) => s.items)
@@ -146,9 +148,7 @@ export function AgentMenuPanel({
       {chatKind(agentKind(agent)) && item(t('agents.menu.side'), () => openSide(ws.id, agent.id))}
       {item(t('agents.menu.rename'), onRename)}
       {chatKind(agentKind(agent)) &&
-        !running &&
-        !starting &&
-        item(agent.cell === 'chat' ? t('agents.menu.toCli') : t('agents.menu.toChat'),() => void setCell(ws.id, agent.id, agent.cell === 'chat' ? 'cli' : 'chat').catch((e) => window.alert(String((e as Error).message ?? e))))}
+        item(waitingSwitch ? t('agents.switch.cancel') : agent.cell === 'chat' ? t('agents.menu.toCli') : t('agents.menu.toChat'), () => toggleCell(ws.id, agent.id))}
       {external
         ? item(t('agents.menu.adapterSettings'), () => openSettings('adapters', { external: agent.adapterId }))
         : !terminal && item(t('agents.menu.modelEffort'),() => openSettings('adapters', { adapter: agentKind(agent) as 'claude' | 'codex' | 'antigravity', agentId: agent.id }))}

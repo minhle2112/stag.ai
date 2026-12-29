@@ -168,6 +168,8 @@ interface Running extends AgentRun {
 
 /** Agent con Antigravity xong mà chừng này ms sau hội thoại chính không chạy tiếp: coi như hết lượt. */
 const AGY_RESUME_MS = 3000
+/** Chờ tiến trình cũ thoát tối đa chừng này khi đổi giao diện ô. */
+const RELEASE_WAIT_MS = 10_000
 
 /** Phần gửi được qua IPC (Running còn giữ watcher, biến template… chỉ dùng trong main). */
 function publicRun({ agentId, sessionId, ptyId, startedAt, chat }: Running): AgentRun {
@@ -1351,6 +1353,37 @@ export class AgentService {
     this.running.get(a.agentId)?.chat?.answer(a.requestId, a.behavior, !!a.remember, a.updatedInput)
   }
 
+  /** Phiên đang đóng để mở lại ở giao diện kia: tin agent khác gửi được giữ cho phiên sắp mở. */
+  private releasing = new Set<string>()
+
+  /**
+   * Đóng phiên đang chạy và chờ nó thoát hẳn, để renderer đổi giao diện ô rồi mở lại với `resume`. Kiểm trước mọi thứ có thể
+   * làm lần mở sau hỏng: không được thì báo lỗi khi phiên cũ còn nguyên.
+   */
+  async release(agentId: string, to: 'cli' | 'chat'): Promise<{ resume: boolean }> {
+    const agent = this.data.agents.find((a) => a.id === agentId)
+    const ws = agent && this.workspaces.get(agent.workspaceId)
+    if (!agent || !ws) throw new Error(t('app.agent.notFound'))
+    if (!isCliKind(agentKind(agent))) throw new Error(t('app.agent.chatOnly'))
+    const run = this.running.get(agentId)
+    if (!run) return { resume: !!agent.lastSessionId }
+    if (to === 'chat' && agentKind(agent) === 'claude' && !(await isClaudeFolderTrusted(this.cwdOf(agent, ws), homedir(), this.claudeEnv())))
+      throw new Error(t('app.agent.untrusted'))
+    // Phiên chưa có lượt nào thì chưa có file hội thoại: `--resume` sẽ lỗi, mở phiên mới.
+    const resume = !!(await this.sessionLogFile(agent, ws))
+    this.releasing.add(agentId)
+    try {
+      this.kill(run)
+      for (const until = Date.now() + RELEASE_WAIT_MS; this.running.get(agentId) === run; ) {
+        if (Date.now() > until) throw new Error(t('app.agent.releaseTimeout'))
+        await new Promise((r) => setTimeout(r, 40))
+      }
+    } finally {
+      this.releasing.delete(agentId)
+    }
+    return { resume }
+  }
+
   /** Đổi giao diện ô (CLI ↔ chat): chỉ khi agent không có phiên chạy. */
   async setCell(agentId: string, cell: 'cli' | 'chat'): Promise<Agent> {
     const agent = this.data.agents.find((a) => a.id === agentId)
@@ -1423,6 +1456,7 @@ export class AgentService {
     this.pluginHooks.onSession?.('agent.session.stopped', agent)
     // Tin agent khác gửi mà chưa kịp gõ: không gõ vào một phiên sau (người dùng mở lại lúc khác). Việc được giao
     // (agent_handoff) thì giữ làm lời mở của phiên sau (thẻ việc đã chuyển sang agent này rồi).
+    if (this.releasing.has(agentId)) return
     for (const m of this.mail.drain(agentId))
       if (m.handoff && !this.data.firstTasks?.[agentId])
         void this.setFirstTask(agentId, { from: m.fromName, task: m.text, created: false, handoff: true }).catch((e) => console.error('[agents] save', e))

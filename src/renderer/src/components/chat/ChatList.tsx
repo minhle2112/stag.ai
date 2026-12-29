@@ -53,6 +53,8 @@ export function ChatList({
   const scroller = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
+  /** Cao / vị trí ở lần cuộn trước. */
+  const seen = useRef({ h: 0, top: 0 })
   // Đang bôi đen (giữ chuột) hoặc thanh Trích dẫn đang hiện: đừng cuộn chữ đi mất dưới tay người dùng.
   const dragging = useRef(false)
   const barOpen = useRef(false)
@@ -95,6 +97,10 @@ export function ChatList({
   const onScroll = (): void => {
     const el = scroller.current
     if (!el) return
+    // Nội dung cao lên (ảnh vừa tải xong) giữa lúc đang bám đáy: không phải người dùng cuộn lên, bám tiếp.
+    const { h, top } = seen.current
+    seen.current = { h: el.scrollHeight, top: el.scrollTop }
+    if (stick.current && el.scrollHeight > h && el.scrollTop >= top) return follow()
     const near = nearBottom(el)
     stick.current = near
     setAway((cur) => (cur === !near ? cur : !near))
@@ -150,7 +156,8 @@ export function ChatList({
                 )}
               </div>
             </div>
-            <ViewModeMenu mode={mode} />
+            {/* Ô agent: nhường góc ngoài cùng cho nút đổi CLI / Chat (side chat không có nút đó). */}
+            <ViewModeMenu mode={mode} className={sideParent(agentId) ? 'right-3' : 'right-10'} />
             <SelectionBar
               host={host}
               body={inner}

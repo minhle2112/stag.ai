@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { messageParts, quoteRef, splitQuotes, withQuotes } from './quotes'
+import { messageParts, quoteImages, quoteRef, splitQuotes, withQuotes } from './quotes'
 
 describe('quotes', () => {
   it('ghép rồi tách ra đúng như cũ', () => {
@@ -20,6 +20,15 @@ describe('quotes', () => {
   })
   it('dòng "> " người dùng dán ở giữa tin không thành trích dẫn', () => {
     expect(messageParts('log:\n> npm run build\nxong')).toEqual([{ text: 'log:\n> npm run build\nxong' }])
+  })
+  it('cảnh video: ảnh đánh số theo thứ tự, vẽ lại có chỗ và mốc', () => {
+    const pic = (d: string) => ({ url: '', image: { mediaType: 'image/jpeg', data: d } })
+    const list = [{ text: 'Cảnh ở 0:01.0', ref: 'v.mp4 @ 0:01.0', note: 'sửa chữ', picture: pic('A') }, 'chữ', { text: 'Cảnh ở 0:02.0', ref: 'v.mp4 @ 0:02.0', picture: pic('B') }]
+    const sent = withQuotes(list, '')
+    expect(sent).toContain('> `v.mp4 @ 0:01.0`\n> Cảnh ở 0:01.0 [image 1]\n\nsửa chữ')
+    expect(sent).toContain('> Cảnh ở 0:02.0 [image 2]')
+    expect(quoteImages(list).map((i) => i.data)).toEqual(['A', 'B'])
+    expect(messageParts(sent)[0]).toEqual({ quote: 'Cảnh ở 0:01.0 [image 1]', ref: 'v.mp4 @ 0:01.0' })
   })
   it('chỗ của đoạn', () => {
     expect([quoteRef('a.md'), quoteRef('a.md', 3), quoteRef('a.md', 3, 3), quoteRef('a.md', 3, 9)]).toEqual(['a.md', 'a.md:3', 'a.md:3', 'a.md:3-9'])

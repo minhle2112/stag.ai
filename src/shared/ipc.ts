@@ -43,6 +43,7 @@ export const IPC = {
   agentCreate: 'agent:create',
   agentStart: 'agent:start',
   agentStop: 'agent:stop',
+  agentRelease: 'agent:release',
   agentRemove: 'agent:remove',
   agentLayout: 'agent:layout',
   boardSnapshot: 'board:snapshot',
@@ -117,6 +118,8 @@ export const IPC = {
   /** File agent tạo / sửa trong dự án (tab Artifacts). */
   artifactList: 'artifact:list',
   artifactStat: 'artifact:stat',
+  mediaKey: 'artifact:media-key',
+  frameSave: 'artifact:frame-save',
   artifactText: 'artifact:text',
   artifactForget: 'artifact:forget',
   artifactBytes: 'artifact:bytes',

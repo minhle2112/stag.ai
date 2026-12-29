@@ -7,7 +7,7 @@ import { useBoard } from '../../store/board'
 import { useChat } from '../../store/chat'
 import { useChatUi } from '../../store/chatUi'
 import { pasteIntoTerminal } from '../../terminals'
-import { quoteRef, withQuotes, type Quoted } from '../chat/quotes'
+import { quoteImages, quoteRef, withQuotes, type Quoted } from '../chat/quotes'
 
 export interface Picked {
   text: string
@@ -15,6 +15,10 @@ export interface Picked {
   rel?: string
   from?: number
   to?: number
+  /** Mốc thời gian của cảnh video ("0:12.4"). */
+  at?: string
+  /** Ảnh gửi kèm (cảnh video). */
+  picture?: Quoted['picture']
 }
 
 /** Agent hỏi được: mọi agent trừ ô terminal thường. */
@@ -51,15 +55,17 @@ export type Delivered = 'added' | 'sent' | 'approval' | 'failed'
 
 /** `now`: gửi luôn; phiên chưa chạy thì để sẵn trong ô giao việc. */
 export async function deliver(ws: Workspace, agent: Agent, p: Picked, note: string, now: boolean): Promise<Delivered> {
-  const q: Quoted = { text: p.text, ...(p.rel ? { ref: quoteRef(pathFor(p.rel, ws.path, agentFolder(ws, agent)), p.from, p.to) } : {}), note }
+  const place = p.rel ? quoteRef(pathFor(p.rel, ws.path, agentFolder(ws, agent)), p.from, p.to) : ''
+  const q: Quoted = { text: p.text, ...(place ? { ref: p.at ? `${place} @ ${p.at}` : place } : {}), note, ...(p.picture ? { picture: p.picture } : {}) }
   const running = !!useAgents.getState().byWs[ws.id]?.running[agent.id]
   if (agent.cell === 'chat') {
-    if (running && now) return (await useChat.getState().send(agent.id, withQuotes([q], ''))) ? 'sent' : 'failed'
+    if (running && now) return (await useChat.getState().send(agent.id, withQuotes([q], ''), quoteImages([q]))) ? 'sent' : 'failed'
     useChatUi.getState().addQuote(agent.id, q)
     if (!running) focusStopped(agent.id)
     return 'added'
   }
-  const text = withQuotes([q], '')
+  // CLI không nhận ảnh qua chỗ gõ chữ: lưu thành file, agent mở bằng đường dẫn.
+  const text = withQuotes([p.picture ? { ...q, picture: undefined, text: `${p.text}: ${await window.stag.artifacts.saveFrame(p.picture.image.data)}` } : q], '')
   if (!running) {
     addDraftText(agent.id, text)
     focusStopped(agent.id)

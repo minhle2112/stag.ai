@@ -4,6 +4,7 @@ import { emptyGrid } from '@shared/grid'
 import { CHUNG, placeOf } from '@shared/projects'
 import { agentKind, type Agent, type AgentCell, type AgentRun, type CreateAgentRequest, type GridLayout, type GridMode } from '@shared/types'
 import { composeBody } from '../components/chat/composerLogic'
+import { quoteImages } from '../components/chat/quotes'
 import { addCell, cells, findCell, leaves, reconcile, removeCell, setMode, swapCells, widgetKey } from '../layout'
 import { bindPty, disposeTerminal, focusTerminal, onAgentExit, startTerminalBus, terminalSize, terminalText } from '../terminals'
 import { NO_QUOTES, useChatUi, type ChatQuote } from './chatUi'
@@ -120,6 +121,8 @@ interface AgentsState {
   rename: (wsId: string, agentId: string, name: string) => Promise<void>
   /** Đổi giao diện ô của agent (CLI ↔ chat); main từ chối nếu agent đang có phiên chạy. */
   setCell: (wsId: string, agentId: string, cell: AgentCell) => Promise<void>
+  /** Như setCell nhưng phiên đang chạy cũng được: app đóng nó và mở lại hội thoại đó ở giao diện mới. */
+  switchCell: (wsId: string, agentId: string, cell: AgentCell) => Promise<void>
   /** Chuyển agent tới vị trí `index` trong danh sách của workspace (thanh bên). */
   moveAgent: (wsId: string, agentId: string, index: number) => void
 }
@@ -446,8 +449,9 @@ export const useAgents = create<AgentsState>((set, get) => {
       if (quotes.length) useChatUi.getState().clearQuotes(agentId)
       // Việc là một lệnh `/` thì lệnh phải đứng đầu tin, như ở ô soạn.
       const said = task && quotes.length ? composeBody({ typed: task, quotes, context: '', command: /^\/[\w:.-]+(\s|$)/.test(task) }) : task
+      const pics = [...quoteImages(quotes), ...images.map((i) => i.image)]
       try {
-        const run = await window.stag.agent.start({ agentId, resume, ...(said ? { task: said } : {}), ...(images.length ? { images: images.map((i) => i.image) } : {}), ...(docs.length ? { docs } : {}), ...terminalSize(agentId) })
+        const run = await window.stag.agent.start({ agentId, resume, ...(said ? { task: said } : {}), ...(pics.length ? { images: pics } : {}), ...(docs.length ? { docs } : {}), ...terminalSize(agentId) })
         const agent = get().byWs[wsId]?.agents.find((a) => a.id === agentId)
         // Phiên thoát ngay (adapter sai, CLI lỗi lúc mở) trước khi nhận được kết quả mở: không để ô kẹt "đang chạy".
         const alive = run.mode === 'chat' || bindPty(agentId, run.ptyId, agent ? agentKind(agent) : 'terminal')
@@ -472,6 +476,42 @@ export const useAgents = create<AgentsState>((set, get) => {
     async setCell(wsId, agentId, cell) {
       const agent = await window.stag.agent.setCell(agentId, cell)
       patch(wsId, (cur) => ({ agents: cur.agents.map((a) => (a.id === agentId ? agent : a)) }))
+    },
+
+    async switchCell(wsId, agentId, cell) {
+      const w = get().byWs[wsId]
+      if (!w || w.starting[agentId]) return
+      const live = !!w.running[agentId]
+      const hold = (on: boolean): void =>
+        patch(wsId, (cur) => {
+          const starting = { ...cur.starting }
+          if (on) starting[agentId] = true
+          else delete starting[agentId]
+          const errors = { ...cur.errors }
+          if (on) delete errors[agentId]
+          return { starting, errors }
+        })
+      try {
+        // "Đang mở" suốt lúc đổi: màn hình "đã dừng" không hiện lên giữa chừng.
+        if (live) hold(true)
+        // Phiên cũ thoát là do mình, không phải mở hỏng: không trả việc đã gõ về bản nháp.
+        launches.delete(agentId)
+        const { resume } = live ? await window.stag.agent.release(agentId, cell) : { resume: false }
+        await get().setCell(wsId, agentId, cell)
+        if (!live) return
+        // Sự kiện thoát có thể tới sau câu trả lời: gỡ phiên cũ trước, không thì start() tưởng còn chạy.
+        patch(wsId, (cur) => {
+          const running = { ...cur.running }
+          delete running[agentId]
+          return { running }
+        })
+        hold(false)
+        await get().start(wsId, agentId, resume)
+        if (cell === 'cli' && get().byWs[wsId]?.focused === agentId) focusTerminal(agentId)
+      } catch (e) {
+        hold(false)
+        window.alert(errMsg(e))
+      }
     },
 
     async stop(agentId) {

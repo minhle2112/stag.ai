@@ -266,7 +266,7 @@ function Bar({
   )
 }
 
-function AskBox({
+export function AskBox({
   agent,
   agents,
   running,
@@ -274,7 +274,8 @@ function AskBox({
   text,
   onText,
   onAgent,
-  onGo
+  onGo,
+  placeholder
 }: {
   agent: Agent
   agents: Agent[]
@@ -284,8 +285,10 @@ function AskBox({
   onText: (s: string) => void
   onAgent: (id: string) => void
   onGo: (now: boolean) => void
+  placeholder?: string
 }): React.JSX.Element {
   const t = useT()
+  const hint = placeholder ?? t('dock.ask.placeholder')
   const ta = useRef<HTMLTextAreaElement>(null)
   const who = useRef<HTMLButtonElement>(null)
   const [menu, setMenu] = useState(false)
@@ -305,8 +308,8 @@ function AskBox({
         rows={1}
         value={text}
         onChange={(e) => onText(e.target.value)}
-        placeholder={t('dock.ask.placeholder')}
-        aria-label={t('dock.ask.placeholder')}
+        placeholder={hint}
+        aria-label={hint}
         onKeyDown={(e) => {
           // Bộ gõ tiếng Việt đang ghép chữ: Enter là của bộ gõ.
           if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return

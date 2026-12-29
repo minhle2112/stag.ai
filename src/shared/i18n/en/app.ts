@@ -99,6 +99,7 @@ const en: EnNamespace<typeof vi> = {
   'agent.deleted': 'The agent was deleted',
   'agent.chatNotRunning': 'The chat cell has no running session',
   'agent.chatOnly': 'Chat cells are only available for Claude Code, Codex and Antigravity',
+  'agent.releaseTimeout': 'The old session did not exit, so the cell was not switched. Try again in a few seconds.',
   'agent.stopFirst': 'Stop the running session before switching the cell type',
   'agent.hookTimeout': 'stag.ai: nobody reviewed this in the app (Settings → Connectors → Review), asking here.',
   'agent.hookAllowed': 'stag.ai: allowed by the user in the app.',

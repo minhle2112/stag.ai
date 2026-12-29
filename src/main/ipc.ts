@@ -21,7 +21,7 @@ import type { AdapterInstallRequest, AppMeta, InstalledAdapterPatch, AppSettings
 import type { AdapterService } from './adapters'
 import type { AgentService } from './agents'
 import type { ExternalAdapterStore } from './externalAdapters'
-import { artifactPath, isRunnableFile, type ArtifactLog } from './artifacts'
+import { artifactPath, isRunnableFile, MEDIA_KEY, type ArtifactLog } from './artifacts'
 import { artifactThumb } from './artifactThumb'
 import { readForEdit, writeEdit } from './fileEdit'
 import { allFiles, changes, diff, listDir, searchText } from './files'
@@ -139,6 +139,7 @@ export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents
     return dir
   })
   ipcMain.handle(IPC.agentStop, (_e, agentId: string) => agents.stop(agentId))
+  ipcMain.handle(IPC.agentRelease, (_e, agentId: string, to: 'cli' | 'chat') => agents.release(agentId, to))
   ipcMain.handle(IPC.agentExport, async (e, agentId: unknown, to: unknown) => {
     const { name, text } = await agents.exportChat(String(agentId))
     if (to !== 'file') {
@@ -198,6 +199,8 @@ export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents
   ipcMain.handle(IPC.settingsGet, () => settings.get())
   ipcMain.handle(IPC.settingsSet, (_e, patch: AppSettingsPatch) => settings.setApp(patch))
   ipcMain.handle(IPC.artifactList, (_e, workspaceId: string) => artifacts.list(ws(workspaceId)))
+  ipcMain.handle(IPC.mediaKey, () => MEDIA_KEY)
+  ipcMain.handle(IPC.frameSave, (_e, data: string) => savePasted(Buffer.from(String(data), 'base64'), 'scene', 'jpg'))
   ipcMain.handle(IPC.artifactStat, (_e, workspaceId: string, rels: string[]) => artifacts.stat(ws(workspaceId), rels))
   ipcMain.handle(IPC.artifactText, (_e, workspaceId: string, rel: string, max?: number) => artifacts.text(ws(workspaceId), rel, max))
   ipcMain.handle(IPC.artifactBytes, (_e, workspaceId: string, rel: string) => artifacts.bytes(ws(workspaceId), rel))
@@ -601,6 +604,11 @@ async function terminalClipboard(): Promise<{ text: string } | { imagePath: stri
   const item = items.find((it) => it.types.includes('image/png'))
   if (!item) return null
   const png = Buffer.from(await (await item.getType('image/png')).arrayBuffer())
+  return { imagePath: await savePasted(png, 'paste', 'png') }
+}
+
+/** Ghi ảnh vào thư mục tạm của app (tự dọn sau một ngày) cho CLI đọc bằng đường dẫn. */
+async function savePasted(data: Buffer, name: string, ext: 'png' | 'jpg'): Promise<string> {
   const dir = join(tmpdir(), 'stag.ai-paste')
   await mkdir(dir, { recursive: true })
   const cutoff = Date.now() - 24 * 60 * 60 * 1000
@@ -609,7 +617,7 @@ async function terminalClipboard(): Promise<{ text: string } | { imagePath: stri
     const mtime = (await stat(file).catch(() => null))?.mtimeMs ?? Infinity
     if (mtime < cutoff) await rm(file, { force: true }).catch(() => {})
   }
-  const imagePath = join(dir, `paste-${Date.now()}.png`)
-  await writeFile(imagePath, png)
-  return { imagePath }
+  const file = join(dir, `${name}-${Date.now()}.${ext}`)
+  await writeFile(file, data)
+  return file
 }

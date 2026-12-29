@@ -156,6 +156,8 @@ const api = {
     setCell: (agentId: string, cell: AgentCell): Promise<Agent> => ipcRenderer.invoke(IPC.agentSetCell, agentId, cell),
     start: (req: StartAgentRequest): Promise<AgentRun> => ipcRenderer.invoke(IPC.agentStart, req),
     stop: (agentId: string): Promise<void> => ipcRenderer.invoke(IPC.agentStop, agentId),
+    /** Đóng phiên để mở lại ngay ở giao diện kia; `resume` = có hội thoại để tiếp tục. */
+    release: (agentId: string, to: AgentCell): Promise<{ resume: boolean }> => ipcRenderer.invoke(IPC.agentRelease, agentId, to),
     /** Hội thoại phiên gần nhất thành Markdown. 'copy' = vào clipboard, 'file' = hỏi chỗ lưu. false = người dùng huỷ. */
     exportChat: (agentId: string, to: 'copy' | 'file'): Promise<boolean> => ipcRenderer.invoke(IPC.agentExport, agentId, to),
     remove: (agentId: string): Promise<void> => ipcRenderer.invoke(IPC.agentRemove, agentId),
@@ -338,6 +340,10 @@ const api = {
     /** File agent tạo / sửa / xoá trong dự án (cũ trước, mới sau). */
     list: (workspaceId: string): Promise<ArtifactEvent[]> => ipcRenderer.invoke(IPC.artifactList, workspaceId),
     stat: (workspaceId: string, rels: string[]): Promise<Record<string, ArtifactStat | null>> => ipcRenderer.invoke(IPC.artifactStat, workspaceId, rels),
+    /** Khoá thêm vào `stag-file://…?k=` để trang app đọc được điểm ảnh (chụp cảnh video). */
+    mediaKey: (): Promise<string> => ipcRenderer.invoke(IPC.mediaKey),
+    /** Lưu ảnh cảnh video (base64 JPEG) thành file tạm cho agent ở ô CLI; trả đường dẫn. */
+    saveFrame: (data: string): Promise<string> => ipcRenderer.invoke(IPC.frameSave, data),
     /** Nội dung chữ để xem trước; `max` = số byte tối đa (mặc định 512 KB). */
     text: (workspaceId: string, rel: string, max?: number): Promise<ArtifactText> => ipcRenderer.invoke(IPC.artifactText, workspaceId, rel, max),
     /** Cả nội dung file (tối đa 150 MB) để xem trước PDF / Office / zip / font; null = không còn file. */

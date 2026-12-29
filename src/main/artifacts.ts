@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { createReadStream, mkdirSync, promises as fs, renameSync, writeFileSync } from 'node:fs'
 import { dirname, extname, join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -139,6 +140,19 @@ const MIME: Record<string, string> = {
   avi: 'video/x-msvideo',
   pdf: 'application/pdf',
   css: 'text/css; charset=utf-8'
+}
+
+/**
+ * Khoá của lần chạy này. Trang app phải đọc được điểm ảnh của video để chụp cảnh, tức là file phải trả về với CORS mở; mở cho
+ * mọi yêu cầu thì trang plugin cũng đọc được file dự án. Chỉ URL mang khoá (trang app hỏi qua IPC) mới được mở.
+ */
+export const MEDIA_KEY = randomUUID()
+
+/** `serveArtifact` cho một URL `stag-file://…`: mở CORS khi có đúng khoá. */
+export async function serveStagFile(ws: Workspace, url: URL, range: string | null): Promise<Response> {
+  const res = await serveArtifact(ws, decodeURIComponent(url.pathname.replace(/^\/+/, '')), range)
+  if (url.searchParams.get('k') === MEDIA_KEY) res.headers.set('Access-Control-Allow-Origin', '*')
+  return res
 }
 
 /**

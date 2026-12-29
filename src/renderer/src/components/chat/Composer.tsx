@@ -55,7 +55,7 @@ import { effortPanel, modelPanel, plusPanel, slashPanel, type ModelPick, type Pe
 import { FlyMenu } from './FlyMenu'
 import { FileMenu } from './FileMenu'
 import { QuoteChip } from './QuoteChip'
-import { splitQuotes } from './quotes'
+import { quoteImages, splitQuotes } from './quotes'
 import { SlashMenu } from './SlashMenu'
 import { TasksBar } from './TasksBar'
 
@@ -226,7 +226,7 @@ export function Composer({
       command: side === null && !!leadingCommand(commands, typed)
     })
     const winImgs: ChatImage[] = picked.filter((w) => w.attach!.image).map((w) => ({ mediaType: 'image/jpeg', data: w.attach!.image! }))
-    const pics = [...imgs.map((i) => i.image), ...winImgs]
+    const pics = [...quoteImages(said), ...imgs.map((i) => i.image), ...winImgs]
     const blank = !body && !pics.length && !docsRef.current.length
     if (side !== null) openSide(wsId, agentId, blank ? undefined : { text: body, images: pics, docs: docsRef.current })
     else if (blank) return false

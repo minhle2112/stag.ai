@@ -6,7 +6,7 @@ import { IPC } from '@shared/ipc'
 import { AdapterService } from './adapters'
 import { AgentService } from './agents'
 import { ExternalAdapterStore } from './externalAdapters'
-import { ArtifactLog, serveArtifact } from './artifacts'
+import { ArtifactLog, serveArtifact, serveStagFile } from './artifacts'
 import { ArtifactStore } from './artifactStore'
 import { InspectService } from './inspect'
 import { CredentialStore } from './credentialStore'
@@ -84,7 +84,8 @@ guardIpc(ipcMain, (e) => appContents.has(e.sender) && isAppFrame(e.senderFrame, 
 // Ảnh / video agent tạo ra (tab Artifacts): `stag-file://<workspaceId>/<đường dẫn trong dự án>`. Phải đăng ký trước khi app sẵn sàng.
 // Trang của plugin (iframe cách ly): `stag-plugin://<id plugin>/<file trong entrypoints.ui>`.
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'stag-file', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+  // corsEnabled: để thẻ video của app xin đọc điểm ảnh được; ai không có khoá thì vẫn bị CORS chặn (serveStagFile).
+  { scheme: 'stag-file', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
   { scheme: 'stag-plugin', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }
 ])
 
@@ -692,7 +693,7 @@ app.whenReady().then(async () => {
     const url = new URL(req.url)
     const ws = workspaces.get(url.hostname)
     if (!ws) return new Response('Not found', { status: 404 })
-    return serveArtifact(ws, decodeURIComponent(url.pathname.replace(/^\/+/, '')), req.headers.get('range'))
+    return serveStagFile(ws, url, req.headers.get('range'))
   })
   protocol.handle('stag-plugin', async (req) => {
     const url = new URL(req.url)

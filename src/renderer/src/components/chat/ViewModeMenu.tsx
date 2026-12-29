@@ -12,7 +12,7 @@ const HINT = { normal: 'chatView.mode.normalHint', thinking: 'chatView.mode.thin
 const FLASH_MS = 1600
 
 /** Nút lặng ở góc trên phải hội thoại: chọn kiểu xem Thường / Suy nghĩ / Chi tiết. */
-export function ViewModeMenu({ mode }: { mode: ChatViewMode }): React.JSX.Element {
+export function ViewModeMenu({ mode, className }: { mode: ChatViewMode; className: string }): React.JSX.Element {
   const t = useT()
   const btn = useRef<HTMLButtonElement>(null)
   // Khung giữ menu = khung của ô, để không rơi lên pane trình duyệt bên cạnh.
@@ -41,7 +41,7 @@ export function ViewModeMenu({ mode }: { mode: ChatViewMode }): React.JSX.Elemen
         aria-label={tip}
         data-tip={tip}
         onClick={() => setBounds(btn.current?.closest('[data-chat-list]')?.getBoundingClientRect() ?? null)}
-        className={`absolute top-1.5 right-3 z-10 inline-flex h-6 min-w-6 items-center justify-center gap-1 rounded-md px-1 text-[11px] transition-opacity hover:bg-panel-3 hover:text-fg hover:opacity-100 focus-visible:opacity-100 ${
+        className={`absolute top-1.5 ${className} z-10 inline-flex h-6 min-w-6 items-center justify-center gap-1 rounded-md px-1 text-[11px] transition-opacity hover:bg-panel-3 hover:text-fg hover:opacity-100 focus-visible:opacity-100 ${
           flash || bounds ? 'bg-panel-3 text-fg' : `bg-panel ${mode === 'normal' ? 'text-dim opacity-60' : 'text-muted'}`
         }`}
       >
