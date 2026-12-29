@@ -14,8 +14,8 @@ const en: EnNamespace<typeof vi> = {
   'pane.resizeTip': 'Drag to resize · double-click to reset',
 
   // Inspect / Comments buttons on the address bar
-  'inspect.on': 'Turn on Inspect (Ctrl+Shift+C)',
-  'inspect.off': 'Turn off Inspect (Ctrl+Shift+C)',
+  'inspect.on': 'Turn on Inspect',
+  'inspect.off': 'Turn off Inspect',
   'comments.hide': 'Hide comments',
   'comments.fresh': { one: '{count} new reply', other: '{count} new replies' },
   'comments.drafts': '{count} pending',
@@ -25,7 +25,7 @@ const en: EnNamespace<typeof vi> = {
   'nav.back': 'Back',
   'nav.forward': 'Forward',
   'nav.reload': 'Reload',
-  'nav.zoomReset': 'Back to 100% · Ctrl+0',
+  'nav.zoomReset': 'Back to 100%',
   'nav.urlPlaceholder': 'Enter URL',
   'devtools.close': 'Close DevTools',
   'devtools.open': 'Open DevTools',
@@ -55,8 +55,8 @@ const en: EnNamespace<typeof vi> = {
   'newTab.opensWhenReady': 'The page opens when port {port} is ready.',
   'newTab.hint': 'Type an address above, e.g. {example}. Agents also open tabs here when they use the browser.',
   'newTab.projectDev': 'Project dev servers →',
-  'newTab.savedIntro': 'Project dev servers. The command runs in a terminal cell in the grid when you pick one.',
-  'newTab.detectedIntro': 'Dev servers found. The command runs in a terminal cell in the grid when you pick one.',
+  'newTab.savedIntro': 'Project dev servers. The command runs in a terminal in the side panel when you pick one.',
+  'newTab.detectedIntro': 'Dev servers found. The command runs in a terminal in the side panel when you pick one.',
   'newTab.port': 'port {port}',
   'newTab.running': '· running',
   'newTab.saved': '· saved',
@@ -66,11 +66,11 @@ const en: EnNamespace<typeof vi> = {
 
   // Dev server start errors (main/devServer.ts → Browser tab)
   'dev.cancelled': 'Cancelled.',
-  'dev.cellDeleted': 'The dev server terminal cell was deleted.',
+  'dev.cellDeleted': 'The dev server terminal was deleted.',
   'dev.closed': 'The terminal closed before port {port} opened.',
-  'dev.noCell': "The terminal cell couldn't be opened (open this workspace's Agents tab once, then try again).",
+  'dev.noCell': "The terminal couldn't be opened (open this workspace's Agents tab once, then try again).",
   'dev.failed': 'Command failed: {error}',
-  'dev.timeout': 'Port {port} did not open within {minutes} min. Check the log in the terminal cell; is the port in {file} right?'
+  'dev.timeout': 'Port {port} did not open within {minutes} min. Check the log in the terminal; is the port in {file} right?'
 }
 
 export default en

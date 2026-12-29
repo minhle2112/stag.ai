@@ -1,3 +1,4 @@
+import { KindLogo } from '../ui/KindLogo'
 import { useEffect, useState, type ReactNode } from 'react'
 import { agentKind, type AdapterId, type AgentKind, type CliAdapterId, type ExternalAdapterStatus, type InstalledAdapter } from '@shared/types'
 import { useAgents } from '../../store/agents'
@@ -39,23 +40,6 @@ type View = { type: 'list' } | { type: 'builtin'; id: AdapterId } | { type: 'ext
 export type { Tone }
 export { Badge }
 export const errText = (e: unknown): string => String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-
-/** Logo 30px của adapter: cùng màu / chữ với ô nhận diện loại agent ở thanh bên (CC, CX, `>_`, 2 chữ đầu). */
-const LOGO: Record<AgentKind, string> = {
-  claude: 'bg-[#c96442] text-white',
-  codex: 'bg-[#4a515a] text-white',
-  antigravity: 'bg-[#5b4bd6] text-white',
-  external: 'bg-[#2f6fd0] text-white',
-  terminal: 'bg-panel-3 font-mono text-muted shadow-[inset_0_0_0_1px_var(--color-line-3)]'
-}
-function AdapterLogo({ kind, label, size = 30 }: { kind: AgentKind; label?: string; size?: number }): React.JSX.Element {
-  const text = kind === 'claude' ? 'CC' : kind === 'codex' ? 'CX' : kind === 'antigravity' ? 'AG' : kind === 'terminal' ? '>_' : (label ?? 'ai').replace(/[^\p{L}\p{N}]/gu, '').slice(0, 2) || 'ai'
-  return (
-    <span aria-hidden className={`inline-grid shrink-0 place-items-center rounded-[7px] text-[13px] font-bold ${LOGO[kind]}`} style={{ width: size, height: size }}>
-      {text}
-    </span>
-  )
-}
 
 export function AdaptersSection(): React.JSX.Element {
   const focus = useUi((s) => s.settingsFocus)
@@ -189,7 +173,7 @@ function AdapterList({ status, open }: { status: StatusMap; open: (v: View) => v
             {external.map((a) => (
               <AdapterTileCard
                 key={a.manifest.id}
-                logo={<AdapterLogo kind="external" label={a.manifest.label} />}
+                logo={<KindLogo kind="external" label={a.manifest.label} size={28} />}
                 title={a.manifest.label}
                 badge={<Badge>{a.source.type === 'npm' ? 'npm' : t('adapters.folderBadge')}</Badge>}
                 line={[a.manifest.id, `v${a.version}`, t('adapters.modelCount', { count: a.manifest.models.length })].join(' · ')}
@@ -208,7 +192,7 @@ function AdapterList({ status, open }: { status: StatusMap; open: (v: View) => v
           {(['claude', 'codex', 'antigravity'] as const).map((id) => (
             <AdapterTileCard
               key={id}
-              logo={<AdapterLogo kind={id} />}
+              logo={<KindLogo kind={id} size={28} />}
               title={LABEL[id]}
               badge={<Badge>{t('adapters.builtinBadge')}</Badge>}
               line={cliLine(id)}
@@ -219,7 +203,7 @@ function AdapterList({ status, open }: { status: StatusMap; open: (v: View) => v
             />
           ))}
           <AdapterTileCard
-            logo={<AdapterLogo kind="terminal" />}
+            logo={<KindLogo kind="terminal" size={28} />}
             title="Terminal"
             badge={<Badge>{t('adapters.builtinBadge')}</Badge>}
             line={{ powershell: 'Windows PowerShell', pwsh: 'PowerShell 7', gitbash: 'Git Bash', cmd: 'cmd' }[shell]}
@@ -306,7 +290,7 @@ function DetailFrame({
       <DetailHead
         onBack={onBack}
         backLabel={t('adapters.detail.back')}
-        logo={<AdapterLogo kind={kind} label={title} />}
+        logo={<KindLogo kind={kind} label={title} size={28} />}
         title={title}
         badge={badge}
         control={power}

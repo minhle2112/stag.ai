@@ -51,6 +51,8 @@ export interface ClaudeUsageState {
   account: ClaudeAccount | null
   /** Lần lấy được số gần nhất (ms). */
   fetchedAt: number | null
+  /** 'signedOut' vì token hết hạn: vẫn còn tài khoản, Claude Code tự làm mới ở lượt sau. */
+  expired?: boolean
   /** Mô tả lỗi ngắn cho người dùng (không chứa token). */
   error?: string
 }

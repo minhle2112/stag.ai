@@ -105,7 +105,7 @@ export class SideChats {
     if (!text && !req.images?.length && !req.docs?.length) return
     const side = await this.ensure(agentId, owner)
     const asked = text || (req.images?.length ? '(image)' : '(document)')
-    side.chat.send(side.asked ? asked : sideQuestion(asked, this.deps.busy(agentId)), { origin: 'user', display: asked, images: req.images, docs: req.docs })
+    side.chat.send(side.asked ? asked : sideQuestion(asked, this.deps.busy(agentId)), { origin: 'user', noKeywords: true, display: asked, images: req.images, docs: req.docs })
     side.asked = true
   }
 

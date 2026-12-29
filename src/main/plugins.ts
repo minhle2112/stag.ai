@@ -96,8 +96,6 @@ export interface PluginHostApi {
   notify(title: string, body: string): void
   /** Nhờ agent làm một việc (quyền agent.sessions.send): gõ + gửi khi agent rảnh, chưa chạy thì mở phiên mới bắt đầu bằng việc này. */
   askAgent?(agentId: string, text: string, from: string): Promise<'sent' | 'queued' | 'opened'>
-  /** Đăng một file trong dự án lên Sản phẩm thay cho agent (quyền artifacts.publish). Trả về id sản phẩm. */
-  publishArtifact?(workspaceId: string, agentId: string, input: { file: string; title: string; description: string }): Promise<string>
   /** Cookie của ô Browser trong workspace cho một tên miền, dạng cookies.txt (quyền browser.cookies). */
   browserCookies?(workspaceId: string, domain: string): Promise<{ text: string; count: number }>
 }
@@ -203,7 +201,6 @@ const NEEDS: Record<string, PluginCapability> = {
   'agents.list': 'agents.read',
   'agent.sessions.send': 'agent.sessions.send',
   'agent.ask': 'agent.sessions.send',
-  'artifacts.publish': 'artifacts.publish',
   'browser.cookies': 'browser.cookies',
   'board.list': 'board.read',
   'vault.read': 'vault.read',
@@ -784,20 +781,6 @@ export class PluginHost {
         if (!api.askAgent) throw Object.assign(new Error(`stag.ai has no method "${method}"`), { code: -32601 })
         return { status: await api.askAgent(agentId, s(p.text, 20_000), e.manifest.displayName) }
       }
-      case 'artifacts.publish': {
-        const workspaceId = this.wsOn(id, s(p.workspaceId))
-        const agentId = s(p.agentId)
-        const a = api.agents().agents.find((x) => x.id === agentId && x.workspaceId === workspaceId)
-        if (!a) throw Object.assign(new Error('No such agent in this workspace.'), { code: -32602 })
-        if (!this.onIn(id, workspaceId, agentId)) throw Object.assign(new Error('The plugin is turned off for this agent.'), { code: -32001 })
-        if (!api.publishArtifact) throw Object.assign(new Error(`stag.ai has no method "${method}"`), { code: -32601 })
-        const artifactId = await api.publishArtifact(workspaceId, agentId, {
-          file: s(p.file, 1000),
-          title: s(p.title, 200),
-          description: typeof p.description === 'string' ? p.description.slice(0, 2000) : ''
-        })
-        return { id: artifactId }
-      }
       case 'browser.cookies': {
         const workspaceId = this.wsOn(id, s(p.workspaceId))
         const domain = s(p.domain, 253).toLowerCase().replace(/^\./, '')
@@ -892,7 +875,7 @@ export class PluginHost {
       sent++
       this.notifyWorker(e.manifest.id, 'onEvent', { event: ev })
     }
-    // Sự kiện dày (artifact, vault): không plugin nào nghe thì khỏi báo giao diện.
+    // Sự kiện dày (file, vault): không plugin nào nghe thì khỏi báo giao diện.
     if (sent) this.changed()
   }
 

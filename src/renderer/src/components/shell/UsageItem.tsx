@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { formatAgo, formatReset, pacePercent, usageLevel, type UsageLevel, type UsageWarning, type UsageWindow } from '@shared/claudeUsage'
+import type { CliAdapterId } from '@shared/types'
 import { useUi } from '../../store/ui'
 import { useT } from '../../i18n'
+import { LoginBox, SignOutConfirm, useCliLogin } from './AccountLogin'
 
 const LEVEL_COLOR: Record<UsageLevel, string> = {
   ok: 'var(--color-accent)',
@@ -90,6 +92,7 @@ export interface UsageSection {
 
 /** Những gì một mục usage cần để vẽ; Claude, Codex và Antigravity cùng một khuôn. */
 export interface UsageItemProps {
+  id: CliAdapterId
   name: string
   glyph: ReactNode
   status: 'loading' | 'ok' | 'signedOut' | 'error'
@@ -103,17 +106,20 @@ export interface UsageItemProps {
   plan: string
   fetchedAt: number | null
   error?: string
-  /** Cách đăng nhập, hiện trong bảng khi chưa đăng nhập. */
-  loginHint: ReactNode
+  /** 'signedOut' chỉ vì phiên hết hạn (Claude): vẫn còn tài khoản để đăng xuất. */
+  expired?: boolean
   refresh: () => Promise<void>
 }
 
 /** Mục usage ở thanh trạng thái (kiểu B "Hai vòng"): % từng giới hạn; bấm mở bảng chi tiết. */
-export function UsageItem({ name, glyph, status, rings, sections, warn, email, plan, fetchedAt, error, loginHint, refresh }: UsageItemProps): React.JSX.Element {
+export function UsageItem({ id, name, glyph, status, rings, sections, warn, email, plan, fetchedAt, error, expired, refresh }: UsageItemProps): React.JSX.Element {
   const t = useT()
   const openSettings = useUi((s) => s.openSettings)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  const login = useCliLogin(id)
+  /** Đang hỏi lại trước khi đăng xuất. */
+  const [confirm, setConfirm] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const btn = useRef<HTMLButtonElement>(null)
   const [pos, setPos] = useState<{ left: number; bottom: number } | null>(null)
@@ -131,6 +137,10 @@ export function UsageItem({ name, glyph, status, rings, sections, warn, email, p
   }, [open])
 
   useEffect(() => {
+    if (!open) setConfirm(false)
+  }, [open])
+
+  useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') setOpen(false)
@@ -140,6 +150,8 @@ export function UsageItem({ name, glyph, status, rings, sections, warn, email, p
   }, [open])
 
   const ok = status === 'ok'
+  const signingIn = login.phase === 'starting' || login.phase === 'waiting' || login.phase === 'finishing'
+  const canSignOut = login.phase === 'idle' && !confirm && (ok || status === 'error' || !!expired)
   const tNow = Math.max(now, fetchedAt ?? 0)
   const tip = ok
     ? rings
@@ -151,7 +163,9 @@ export function UsageItem({ name, glyph, status, rings, sections, warn, email, p
     : status === 'loading'
       ? t('usage.item.loading')
       : status === 'signedOut'
-        ? t('usage.item.signedOut', { name })
+        ? expired
+          ? t('usage.login.expired')
+          : t('usage.item.signedOut', { name })
         : error
           ? t('usage.item.failedWith', { error })
           : t('usage.item.failed')
@@ -186,7 +200,7 @@ export function UsageItem({ name, glyph, status, rings, sections, warn, email, p
             </span>
           ))
         ) : (
-          <span className="text-dim">{status === 'signedOut' ? t('usage.item.signIn', { name }) : status === 'loading' ? `${name}…` : `${name} —`}</span>
+          <span className="text-dim">{signingIn ? t('usage.login.barWaiting', { name }) : status === 'signedOut' ? (expired ? `${name} —` : t('usage.item.signIn', { name })) : status === 'loading' ? `${name}…` : `${name} —`}</span>
         )}
       </button>
       {open &&
@@ -203,17 +217,16 @@ export function UsageItem({ name, glyph, status, rings, sections, warn, email, p
                 <div className="min-w-0 flex-1">
                   <div className="font-semibold text-fg">{name}</div>
                   <div className="truncate text-[11px] text-dim">
-                    {email || (status === 'signedOut' ? t('usage.item.notSignedIn') : status === 'loading' ? t('usage.item.loading') : t('usage.item.account', { name }))}
+                    {email || (status === 'signedOut' ? t(expired ? 'usage.login.expired' : 'usage.item.notSignedIn') : status === 'loading' ? t('usage.item.loading') : t('usage.item.account', { name }))}
                   </div>
                 </div>
                 {plan && <span className="rounded-full bg-accent/12 px-[7px] py-0.5 text-[10.5px] font-semibold text-accent">{plan}</span>}
               </div>
 
-              {status === 'signedOut' && (
-                <div className="mx-1.5 my-1 rounded-md border border-wait/25 bg-wait/8 px-2.5 py-2 leading-[1.45] text-wait-text">
-                  {error ? `${error} ` : ''}
-                  {loginHint}
-                </div>
+              {confirm ? (
+                <SignOutConfirm id={id} name={name} close={() => setConfirm(false)} />
+              ) : (
+                (status === 'signedOut' || login.phase !== 'idle' || login.error) && <LoginBox id={id} login={login} canSignIn={status === 'signedOut'} hint={expired ? t('usage.login.expiredHint') : undefined} />
               )}
               {status === 'error' && (
                 <div className="mx-1.5 my-1 rounded-md border border-danger/25 bg-danger/10 px-2.5 py-2 leading-[1.45] text-danger-text">
@@ -246,6 +259,11 @@ export function UsageItem({ name, glyph, status, rings, sections, warn, email, p
                   {ok ? `${formatAgo(fetchedAt, tNow)}${error ? t('usage.item.lastFailed') : ''}` : ''}
                 </span>
                 <span className="flex-1" />
+                {canSignOut && (
+                  <button type="button" className={LINK} data-signout onClick={() => setConfirm(true)}>
+                    {t('usage.login.signOut')}
+                  </button>
+                )}
                 <button type="button" className={LINK} disabled={busy} onClick={() => void reload()}>
                   {busy ? t('usage.item.asking') : t('usage.item.refresh')}
                 </button>

@@ -10,8 +10,7 @@ const en: EnNamespace<typeof vi> = {
   'dropMain': 'Drop to make it the main cell',
   'dropSwap': 'Swap with {name}',
   'maximized': 'Maximized',
-  'restore': 'Restore',
-  'restoreTip': 'Esc / Ctrl+Shift+M'
+  'restore': 'Restore'
 }
 
 export default en

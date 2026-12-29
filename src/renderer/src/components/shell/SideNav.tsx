@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import type { PlainKey } from '@shared/i18n'
 import { useT } from '../../i18n'
+import type { HotkeyId } from '@shared/hotkeys'
+import { useKeyTip } from '../../store/hotkeys'
 import { pageTab, slotsOf, usePlugins } from '../../store/plugins'
 import { useSettings } from '../../store/settings'
 import { useUi } from '../../store/ui'
@@ -15,23 +17,20 @@ interface NavEntry {
   icon: IconName
   label: PlainKey
   tip: PlainKey
-  on: boolean
+  hotkey: HotkeyId
   go: () => void
 }
 
-/** Các mục đầu cột trái: Mới (tạo agent), Tìm kiếm, Sản phẩm, Vault, Hoạt động (nhật ký + bộ nhớ agent, tab `log`). */
+/** Các mục đầu cột trái: Mới (tạo agent), Tìm kiếm. Vault và Hoạt động không nằm ở đây (người dùng chọn): mở bằng Ctrl+3 / Ctrl+4, menu app, bảng lệnh. */
 function useNav(): NavEntry[] {
-  const tab = useUi((s) => (s.settings === null ? s.tab : null))
   const wsId = useActiveWorkspace()?.id
-  // Bấm lại mục đang mở = về màn hình agent (không còn nút riêng cho màn hình đó).
-  const view = (id: 'artifacts' | 'vault' | 'log'): Pick<NavEntry, 'on' | 'go'> => ({ on: tab === id, go: () => useUi.getState().setTab(tab === id ? 'agents' : id) })
   return [
     {
       id: 'new',
       icon: 'plus',
       label: 'shell.nav.new',
       tip: 'shell.nav.newTip',
-      on: false,
+      hotkey: 'newAgent',
       go: () => {
         // Chưa có workspace nào thì việc đầu tiên là tạo workspace.
         if (!wsId) return void startNewWorkspace()
@@ -39,16 +38,14 @@ function useNav(): NavEntry[] {
         useUi.getState().setNewAgent({ wsId })
       }
     },
-    { id: 'search', icon: 'search', label: 'shell.nav.search', tip: 'shell.nav.searchTip', on: false, go: () => useUi.getState().setPalette(true) },
-    { id: 'artifacts', icon: 'fdiff', label: 'shell.nav.artifacts', tip: 'shell.rail.artifacts', ...view('artifacts') },
-    { id: 'vault', icon: 'vault', label: 'shell.nav.vault', tip: 'shell.rail.vault', ...view('vault') },
-    { id: 'activity', icon: 'activity', label: 'shell.nav.activity', tip: 'shell.rail.log', ...view('log') }
+    { id: 'search', icon: 'search', label: 'shell.nav.search', tip: 'shell.nav.searchTip', hotkey: 'palette', go: () => useUi.getState().setPalette(true) }
   ]
 }
 
 /** Các mục đầu thanh bên: icon + chữ. */
 export function SideNav(): React.JSX.Element {
   const t = useT()
+  const keyTip = useKeyTip()
   return (
     <nav aria-label={t('shell.nav.label')} className="flex shrink-0 flex-col gap-0.5 pt-2 pr-2.5 pl-2">
       {useNav().map((n) => (
@@ -56,10 +53,9 @@ export function SideNav(): React.JSX.Element {
           key={n.id}
           type="button"
           onClick={n.go}
-          data-tip={t(n.tip)}
+          data-tip={keyTip(t(n.tip), n.hotkey)}
           data-tip-side="right"
-          aria-current={n.on ? 'page' : undefined}
-          className={`flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-fg ${n.on ? 'bg-panel-3' : 'hover:bg-panel-2'}`}
+          className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-fg hover:bg-panel-2"
         >
           <Icon name={n.icon} size={18} className="-mx-px" />
           <span className="min-w-0 truncate">{t(n.label)}</span>
@@ -72,6 +68,7 @@ export function SideNav(): React.JSX.Element {
 /** Hàng icon nhỏ ở đáy: Cài đặt, trang plugin. */
 export function SideFoot(): React.JSX.Element {
   const t = useT()
+  const keyTip = useKeyTip()
   const tab = useUi((s) => (s.settings === null ? s.tab : null))
   const settingsOpen = useUi((s) => s.settings !== null)
   const setTab = useUi((s) => s.setTab)
@@ -83,7 +80,7 @@ export function SideFoot(): React.JSX.Element {
   const pages = slotsOf(pluginItems, settingsValue, 'page', active?.id)
   return (
     <div className="flex shrink-0 flex-wrap gap-0.5 border-t border-line px-2 py-1.5">
-      <IconBtn on={settingsOpen} tip={t('shell.rail.settings')} onClick={() => (settingsOpen ? closeSettings() : openSettings())}>
+      <IconBtn on={settingsOpen} tip={keyTip(t('shell.rail.settings'), 'settings')} onClick={() => (settingsOpen ? closeSettings() : openSettings())}>
         <Icon name="gear" />
       </IconBtn>
       {pages.map(({ plugin, slot }) => {

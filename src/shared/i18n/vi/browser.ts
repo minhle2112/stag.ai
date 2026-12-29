@@ -12,8 +12,8 @@ export default {
   'pane.resizeTip': 'Kéo để đổi độ rộng · nhấp đúp để về mặc định',
 
   // Nút Soi / Bình luận trên thanh địa chỉ
-  'inspect.on': 'Bật Soi (Ctrl+Shift+C)',
-  'inspect.off': 'Tắt Soi (Ctrl+Shift+C)',
+  'inspect.on': 'Bật Soi',
+  'inspect.off': 'Tắt Soi',
   'comments.hide': 'Ẩn bình luận',
   'comments.fresh': '{count} trả lời mới',
   'comments.drafts': '{count} chờ gửi',
@@ -23,7 +23,7 @@ export default {
   'nav.back': 'Lùi',
   'nav.forward': 'Tới',
   'nav.reload': 'Tải lại',
-  'nav.zoomReset': 'Về cỡ 100% · Ctrl+0',
+  'nav.zoomReset': 'Về cỡ 100%',
   'nav.urlPlaceholder': 'Nhập URL',
   'devtools.close': 'Đóng DevTools',
   'devtools.open': 'Mở DevTools',
@@ -50,8 +50,8 @@ export default {
   'newTab.opensWhenReady': 'Trang tự mở khi cổng {port} sẵn sàng.',
   'newTab.hint': 'Gõ địa chỉ ở trên, ví dụ {example}. Agent cũng mở tab ở đây khi dùng trình duyệt.',
   'newTab.projectDev': 'Dev server của dự án →',
-  'newTab.savedIntro': 'Dev server của dự án. Lệnh chạy trong một ô terminal trong lưới khi bạn chọn.',
-  'newTab.detectedIntro': 'Đã phát hiện dev server. Lệnh chạy trong một ô terminal trong lưới khi bạn chọn.',
+  'newTab.savedIntro': 'Dev server của dự án. Lệnh chạy trong một terminal ở khung bên khi bạn chọn.',
+  'newTab.detectedIntro': 'Đã phát hiện dev server. Lệnh chạy trong một terminal ở khung bên khi bạn chọn.',
   'newTab.port': 'cổng {port}',
   'newTab.running': '· đang chạy',
   'newTab.saved': '· đã lưu',
@@ -61,9 +61,9 @@ export default {
 
   // Lỗi khởi động dev server (main/devServer.ts → tab Browser)
   'dev.cancelled': 'Đã huỷ.',
-  'dev.cellDeleted': 'Ô terminal của dev server đã bị xoá.',
+  'dev.cellDeleted': 'Terminal của dev server đã bị xoá.',
   'dev.closed': 'Terminal đã đóng trước khi cổng {port} mở.',
-  'dev.noCell': 'Ô terminal chưa mở được (mở workspace này ở tab Agent một lần rồi thử lại).',
+  'dev.noCell': 'Terminal chưa mở được (mở workspace này ở tab Agent một lần rồi thử lại).',
   'dev.failed': 'Lệnh lỗi: {error}',
-  'dev.timeout': 'Chờ {minutes} phút mà cổng {port} chưa mở. Xem log trong ô terminal; cổng trong {file} có đúng không?'
+  'dev.timeout': 'Chờ {minutes} phút mà cổng {port} chưa mở. Xem log trong terminal; cổng trong {file} có đúng không?'
 } as const

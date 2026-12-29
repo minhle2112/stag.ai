@@ -8,7 +8,7 @@ import { KindCard } from './parts'
 /** Một lựa chọn "Loại": adapter có sẵn, hoặc adapter ngoài (key `ext:<id>`). */
 export interface KindOption {
   key: string
-  kind: AgentKind
+  kind: Exclude<AgentKind, 'terminal'>
   adapterId?: string
   label: string
   hint: string

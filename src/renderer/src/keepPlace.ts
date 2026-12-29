@@ -1,5 +1,5 @@
 // File đang xem bị sửa từ bên ngoài (agent, Obsidian…): giữ đúng đoạn chữ đang đọc, dù có dòng thêm / bớt ở phía trên.
-import { lcsPairs } from '@shared/artifacts'
+import { lcsPairs } from '@shared/text'
 import { findLineEl } from './components/vault/scroll'
 
 export interface LineChange {

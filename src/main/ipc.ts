@@ -3,7 +3,7 @@ import { IPC, type AppInfo, type PtySpawnOptions } from '@shared/ipc'
 import { t } from '@shared/i18n'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { copyFile, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { connectorSecrets, OAUTH_SECRET_PREFIX, parseMcpJson } from '@shared/connectors'
 import { CLI_ADAPTERS } from '@shared/settings'
 import type { ApprovalDecision, CliAdapterId, ConnectRequest, ConnectResult, Connector, ConnectorImport, ConnectorTestResult, SkillImportResult, SkillsList } from '@shared/types'
@@ -21,13 +21,11 @@ import type { AdapterInstallRequest, AppMeta, InstalledAdapterPatch, AppSettings
 import type { AdapterService } from './adapters'
 import type { AgentService } from './agents'
 import type { ExternalAdapterStore } from './externalAdapters'
-import { artifactPath, isRunnableFile, MEDIA_KEY, type ArtifactLog } from './artifacts'
-import { artifactThumb } from './artifactThumb'
+import { fileThumb } from './fileThumb'
+import { isRunnableFile, MEDIA_KEY, projectPath, readFileBytes, readFileText, statFiles } from './projectFiles'
 import { readForEdit, writeEdit } from './fileEdit'
 import { allFiles, changes, diff, listDir, searchText } from './files'
 import { today } from './fsutil'
-import type { ArtifactStore } from './artifactStore'
-import type { CommentAnchor } from '@shared/artifacts'
 import type { ChangeStatus } from '@shared/files'
 import type { Board } from './board'
 import type { BrowserService } from './browser'
@@ -37,6 +35,7 @@ import type { PtyManager } from './pty'
 import type { SettingsStore } from './settings'
 import { detectShells } from './shells'
 import { prepareUserTemplates } from './templates'
+import { trustClaudeFolder } from './trust'
 import { createNote, inspectVaultDir, readNote, vaultTree, writeNote } from './vault'
 import type { VaultActivityLog } from './vaultActivity'
 import { VaultIndexer, VaultWatchers } from './vaultIndex'
@@ -51,7 +50,7 @@ import { AI_FIX_SECRET, type VoiceAiInfo, type VoiceCloudInfo } from '@shared/vo
 
 const vaultWatchers = new VaultWatchers()
 
-export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents: AgentService, board: Board, browser: BrowserService, settings: SettingsStore, activity: VaultActivityLog, artifacts: ArtifactLog, notifier: Notifier, adapters: AdapterService, external: ExternalAdapterStore, secrets: SecretStore, oauth: OAuthService, approvals: ApprovalQueue, skills: SkillLibrary, plugins: PluginHost, vaultIndexer: VaultIndexer, dev: DevServerService, products: ArtifactStore): void {
+export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents: AgentService, board: Board, browser: BrowserService, settings: SettingsStore, activity: VaultActivityLog, notifier: Notifier, adapters: AdapterService, external: ExternalAdapterStore, secrets: SecretStore, oauth: OAuthService, approvals: ApprovalQueue, skills: SkillLibrary, plugins: PluginHost, vaultIndexer: VaultIndexer, dev: DevServerService): void {
   ipcMain.handle(IPC.appInfo, (): AppInfo => ({ cwd: process.cwd(), platform: process.platform }))
 
   // Nút cửa sổ tự vẽ ở thanh tiêu đề. Đóng đi qua win.close() để vẫn theo "Bấm ×" (thu xuống khay / thoát).
@@ -92,6 +91,11 @@ export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents
     return r.canceled ? null : inspectVaultDir(r.filePaths[0], projectPath)
   })
   ipcMain.handle(IPC.wsCreate, (_e, req: CreateWorkspaceRequest) => workspaces.create(req, cliEnv('claude')))
+  ipcMain.handle(IPC.wsTrust, async (_e, id: string) => {
+    const ws = await workspaces.update(id, (w) => ({ ...w, trusted: true }))
+    await trustClaudeFolder(ws.path, homedir(), cliEnv('claude'))
+    return ws
+  })
   ipcMain.handle(IPC.wsRemove, async (_e, id: string) => {
     const agentIds = (await agents.snapshot(id)).agents.map((a) => a.id)
     await agents.removeWorkspace(id)
@@ -122,7 +126,6 @@ export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents
   ipcMain.handle(IPC.agentStart, (e, req: StartAgentRequest) => agents.start(e.sender, req))
   ipcMain.handle(IPC.agentBroadcast, (_e, req: BroadcastRequest) => agents.broadcast(req))
   ipcMain.handle(IPC.vaultCleanIndex, (_e, workspaceId: unknown) => agents.cleanIndexNow(typeof workspaceId === 'string' ? workspaceId : null))
-  ipcMain.handle(IPC.agentSetCell, (_e, agentId: string, cell: 'cli' | 'chat') => agents.setCell(agentId, cell))
   ipcMain.handle(IPC.chatSnapshot, (_e, agentId: string) => agents.chatSnapshot(agentId))
   ipcMain.handle(IPC.chatSend, (e, req: ChatSendRequest) => agents.chatSend(req, e.sender))
   ipcMain.handle(IPC.chatSideClose, (e, agentId: string) => agents.side.close(agentId, e.sender))
@@ -139,7 +142,7 @@ export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents
     return dir
   })
   ipcMain.handle(IPC.agentStop, (_e, agentId: string) => agents.stop(agentId))
-  ipcMain.handle(IPC.agentRelease, (_e, agentId: string, to: 'cli' | 'chat') => agents.release(agentId, to))
+  ipcMain.handle(IPC.agentNewSession, (_e, agentId: string) => agents.newSession(agentId))
   ipcMain.handle(IPC.agentExport, async (e, agentId: unknown, to: unknown) => {
     const { name, text } = await agents.exportChat(String(agentId))
     if (to !== 'file') {
@@ -198,22 +201,20 @@ export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents
   ipcMain.handle(IPC.vaultWatch, (e, vaultPath: string) => vaultWatchers.watch(vaultPath, e.sender))
   ipcMain.handle(IPC.settingsGet, () => settings.get())
   ipcMain.handle(IPC.settingsSet, (_e, patch: AppSettingsPatch) => settings.setApp(patch))
-  ipcMain.handle(IPC.artifactList, (_e, workspaceId: string) => artifacts.list(ws(workspaceId)))
   ipcMain.handle(IPC.mediaKey, () => MEDIA_KEY)
   ipcMain.handle(IPC.frameSave, (_e, data: string) => savePasted(Buffer.from(String(data), 'base64'), 'scene', 'jpg'))
-  ipcMain.handle(IPC.artifactStat, (_e, workspaceId: string, rels: string[]) => artifacts.stat(ws(workspaceId), rels))
-  ipcMain.handle(IPC.artifactText, (_e, workspaceId: string, rel: string, max?: number) => artifacts.text(ws(workspaceId), rel, max))
-  ipcMain.handle(IPC.artifactBytes, (_e, workspaceId: string, rel: string) => artifacts.bytes(ws(workspaceId), rel))
-  ipcMain.handle(IPC.artifactThumb, async (_e, workspaceId: string, rel: string) => artifactThumb(await artifactPath(ws(workspaceId), rel, true)))
-  ipcMain.handle(IPC.artifactForget, (_e, workspaceId: string, rel: string) => artifacts.forget(ws(workspaceId), rel))
-  ipcMain.handle(IPC.artifactOpen, async (_e, workspaceId: string, rel: string) => {
-    const full = await artifactPath(ws(workspaceId), rel)
+  ipcMain.handle(IPC.filesStat, (_e, workspaceId: string, rels: string[]) => statFiles(ws(workspaceId), rels))
+  ipcMain.handle(IPC.filesText, (_e, workspaceId: string, rel: string, max?: number) => readFileText(ws(workspaceId), rel, max))
+  ipcMain.handle(IPC.filesBytes, (_e, workspaceId: string, rel: string) => readFileBytes(ws(workspaceId), rel))
+  ipcMain.handle(IPC.filesThumb, async (_e, workspaceId: string, rel: string) => fileThumb(await projectPath(ws(workspaceId), rel, true)))
+  ipcMain.handle(IPC.filesOpen, async (_e, workspaceId: string, rel: string) => {
+    const full = await projectPath(ws(workspaceId), rel)
     // Chương trình / script: chỉ chỉ ra trong Explorer, không chạy.
     if (isRunnableFile(full)) return shell.showItemInFolder(full)
     const err = await shell.openPath(full)
     if (err) throw new Error(err)
   })
-  ipcMain.handle(IPC.artifactReveal, async (_e, workspaceId: string, rel: string) => shell.showItemInFolder(await artifactPath(ws(workspaceId), rel)))
+  ipcMain.handle(IPC.filesReveal, async (_e, workspaceId: string, rel: string) => shell.showItemInFolder(await projectPath(ws(workspaceId), rel)))
   // Khung bên: Files, Changes (đường dẫn tính từ gốc workspace, files.ts chặn đường dẫn ra ngoài).
   const relArg = (v: unknown): string => {
     if (typeof v !== 'string') throw new Error(t('app.error.outsideProject'))
@@ -230,32 +231,6 @@ export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents
   ipcMain.handle(IPC.filesWrite, (_e, workspaceId: string, rel: unknown, text: unknown, base: unknown) => {
     if (typeof text !== 'string' || (base !== null && typeof base !== 'string')) throw new Error(t('files.notEditable'))
     return writeEdit(ws(workspaceId), relArg(rel), text, base)
-  })
-  // Tab Sản phẩm.
-  ipcMain.handle(IPC.productList, (_e, workspaceId: string) => products.snapshot(ws(workspaceId)))
-  ipcMain.handle(IPC.productBlocks, (_e, workspaceId: string, id: string, v: number) => products.blocks(ws(workspaceId), id, v))
-  ipcMain.handle(IPC.productSeen, (_e, workspaceId: string, id: string) => products.markSeen(ws(workspaceId), id))
-  ipcMain.handle(IPC.productComment, (_e, workspaceId: string, id: string, input: { v: number; anchor: CommentAnchor; text: string; send: boolean }) =>
-    products.addComment(ws(workspaceId), id, { v: Number(input?.v) || 1, anchor: input?.anchor, text: String(input?.text ?? ''), send: !!input?.send })
-  )
-  ipcMain.handle(IPC.productEditDraft, (_e, workspaceId: string, cid: string, text: string) => products.editDraft(ws(workspaceId), cid, text))
-  ipcMain.handle(IPC.productDeleteDraft, (_e, workspaceId: string, cid: string) => products.deleteDraft(ws(workspaceId), cid))
-  ipcMain.handle(IPC.productSendDrafts, (_e, workspaceId: string, id: string) => products.sendDrafts(ws(workspaceId), id))
-  ipcMain.handle(IPC.productSay, (_e, workspaceId: string, cid: string, text: string) => products.say(ws(workspaceId), cid, text))
-  ipcMain.handle(IPC.productClose, (_e, workspaceId: string, cid: string) => products.close(ws(workspaceId), cid))
-  ipcMain.handle(IPC.productUnsend, (_e, workspaceId: string, cid: string) => products.unsend(ws(workspaceId), cid))
-  ipcMain.handle(IPC.productHide, (_e, workspaceId: string, id: string) => products.hide(ws(workspaceId), id))
-  // "Lưu bản chụp ra file…" (file gốc đã bị xoá): chép bản chụp ra chỗ người dùng chọn.
-  ipcMain.handle(IPC.productSaveAs, async (e, workspaceId: string, snapshot: string) => {
-    const w = ws(workspaceId)
-    if (!/^\.stag\/artifacts\/a\d+\/[^/]+$/.test(String(snapshot))) throw new Error(t('app.error.notSnapshot'))
-    const src = await artifactPath(w, snapshot)
-    const win = BrowserWindow.fromWebContents(e.sender)
-    const opts = { defaultPath: join(w.path, basename(snapshot)) }
-    const r = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
-    if (r.canceled || !r.filePath) return false
-    await copyFile(src, r.filePath)
-    return true
   })
   ipcMain.handle(IPC.vaultUnwatch, (e, vaultPath: string) => vaultWatchers.unwatch(vaultPath, e.sender))
   ipcMain.handle(IPC.settingsOverride, (_e, level: OverrideLevel, id: string, patch: SettingsOverridesPatch) => {

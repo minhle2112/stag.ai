@@ -32,7 +32,7 @@ export function DiffView({ wsId, file, rev, onLoaded }: { wsId: string; file: Ch
     let alive = true
     const run = async (): Promise<void> => {
       // Lấy giờ sửa TRƯỚC khi đọc diff: file đổi giữa chừng thì lần kiểm sau thấy khác và đọc lại.
-      const stat = await window.stag.artifacts.stat(wsId, [rel]).catch(() => ({}) as Record<string, null>)
+      const stat = await window.stag.files.stat(wsId, [rel]).catch(() => ({}) as Record<string, null>)
       const next = await window.stag.files.diff(wsId, { rel, status, ...(from ? { from } : {}) })
       if (!alive) return
       onLoaded(rel, stat[rel]?.mtime ?? '')

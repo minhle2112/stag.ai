@@ -1,7 +1,7 @@
 // Mô hình hội thoại của ô chat: biến từng dòng stdout của `claude -p --output-format stream-json
 // --include-partial-messages` thành danh sách `ChatItem` + `ChatState` (shared/chat.ts). Thuần dữ liệu, không I/O,
 // để thử bằng chuỗi sự kiện thật (xem protocol.test.ts).
-import { CHAT_IMAGES_KEPT, CHAT_OUTPUT_MAX, type ChatBlock, type ChatImage, type ChatItem, type ChatState, type ChatTask } from '@shared/chat'
+import { CHAT_IMAGES_KEPT, CHAT_OUTPUT_MAX, type ChatBlock, type ChatImage, type ChatItem, type ChatState, type ChatTask, type ChatWorkflow, type ChatWorkflowAgent } from '@shared/chat'
 import type { PermissionMode } from '@shared/types'
 import { t as tr } from '@shared/i18n'
 
@@ -180,8 +180,50 @@ export function stripImages(blocks: ChatBlock[], budget: number): { blocks: Chat
 }
 
 function taskKind(type: string, agentType: string): ChatTask['kind'] {
+  if (/workflow/.test(type)) return 'workflow'
   if (agentType || /agent|teammate/.test(type)) return 'agent'
   return /bash|shell/.test(type) ? 'shell' : 'other'
+}
+
+/** Agent của một workflow giữ lại để hiện; nhiều hơn thì chỉ đếm. */
+const WORKFLOW_AGENTS_KEPT = 200
+
+/** `workflow_progress` (danh sách đầy đủ mỗi lần): các giai đoạn, rồi từng agent. */
+function workflowProgress(list: unknown[]): Pick<ChatWorkflow, 'phases' | 'agents' | 'more'> {
+  const rows = list.filter(isObj)
+  const heads = rows.filter((x) => x.type === 'workflow_phase')
+  const all = rows
+    .filter((x) => x.type === 'workflow_agent')
+    .map((x, i): ChatWorkflowAgent => {
+      const error = str(x.error).trim()
+      const result = str(x.resultPreview).trim() || error
+      // Dừng workflow: CLI vẫn ghi "error" cho agent dở dang, chỉ khác ở lý do (2.1.358).
+      const state = /^stopped because/i.test(error) ? 'stopped' : str(x.state)
+      return {
+        id: num(x.index) ?? i + 1,
+        label: str(x.label) || `#${num(x.index) ?? i + 1}`,
+        phase: heads.findIndex((h) => h.index === x.phaseIndex),
+        state: /done|complete|success/.test(state) ? 'done' : /fail|error/.test(state) ? 'failed' : /stop|kill|cancel|skip/.test(state) ? 'stopped' : num(x.startedAt) ? 'running' : 'queued',
+        model: str(x.model) || undefined,
+        tokens: num(x.tokens),
+        tools: num(x.toolCalls),
+        startedAt: num(x.startedAt),
+        ms: num(x.durationMs),
+        result: result ? result.slice(0, 300) : undefined
+      }
+    })
+  const more = all.length - WORKFLOW_AGENTS_KEPT
+  return { phases: heads.map((h) => str(h.title)), agents: all.slice(0, WORKFLOW_AGENTS_KEPT), more: more > 0 ? more : undefined }
+}
+
+/** Workflow đã dừng: agent còn dở không bao giờ báo xong nữa. */
+const settleWorkflow = (w: ChatWorkflow): ChatWorkflow =>
+  w.status === 'running' ? w : { ...w, agents: w.agents.map((a) => (a.state === 'running' || a.state === 'queued' ? { ...a, state: 'stopped' } : a)) }
+
+/** Tiến trình thoát: workflow đang chạy dừng theo. */
+function stopWorkflows(blocks: ChatBlock[]): ChatBlock[] {
+  if (!blocks.some((b) => b.type === 'tool' && b.workflow?.status === 'running')) return blocks
+  return blocks.map((b) => (b.type === 'tool' && b.workflow?.status === 'running' ? { ...b, workflow: settleWorkflow({ ...b.workflow, status: 'stopped', endedAt: Date.now() }) } : b))
 }
 
 function taskStatus(v: unknown): ChatTask['status'] | undefined {
@@ -346,7 +388,7 @@ export class ChatModel {
     const out: ChatItem[] = []
     for (const it of this.items) {
       if (it.kind === 'assistant') {
-        const blocks = closeTools(it.blocks, true)
+        const blocks = stopWorkflows(closeTools(it.blocks, true))
         if (!it.streaming && blocks === it.blocks) continue
         const next: AssistantItem = { ...it, streaming: false, blocks }
         this.put(next)
@@ -565,7 +607,8 @@ export class ChatModel {
         kind: taskKind(str(ev.task_type), agentType),
         description: str(ev.description),
         agentType: agentType || undefined,
-        background: ev.is_backgrounded === true,
+        // Workflow luôn chạy nền (sự kiện của nó không có is_backgrounded).
+        background: ev.is_backgrounded === true || str(ev.task_type) === 'local_workflow',
         // Agent con đã xong được gọi lại (nhắn tiếp): cùng id, chạy lại từ đầu.
         status: 'running'
       }, out)
@@ -573,10 +616,12 @@ export class ChatModel {
         const changed = this.patchTool(toolUseId, (b) => (b.taskId === id ? b : { ...b, taskId: id }))
         if (changed) out.changed.push(changed)
       }
+      this.syncWorkflow(id, ev, out)
     } else if (sub === 'task_progress' && id) {
       const cur = this.state.tasks?.find((x) => x.id === id)
       // Tiến độ tới muộn của tác vụ đã đóng: bỏ.
       if (cur?.status === 'running') this.putTaskRow(id, { activity: str(ev.description) || str(ev.last_tool_name) || undefined, ...counts }, out)
+      if (cur?.status === 'running') this.syncWorkflow(id, ev, out)
     } else if (sub === 'task_updated' && id) {
       const p = isObj(ev.patch) ? ev.patch : {}
       if (!this.state.tasks?.some((x) => x.id === id)) return
@@ -586,11 +631,13 @@ export class ChatModel {
         description: str(p.description) || undefined,
         background: typeof p.is_backgrounded === 'boolean' ? p.is_backgrounded : undefined
       }, out)
+      this.syncWorkflow(id, ev, out)
     } else if (sub === 'task_notification' && id) {
       const cur = this.state.tasks?.find((x) => x.id === id)
       if (!cur) return
       const summary = str(ev.summary)
       this.putTaskRow(id, { status: taskStatus(ev.status) ?? 'completed', summary: summary && summary !== cur.description ? summary : undefined, ...counts }, out)
+      this.syncWorkflow(id, ev, out)
     } else if (sub === 'background_tasks_changed' && Array.isArray(ev.tasks)) {
       // Danh sách đầy đủ các tác vụ nền đang chạy (tới trước task_started): thiếu thì thêm, vắng mặt thì đã xong.
       const live = new Set<string>()
@@ -603,8 +650,35 @@ export class ChatModel {
           ...(known ? {} : { kind: taskKind(str(x.task_type), str(x.subagent_type)), description: str(x.description), startedAt: num(x.start_time) })
         }, out)
       }
-      for (const x of this.state.tasks ?? []) if (x.background && x.status === 'running' && !live.has(x.id)) this.putTaskRow(x.id, { status: 'completed' }, out)
+      for (const x of this.state.tasks ?? []) {
+        if (!x.background || x.status !== 'running' || live.has(x.id)) continue
+        this.putTaskRow(x.id, { status: 'completed' }, out)
+        this.syncWorkflow(x.id, {}, out)
+      }
     }
+  }
+
+  /** Chép trạng thái (và tiến độ, nếu sự kiện có) của một workflow vào tool đã mở nó: thẻ workflow trong hội thoại vẽ từ đó. */
+  private syncWorkflow(id: string, ev: Json, out: Ingested): void {
+    const task = this.state.tasks?.find((x) => x.id === id)
+    if (task?.kind !== 'workflow' || !task.toolUseId) return
+    const changed = this.patchTool(task.toolUseId, (b) => {
+      const cur = b.workflow
+      const next: ChatWorkflow = {
+        name: str(ev.workflow_name) || cur?.name || '',
+        description: task.description || cur?.description,
+        phases: cur?.phases ?? [],
+        agents: cur?.agents ?? [],
+        more: cur?.more,
+        ...(Array.isArray(ev.workflow_progress) ? workflowProgress(ev.workflow_progress) : {}),
+        status: task.status,
+        startedAt: task.startedAt,
+        endedAt: task.endedAt,
+        tokens: task.tokens
+      }
+      return { ...b, workflow: settleWorkflow(next) }
+    })
+    if (changed) out.changed.push(changed)
   }
 
   /** Thêm / sửa một tác vụ (trường undefined = giữ nguyên); giữ mọi tác vụ đang chạy và vài tác vụ vừa xong. */

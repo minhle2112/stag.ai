@@ -389,8 +389,8 @@ function MoreMenu({ ws, rel }: { ws: Workspace; rel: string }): React.JSX.Elemen
         <Popover anchor={btn.current} onClose={() => setOpen(false)}>
           <Menu
             items={[
-              { label: t('files.openDefault'), run: run(() => window.stag.artifacts.open(ws.id, rel)) },
-              { label: t('files.reveal'), run: run(() => window.stag.artifacts.reveal(ws.id, rel)) },
+              { label: t('files.openDefault'), run: run(() => window.stag.files.open(ws.id, rel)) },
+              { label: t('files.reveal'), run: run(() => window.stag.files.reveal(ws.id, rel)) },
               { label: t('files.copyPath'), run: run(() => navigator.clipboard.writeText(abs)) }
             ]}
           />

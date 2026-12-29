@@ -47,7 +47,6 @@ const CAPABILITY_LABELS = {
   'webhooks.receive': 'plugins.cap.webhooks.receive',
   'files.read': 'plugins.cap.files.read',
   'http.outbound': 'plugins.cap.http.outbound',
-  'artifacts.publish': 'plugins.cap.artifacts.publish',
   'browser.cookies': 'plugins.cap.browser.cookies'
 } as const satisfies Record<string, PlainKey>
 export const PLUGIN_CAPABILITIES = liveLabels(CAPABILITY_LABELS)
@@ -120,7 +119,7 @@ export interface PluginTool {
  * - Nút: `sidebar` = mục ở thanh bên; `globalToolbarButton` = nút trên thanh trên cùng; `agentMenu` = mục trong menu ⋯
  *   của agent. Bấm → `open` (mở URL, mẫu có {config.x} / {workspace.name} / {workspace.path} / {agent.name} /
  *   {agent.id}) hoặc `action` (gọi performAction của worker).
- * - Trang (khung cách ly, file trong thư mục `entrypoints.ui`): `page` = tab riêng cạnh Kanban / Agents / Artifacts;
+ * - Trang (khung cách ly, file trong thư mục `entrypoints.ui`): `page` = tab riêng cạnh Agents;
  *   `settingsPage` = tab riêng trong trang plugin ở Cài đặt → Plugin; `dashboardWidget` = ô trong lưới agent (người dùng
  *   thêm từ nút "+ Widget" của lưới). `path` = file HTML trong thư mục đó.
  * - `statusBarItem` = chữ ngắn trên thanh trạng thái dưới cùng (quyền ui.action.register). Chữ = displayName, hoặc

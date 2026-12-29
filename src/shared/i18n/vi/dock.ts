@@ -28,7 +28,7 @@ export default {
   'video.noAgent': 'Workspace này chưa có agent nào để hỏi.',
   'ask.attach': 'Đưa vào chat',
   'ask.ask': 'Hỏi agent',
-  'ask.attachTo': 'Đưa vào ô soạn tin của {name} · Ctrl+L',
+  'ask.attachTo': 'Đưa vào ô soạn tin của {name}',
   'ask.placeholder': 'Hỏi hoặc nhờ sửa đoạn này…',
   'ask.send': 'Gửi cho {name} · Enter',
   'ask.add': 'Thêm vào chat',

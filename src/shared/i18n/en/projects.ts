@@ -87,12 +87,12 @@ const en: EnNamespace<typeof vi> = {
   },
   'delete.trash': 'Recycle Bin',
   'delete.dirty': { one: '{count} modified file is not committed.', other: '{count} modified files are not committed.' },
-  'delete.notesKept': 'The note {note} and each agent\'s note in {agents} are always kept. Old artifacts and log entries stay viewable, labeled "{root}".',
+  'delete.notesKept': 'The note {note} and each agent\'s note in {agents} are always kept. Old log entries stay viewable, labeled "{root}".',
   'delete.trashFailed': "Couldn't move {dir} to the Recycle Bin: {message}. Nothing was deleted (close any program using files in it and try again).",
 
   // Project tab strip + bar
   'tabs.rootTip': 'Workspace root folder · agents here see every project',
-  'tabs.newTip': 'New project · Ctrl+Shift+P',
+  'tabs.newTip': 'New project',
   'bar.root': '{root} · root folder',
   'bar.openFolder': 'Open folder {path}',
   'bar.rootNote': 'Agents here work at workspace level: they see every project and can assign work to every team.',

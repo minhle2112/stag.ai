@@ -242,7 +242,7 @@ export class ProjectService {
 
   /**
    * Xoá project: dừng và xoá mọi agent của nó (note agent và note project giữ nguyên), bỏ canvas của nó; `deleteFolder`
-   * → thư mục code vào Thùng rác của Windows. Sản phẩm / nhật ký cũ gắn project này hiện là "Chung".
+   * → thư mục code vào Thùng rác của Windows. Nhật ký cũ gắn project này hiện là "Chung".
    */
   async remove(workspaceId: string, projectId: string, deleteFolder: boolean): Promise<Workspace> {
     const ws = this.ws(workspaceId)

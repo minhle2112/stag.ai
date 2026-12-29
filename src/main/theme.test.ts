@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({ ipcMain: { handle: () => {}, on: () => {} }, nativeTheme: { themeSource: 'system', shouldUseDarkColors: true, on: () => {} } }))
 
-import { parseAppsUseLightTheme, planClaudeTheme, setJsonKey } from './theme'
+import { setJsonKey } from './fsutil'
+import { parseAppsUseLightTheme, planClaudeTheme } from './theme'
 import { flipTheme, resolveTheme, themeState } from '@shared/theme'
 
 describe('planClaudeTheme', () => {

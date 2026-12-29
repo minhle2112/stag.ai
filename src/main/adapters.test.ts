@@ -2,8 +2,7 @@ import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { AdapterService, claudeLogin, codexConfigModel, codexLogin, codexModels, compactArgs, compactEnv, independentSessionEnv, modelArgs, runCli } from './adapters'
-import { codexArgs } from './codex'
+import { AdapterService, claudeLogin, codexConfigModel, codexLogin, codexModels, compactEnv, independentSessionEnv, modelArgs, runCli } from './adapters'
 
 describe('modelArgs', () => {
   it('trống → không thêm cờ', () => {
@@ -19,21 +18,6 @@ describe('modelArgs', () => {
   it('Antigravity: --model / --effort như agy --help', () => {
     expect(modelArgs('antigravity', { model: '', effort: '' })).toEqual([])
     expect(modelArgs('antigravity', { model: 'gemini-3-pro', effort: 'max' })).toEqual(['--model', 'gemini-3-pro', '--effort', 'max'])
-  })
-})
-
-describe('codexArgs + tham số người dùng', () => {
-  const base = { rules: 'r', mcpUrl: 'http://x/mcp', hookUrl: 'http://x/hook', permissionMode: 'default' as const }
-
-  it('đứng trước lời mở (lời mở phải là tham số cuối)', () => {
-    const args = codexArgs({ ...base, prompt: 'Start', userArgs: ['-m', 'gpt-5.6-terra'] })
-    expect(args.slice(-4)).toEqual(['-m', 'gpt-5.6-terra', '--', 'Start'])
-  })
-
-  it('resume: vẫn có tham số người dùng, không có lời mở', () => {
-    const args = codexArgs({ ...base, resumeId: 'abc', prompt: 'Start', userArgs: ['--foo'] })
-    expect(args.slice(0, 2)).toEqual(['resume', 'abc'])
-    expect(args.at(-1)).toBe('--foo')
   })
 })
 
@@ -140,16 +124,10 @@ describe('Antigravity: mức suy nghĩ hợp với model', () => {
   })
 })
 
-describe('tự nén: compactArgs / compactEnv', () => {
-  it('mỗi CLI một cách; 0 = không truyền gì', () => {
-    expect(compactArgs('codex', 200_000)).toEqual(['-c', 'model_auto_compact_token_limit=200000'])
-    expect(compactEnv('claude', 200_000)).toEqual({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000' })
-    expect(compactEnv('antigravity', 200_000)).toEqual({ AGY_CLI_AUTO_COMPACT_OVERRIDE: '200000' })
-    expect(compactArgs('claude', 200_000)).toEqual([])
-    expect(compactEnv('codex', 200_000)).toEqual({})
-    for (const id of ['claude', 'codex', 'antigravity'] as const) {
-      expect(compactArgs(id, 0)).toEqual([])
-      expect(compactEnv(id, 0)).toEqual({})
-    }
+describe('tự nén: compactEnv', () => {
+  it('chỉ Claude nhận ngưỡng; 0 = không truyền gì', () => {
+    expect(compactEnv('claude', 400_000)).toEqual({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '400000' })
+    expect(compactEnv('claude', 0)).toEqual({})
+    for (const id of ['codex', 'antigravity'] as const) expect(compactEnv(id, 400_000)).toEqual({})
   })
 })

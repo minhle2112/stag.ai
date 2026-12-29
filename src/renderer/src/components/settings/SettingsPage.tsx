@@ -12,6 +12,7 @@ import { SkillsSection } from './SkillsSection'
 import { PluginsSection } from './PluginsSection'
 import { GeneralSection } from './GeneralSection'
 import { AppearanceSection } from './AppearanceSection'
+import { HotkeysSection } from './HotkeysSection'
 import { CompactSection } from './CompactSection'
 import { ScopeSection } from './ScopeSection'
 import { AgentApiSection } from './AgentApiSection'
@@ -35,6 +36,7 @@ const NAV: NavItem[][] = [
   [
     { id: 'general', label: 'settings.nav.general', icon: 'gear' },
     { id: 'appearance', label: 'settings.nav.appearance', icon: 'palette' },
+    { id: 'hotkeys', label: 'settings.nav.hotkeys', icon: 'keyboard' },
     { id: 'voice', label: 'settings.nav.voice', icon: 'mic' }
   ],
   [
@@ -125,6 +127,8 @@ function Section({ id }: { id: SettingsSection }): React.JSX.Element {
       return <GeneralSection />
     case 'appearance':
       return <AppearanceSection />
+    case 'hotkeys':
+      return <HotkeysSection />
     case 'adapters':
       return <AdaptersSection />
     case 'connectors':

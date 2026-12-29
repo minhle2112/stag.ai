@@ -1,14 +1,14 @@
-// Nội dung file đang mở của tab Files: chọn cách xem theo loại file (dùng lại bộ xem của tab Sản phẩm), tự đọc lại khi file
+// Nội dung file đang mở của tab Files: chọn cách xem theo loại file (bộ xem ở components/preview), tự đọc lại khi file
 // đổi trên đĩa mà giữ chỗ đang cuộn.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Workspace } from '@shared/types'
 import { useLocale, useT } from '../../i18n'
 import { openPane, type FileTab } from '../../store/dock'
-import { CodeView, LINE_H } from '../artifacts/CodeView'
-import { DocxView, FontView, HtmlView, ImageView, Note, OtherView, PdfView, PptxView, SheetView, ZipView } from '../artifacts/previewers'
-import { extOf, fileUrl, previewKind } from '../artifacts/stacks'
+import { CodeView, LINE_H } from '../preview/CodeView'
+import { DocxView, FontView, HtmlView, ImageView, Note, OtherView, PdfView, PptxView, SheetView, ZipView } from '../preview/previewers'
+import { extOf, fileUrl, previewKind } from '../preview/stacks'
 import { findHeadingEl } from '../vault/scroll'
-import { splitLines } from '../artifacts/code'
+import { splitLines } from '../preview/code'
 import { renderNote } from '../vault/markdown'
 import { NOTE_PROSE } from '../vault/noteProse'
 import type { EditorStatus } from '../vault/SourceEditor'
@@ -136,7 +136,7 @@ function useVersion(host: React.RefObject<HTMLElement | null>, wsId: string, rel
     const r = run.current
     if (r.busy) return
     r.busy = true
-    window.stag.artifacts
+    window.stag.files
       .stat(wsId, [rel])
       .then((all) => {
         if (!r.alive) return
@@ -240,7 +240,7 @@ function TextFile({
       const code = box.querySelector<HTMLElement>('[data-lines]')?.closest<HTMLElement>('[data-scroller]')
       return code ? holdLine(code, LINE_H, before, next) : null
     }
-    window.stag.artifacts
+    window.stag.files
       .text(ws.id, rel)
       .then((r) => {
         if (!alive) return
@@ -281,7 +281,7 @@ function TextFile({
   const cut = got.cut && (
     <div className="shrink-0 border-t border-line px-3 py-1.5 text-center text-[12px] text-dim">
       {beyond ? t('files.cutLine', { line: goto.line }) : t('files.cut')}
-      <button type="button" onClick={() => void window.stag.artifacts.open(ws.id, rel).catch(() => {})} className="ml-2 text-accent-text hover:underline">
+      <button type="button" onClick={() => void window.stag.files.open(ws.id, rel).catch(() => {})} className="ml-2 text-accent-text hover:underline">
         {t('files.openDefault')}
       </button>
     </div>
@@ -357,7 +357,7 @@ function MarkdownFile({ ws, rel, version, text, onOpen }: ViewProps & { text: st
     // Link tương đối: theo thư mục của file, rồi theo gốc workspace; note viết không đuôi thì thử thêm .md.
     const near = [resolveRel(rel, target), resolveRel('', target)].filter((x): x is string => !!x)
     const tries = [...new Set(near.flatMap((x) => (extOf(x) ? [x, `${x}.md`] : [`${x}.md`, x])))]
-    void window.stag.artifacts
+    void window.stag.files
       .stat(ws.id, tries)
       .then((st) => {
         const hit = tries.find((x) => st[x])

@@ -5,6 +5,7 @@ import { dirname } from 'node:path'
 import { IPC } from '@shared/ipc'
 import { flipTheme, themeState, type Theme, type ThemeState } from '@shared/theme'
 import type { GeneralSettings, ThemePref } from '@shared/types'
+import { setJsonKey } from './fsutil'
 
 /**
  * Màu của app (Cài đặt → Giao diện): đặt `nativeTheme.themeSource` (menu chuột phải, hộp thoại chọn file, thanh cuộn
@@ -149,19 +150,6 @@ export function planClaudeTheme(
   const target = terminal === 'light' ? 'light-ansi' : keepDark ? original : 'dark-ansi'
   const next = { original, applied: target }
   return target === current ? { backup: next } : { write: target, backup: next }
-}
-
-/** Đổi (hoặc xoá khi `value` null) một khoá cấp đầu của file JSON, giữ thứ tự khoá, thụt lề và dòng trống cuối file. */
-export function setJsonKey(text: string, key: string, value: string | null): string {
-  const obj = JSON.parse(text) as Record<string, unknown>
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('not an object')
-  if (value === null) delete obj[key]
-  else obj[key] = value
-  const indent = /^\{\r?\n([ \t]+)"/.exec(text)?.[1] ?? (/^\{\r?\n/.test(text) ? '  ' : '')
-  const eol = text.includes('\r\n') ? '\r\n' : '\n'
-  let out = JSON.stringify(obj, null, indent || undefined)
-  if (eol === '\r\n') out = out.replace(/\n/g, '\r\n')
-  return /\r?\n$/.test(text) ? out + eol : out
 }
 
 async function syncClaudeTheme(file: string, backupFile: string, enabled: boolean, terminal: Theme, attempt = 0): Promise<void> {

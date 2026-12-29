@@ -10,7 +10,8 @@ import { startNewWorkspace } from '../../store/workspaceFlow'
 import { useActiveWorkspace, useWorkspaces } from '../../store/workspaces'
 import { statusView } from '../../status'
 import { indexFiles, rankFiles, type IndexedFile } from '../dock/fileSearch'
-import { PANE_TYPES, useKeyLabel } from '../dock/paneTypes'
+import { useKeyLabel } from '../../store/hotkeys'
+import { PANE_TYPES } from '../dock/paneTypes'
 import { Icon, type IconName } from '../Icon'
 import { useLocale, useT } from '../../i18n'
 import { computerToolsOn } from '@shared/settings'
@@ -63,6 +64,7 @@ const PANE_WORDS: Record<PaneType, string> = {
 const SETTINGS: Array<[SettingsSection, PlainKey]> = [
   ['general', 'settings.nav.general'],
   ['appearance', 'settings.nav.appearance'],
+  ['hotkeys', 'settings.nav.hotkeys'],
   ['adapters', 'settings.nav.adapters'],
   ['connectors', 'settings.nav.connectors'],
   ['skills', 'settings.nav.skills'],
@@ -143,10 +145,9 @@ function PaletteBody(): React.JSX.Element {
     }
     const computer = computerToolsOn(settingsValue, active?.id ?? null, null) || Object.values(settingsValue.agents).some((o) => o.computer?.agentTools)
     const cmds: Cmd[] = [
-      { id: 'v-agents', group: 'view', label: t('shell.palette.agents'), shortcut: 'Ctrl+1', icon: 'grid', run: go(() => setTab('agents')), keywords: 'luoi cell' },
-      { id: 'v-artifacts', group: 'view', label: t('shell.palette.artifacts'), shortcut: 'Ctrl+2', icon: 'fdiff', run: go(() => setTab('artifacts')), keywords: 'san pham artifacts tep file bao cao gop y' },
-      { id: 'v-vault', group: 'view', label: t('shell.palette.vault'), shortcut: 'Ctrl+3', icon: 'vault', run: go(() => setTab('vault')), keywords: 'note do thi graph bo nho memory obsidian' },
-      { id: 'v-log', group: 'view', label: t('shell.palette.log'), shortcut: 'Ctrl+4', icon: 'activity', run: go(() => setTab('log')), keywords: 'activity log memory hoat dong nhat ky bo nho' }
+      { id: 'v-agents', group: 'view', label: t('shell.palette.agents'), shortcut: keyLabel('viewAgents'), icon: 'grid', run: go(() => setTab('agents')), keywords: 'luoi cell' },
+      { id: 'v-vault', group: 'view', label: t('shell.palette.vault'), shortcut: keyLabel('viewVault'), icon: 'vault', run: go(() => setTab('vault')), keywords: 'note do thi graph bo nho memory obsidian' },
+      { id: 'v-log', group: 'view', label: t('shell.palette.log'), shortcut: keyLabel('viewLog'), icon: 'activity', run: go(() => setTab('log')), keywords: 'activity log memory hoat dong nhat ky bo nho' }
     ]
     for (const { plugin, slot } of slotsOf(pluginItems, settingsValue, 'page', active?.id))
       cmds.push({
@@ -175,7 +176,7 @@ function PaletteBody(): React.JSX.Element {
         group: 'action',
         label: t('shell.palette.newAgent'),
         hint: active?.name,
-        shortcut: 'Ctrl+Shift+N',
+        shortcut: keyLabel('newAgent'),
         icon: 'plus',
         run: go(() => {
           if (!active) return
@@ -187,7 +188,7 @@ function PaletteBody(): React.JSX.Element {
         id: 'a-newproject',
         group: 'action',
         label: t('shell.palette.newProject'),
-        shortcut: 'Ctrl+Shift+P',
+        shortcut: keyLabel('newProject'),
         icon: 'folder',
         keywords: 'project du an doi agent team monorepo',
         run: go(() => active && useUi.getState().setNewProject({ wsId: active.id }))
@@ -217,7 +218,7 @@ function PaletteBody(): React.JSX.Element {
         id: 'a-layout',
         group: 'action',
         label: t('shell.palette.toggleLayout'),
-        shortcut: 'Ctrl+Shift+G',
+        shortcut: keyLabel('layout'),
         icon: 'lgrid',
         keywords: 'kieu xep luoi o chinh chia deu layout grid',
         run: go(() => {
@@ -227,18 +228,18 @@ function PaletteBody(): React.JSX.Element {
         })
       },
       { id: 'a-newws', group: 'action', label: t('shell.palette.newWorkspace'), icon: 'folder', run: go(() => void startNewWorkspace()) },
-      { id: 'a-sidebar', group: 'action', label: t('shell.palette.toggleSidebar'), shortcut: 'Ctrl+B', icon: 'side', run: go(toggleSidebar) },
+      { id: 'a-sidebar', group: 'action', label: t('shell.palette.toggleSidebar'), shortcut: keyLabel('sidebar'), icon: 'side', run: go(toggleSidebar) },
       ...PANE_TYPES.filter((p) => p.type !== 'computer' || computer).map((p) => ({
         id: `a-pane-${p.type}`,
         group: 'action' as Group,
         label: t(p.label),
-        ...(p.keys ? { shortcut: keyLabel(p.keys) } : {}),
+        ...(p.hotkey ? { shortcut: keyLabel(p.hotkey) } : {}),
         icon: p.icon,
         keywords: PANE_WORDS[p.type],
         run: go(() => active && void openType(active.id, p.type))
       })),
-      { id: 'a-settings', group: 'action', label: t('shell.palette.settings'), shortcut: 'Ctrl+,', icon: 'gear', run: go(() => openSettings()) },
-      { id: 'a-theme', group: 'action', label: t('shell.palette.toggleTheme'), shortcut: 'Ctrl+Shift+L', icon: 'sun', run: go(() => void window.stag.theme.toggle()), keywords: 'giao dien theme mau sang toi light dark' },
+      { id: 'a-settings', group: 'action', label: t('shell.palette.settings'), shortcut: keyLabel('settings'), icon: 'gear', run: go(() => openSettings()) },
+      { id: 'a-theme', group: 'action', label: t('shell.palette.toggleTheme'), shortcut: keyLabel('theme'), icon: 'sun', run: go(() => void window.stag.theme.toggle()), keywords: 'giao dien theme mau sang toi light dark' },
       ...(['dark', 'light', 'system'] as const).map((pref) => ({
         id: `a-theme-${pref}`,
         group: 'action' as Group,
@@ -280,7 +281,7 @@ function PaletteBody(): React.JSX.Element {
     }
     return cmds
     // eslint-disable-next-line react-hooks/exhaustive-deps -- locale: nhãn đổi theo ngôn ngữ
-  }, [active, workspaces, agentsByWs, boards, pluginItems, settingsValue, setPalette, setTab, setNewAgent, setActive, openSettings, toggleSidebar, keyLabel('`'), locale])
+  }, [active, workspaces, agentsByWs, boards, pluginItems, settingsValue, setPalette, setTab, setNewAgent, setActive, openSettings, toggleSidebar, keyLabel('terminal'), locale])
 
   const commands = useMemo(() => {
     let text = q.trim()
@@ -331,6 +332,8 @@ function PaletteBody(): React.JSX.Element {
       e.preventDefault()
       shown[sel]?.run()
     } else if (e.key === 'Escape') {
+      // Cài đặt đang mở phía dưới cũng nghe Esc: một lần Esc chỉ đóng bảng lệnh.
+      e.stopPropagation()
       e.preventDefault()
       close()
     }

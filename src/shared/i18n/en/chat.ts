@@ -12,7 +12,7 @@ const en: EnNamespace<typeof vi> = {
   'addFolder.pick': 'Choose another folder for the agent to work in',
   'addFolder.done': 'Added the folder {dir} for this session',
   'notRunning': "The chat session isn't running",
-  'codex.untrusted': "Codex doesn't trust stag.ai's hooks yet: the current task, scope lock and artifacts of this session may not update.",
+  'codex.untrusted': "Codex doesn't trust stag.ai's hooks yet: the current task and scope lock of this session may not update.",
   'codex.resumeFailed': "Couldn't resume Codex session {id} ({message}): starting a new session.",
   'codex.noThread': 'app-server returned no thread id',
   'codex.turnRejected': 'Codex rejected the turn: {message}',
@@ -79,7 +79,7 @@ const en: EnNamespace<typeof vi> = {
   // ChatList / ChatCell
   'working': 'Working…',
   'latest': 'Latest',
-  'starting': 'Starting session…',
+  'retry': 'Try again',
   'emptyHint': 'Type to talk to {name}',
 
   // ChatItems
@@ -104,8 +104,6 @@ const en: EnNamespace<typeof vi> = {
   'composer.pasteFailed': "Couldn't read the pasted image",
   'composer.waitAnswer': 'Waiting for your answer in the card above',
   'composer.waitApprove': 'Waiting for your approval in the card above',
-  'composer.stopped': 'Session stopped',
-  'composer.placeholder': 'Message {name}…',
   'composer.queued': 'Queued:',
   'composer.removeImage': 'Remove image',
   'composer.keysTip': 'Enter to send · Shift+Enter for a new line · ↑ previous message',

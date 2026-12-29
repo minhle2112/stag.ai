@@ -57,7 +57,6 @@ export default {
   clipboardFailed: 'Không chép được vào bộ nhớ tạm',
 
   // Tên tính năng / màn hình: dùng các khoá này ở mọi nơi nhắc tới chúng (cả luật phiên gửi agent) để tên thống nhất.
-  'name.artifacts': 'Sản phẩm',
   'name.inspect': 'Soi',
   'name.browser': 'Trình duyệt',
   'name.vault': 'Vault',

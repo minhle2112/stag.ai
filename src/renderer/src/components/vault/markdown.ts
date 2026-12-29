@@ -12,7 +12,7 @@ export interface NoteRenderCtx {
   /** Note trong vault; null = chưa có chỉ mục → chưa đánh dấu link "ma". */
   notes: readonly NoteRef[] | null
   /**
-   * Cách hiện frontmatter. Bỏ trống = bảng phẳng (Artifacts, Skills). 'closed' / 'open' = hộp thu gọn kiểu
+   * Cách hiện frontmatter. Bỏ trống = bảng phẳng (Files, Skills). 'closed' / 'open' = hộp thu gọn kiểu
    * "Properties" của Obsidian (`<details>`; một dòng tóm tắt, mở ra mới thấy bảng) — Vault dùng.
    */
   propsBox?: 'closed' | 'open'

@@ -3,6 +3,7 @@ import { CHUNG, joinRoot, placeOf, projectNameProblem } from '@shared/projects'
 import { agentKind, type Project, type Workspace } from '@shared/types'
 import { useAgents } from '../../store/agents'
 import { useBoard } from '../../store/board'
+import { useKeyTip } from '../../store/hotkeys'
 import { useUi } from '../../store/ui'
 import { MenuItem } from '../AgentMenu'
 import { Icon } from '../Icon'
@@ -16,6 +17,7 @@ import { useT } from '../../i18n'
  */
 export function ProjectTabs({ ws }: { ws: Workspace }): React.JSX.Element | null {
   const t = useT()
+  const keyTip = useKeyTip()
   const state = useAgents((s) => s.byWs[ws.id])
   const setPlace = useAgents((s) => s.setPlace)
   const statuses = useBoard((s) => s.byWs[ws.id]?.statuses)
@@ -59,7 +61,7 @@ export function ProjectTabs({ ws }: { ws: Workspace }): React.JSX.Element | null
         <button
           type="button"
           onClick={() => setNewProject({ wsId: ws.id })}
-          data-tip={t('projects.tabs.newTip')}
+          data-tip={keyTip(t('projects.tabs.newTip'), 'newProject')}
           aria-label={t('projects.create.title')}
           className="grid w-[34px] shrink-0 place-items-center text-dim hover:bg-panel-2 hover:text-fg"
         >

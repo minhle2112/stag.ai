@@ -1,15 +1,18 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { ChatControl, ChatDoc, ChatImage, ChatItem, ChatState } from '@shared/chat'
+import { sideParent, type ChatCommand, type ChatControl, type ChatDoc, type ChatImage, type ChatItem, type ChatState } from '@shared/chat'
 import type { ComputerAttach, ComputerWindow } from '@shared/computer'
 import { agentFolder, joinRoot } from '@shared/projects'
 import { agentKind, type Agent, type Workspace } from '@shared/types'
 import { permissionModes } from '../../permissionModes'
-import { drafts, type Attached, type WinChip } from '../../store/drafts'
+import { drafts, onDraftAdded, registerBox, restoreDraft, type Attached, type WinChip } from '../../store/drafts'
 import { filterWindows, useOpenWindows } from '../computer/WindowPicker'
 import type { IndexedFile } from '../dock/fileSearch'
 import { registerComposer, useChat, type ComposerHandle } from '../../store/chat'
+import { useAgents } from '../../store/agents'
 import { NO_QUOTES, useChatUi } from '../../store/chatUi'
+import { newSession, say } from '../../store/session'
 import { openSide } from '../../store/dock'
+import { hotkeyOf, useKeyLabel } from '../../store/hotkeys'
 import { useSettings } from '../../store/settings'
 import { useUi } from '../../store/ui'
 import { beginVoice, endVoice, useVoice, useVoiceFor } from '../../store/voice'
@@ -44,11 +47,13 @@ import {
   mentionFiles,
   mentionText,
   modelLabel,
+  newSessionOf,
   relativeTo,
   shownEffort,
   sideQuestionOf,
   slashQuery,
   stepIndex,
+  withAppCommands,
   type CommandMatch
 } from './composerLogic'
 import { effortPanel, modelPanel, plusPanel, slashPanel, type ModelPick, type PermPick } from './composerMenus'
@@ -58,6 +63,8 @@ import { QuoteChip } from './QuoteChip'
 import { quoteImages, splitQuotes } from './quotes'
 import { SlashMenu } from './SlashMenu'
 import { TasksBar } from './TasksBar'
+import { UltraLayer } from './UltraText'
+import { ultracodeSpans } from './workflow'
 
 type AskItem = Extract<ChatItem, { kind: 'ask' }>
 
@@ -70,16 +77,16 @@ export interface ComposerProps {
   effort?: string
   /** Mở Cài đặt → Adapter của agent (mục cuối menu model; phiên không cho chọn model tại chỗ thì bấm pill là mở luôn). */
   onModel?: () => void
-  /** Phiên đang chạy. false = ô bị vô hiệu ("Phiên đã dừng"). */
-  enabled: boolean
+  /** Phiên đang chạy: đổi được model, quyền… Chưa chạy vẫn gõ và gửi được, app tự mở phiên. */
+  live: boolean
+  /** Người dùng bắt đầu gõ: nối lại phiên trước. */
+  onWake: () => void
   state: ChatState
   /** Thẻ xin quyền đầu tiên đang chờ (Enter = Cho phép, Esc = Từ chối khi ô trống). */
   pending?: AskItem
   /** Tin đã gửi lúc agent bận, chưa thấy được xử lý. */
   queued: string[]
   error?: string
-  /** Chữ gợi ý khi ô bị vô hiệu (mặc định "Phiên đã dừng"). */
-  offLabel?: string
   /** ChatCell nhận hàm đưa con trỏ vào ô soạn tin (bấm vào chỗ trống của hội thoại). */
   focusRef?: React.MutableRefObject<(() => void) | null>
 }
@@ -95,17 +102,16 @@ export function Composer({
   modelHint,
   effort,
   onModel,
-  enabled,
+  live,
+  onWake,
   state,
   pending,
   queued,
   error,
-  offLabel,
   focusRef
 }: ComposerProps): React.JSX.Element {
   const t = useT()
   const agentId = agent.id
-  const agentName = agent.name
   const wsId = ws.id
   const kind = agentKind(agent)
   /** Thư mục phiên chạy, tương đối so với gốc workspace: đường dẫn `@` tính từ đây. */
@@ -138,17 +144,18 @@ export function Composer({
   const [slashSel, setSlashSel] = useState(0)
   const slashDismissed = useRef(false)
   const listed = catalog?.commands
-  // /btw do app làm (side chat ở khung bên), thay bản cùng tên của CLI nếu có.
+  // Lệnh do app làm: /new (phiên mới) và /btw (side chat ở khung bên). Có ngay cả khi phiên chưa chạy.
   const commands = useMemo(() => {
-    if (!listed) return listed
-    const btw = { name: 'btw', description: t('composer.slash.btwTip'), argumentHint: t('composer.slash.btwHint'), builtin: true }
-    return [btw, ...(kind === 'antigravity' ? agyOrder(listed) : listed).filter((c) => c.name !== 'btw')]
+    const own: ChatCommand[] = [
+      { name: 'new', aliases: ['clear', 'reset'], description: t('composer.slash.newTip'), builtin: true },
+      { name: 'btw', description: t('composer.slash.btwTip'), argumentHint: t('composer.slash.btwHint'), builtin: true }
+    ]
+    return withAppCommands(own, kind === 'antigravity' ? agyOrder(listed ?? []) : (listed ?? []))
   }, [kind, listed, t])
-  // Chưa có danh mục (phiên Claude đang mở; agy gửi danh sách lệnh sau model / quyền): hiện "đang tải". Có danh mục mà không
-  // có lệnh nào thì không mở bảng.
-  const slashLoading = kind === 'antigravity' ? !listed : !catalog && kind === 'claude'
-  const slashOpen = slash !== null && enabled && (slashLoading || !!commands?.length)
-  const slashItems = useMemo(() => (slash !== null && commands ? filterCommands(commands, slash) : []), [commands, slash])
+  // Chưa có danh mục (phiên đang mở; agy gửi danh sách lệnh sau model / quyền): hiện "đang tải" khi chữ đang gõ chưa khớp gì.
+  const slashLoading = kind === 'antigravity' ? !listed : !catalog
+  const slashOpen = slash !== null
+  const slashItems = useMemo(() => (slash !== null ? filterCommands(commands, slash) : []), [commands, slash])
   /** Menu mở từ nút trên hàng dưới. */
   const [menu, setMenu] = useState<'plus' | 'model' | 'effort' | null>(null)
   const [switching, setSwitching] = useState<'model' | 'perm' | null>(null)
@@ -163,8 +170,6 @@ export function Composer({
   // Bản sao mới nhất để handler đăng ký một lần (giọng nói) luôn đọc đúng.
   const textRef = useRef(text)
   const imagesRef = useRef<Attached[]>(images)
-  const enabledRef = useRef(enabled)
-  enabledRef.current = enabled
   const hist = useRef<{ index: number | null; draft: string }>({ index: null, draft: '' })
   const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** Id của bảng `/` và `@` để trình đọc màn hình biết ô nhập đang điều khiển danh sách nào. */
@@ -211,7 +216,6 @@ export function Composer({
   const busy = phase === 'busy' || phase === 'waiting'
 
   const doSend = (override?: string): boolean => {
-    if (!enabledRef.current) return false
     const typed = (override ?? textRef.current).trim()
     const imgs = imagesRef.current
     // Cửa sổ chọn bằng @: dòng ngữ cảnh đứng trước tin, ảnh cửa sổ đi cùng ảnh dán. Còn đang chụp thì chờ.
@@ -219,18 +223,26 @@ export function Composer({
     const picked = winsRef.current.filter((w) => w.attach?.ok)
     const said = useChatUi.getState().quotes[agentId] ?? NO_QUOTES
     const side = sideQuestionOf(typed)
+    const fresh = newSessionOf(typed)
     const body = composeBody({
-      typed: side ?? typed,
+      typed: side ?? fresh ?? typed,
       quotes: said,
       context: picked.map((w) => w.attach!.context).filter(Boolean).join('\n'),
-      command: side === null && !!leadingCommand(commands, typed)
+      command: side === null && !!leadingCommand(commands, fresh ?? typed)
     })
     const winImgs: ChatImage[] = picked.filter((w) => w.attach!.image).map((w) => ({ mediaType: 'image/jpeg', data: w.attach!.image! }))
     const pics = [...quoteImages(said), ...imgs.map((i) => i.image), ...winImgs]
-    const blank = !body && !pics.length && !docsRef.current.length
-    if (side !== null) openSide(wsId, agentId, blank ? undefined : { text: body, images: pics, docs: docsRef.current })
+    const docs = docsRef.current
+    const blank = !body && !pics.length && !docs.length
+    /** Tin không đi được (phiên không mở được…): trả lại những gì đã gõ. */
+    const back = (): void => {
+      restoreDraft(agentId, { text: typed, images: imgs, docs })
+      if (!(useChatUi.getState().quotes[agentId] ?? NO_QUOTES).length) for (const q of said) useChatUi.getState().addQuote(agentId, q)
+    }
+    if (side !== null) openSide(wsId, agentId, blank ? undefined : { text: body, images: pics, docs })
+    else if (fresh !== null) void newSession(wsId, agentId, blank ? undefined : { text: body, images: pics, docs, failed: back })
     else if (blank) return false
-    else void useChat.getState().send(agentId, body, pics, docsRef.current)
+    else void say(wsId, agentId, body, pics, docs).then((ok) => ok || back())
     setText('')
     setImages([])
     setWins([])
@@ -260,7 +272,6 @@ export function Composer({
   useEffect(() => {
     const handle: ComposerHandle = {
       insert(add, submit) {
-        if (!enabledRef.current) return false
         const next = appendText(textRef.current, add)
         if (submit) sendRef.current(next)
         else {
@@ -283,10 +294,27 @@ export function Composer({
     }
   }, [focusRef])
 
-  // Mở ô khi phiên đang chạy thì đưa con trỏ vào ngay (nếu chưa có gì đang giữ focus).
+  useEffect(() => registerBox(agentId, () => taRef.current?.focus()), [agentId])
+
+  // Tin gửi không đi được: ô này lấy lại những gì vừa trả về bản nháp.
+  useEffect(
+    () =>
+      onDraftAdded(agentId, () => {
+        const d = drafts.get(agentId)
+        setText(d?.text ?? '')
+        setImages(d?.images ?? [])
+        setDocs(d?.docs ?? [])
+        caretToEnd()
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- chỉ phụ thuộc agentId; mọi thứ khác đọc qua ref
+    [agentId]
+  )
+
+  // Ô đang được chọn mà chưa gì giữ con trỏ: gõ được ngay (lúc hiện ra, và khi phiên vừa lên).
   useEffect(() => {
-    if (enabled && (document.activeElement === document.body || !document.activeElement)) taRef.current?.focus()
-  }, [enabled])
+    if (useAgents.getState().byWs[wsId]?.focused !== agentId) return
+    if (document.activeElement === document.body || !document.activeElement) taRef.current?.focus()
+  }, [live, wsId, agentId])
 
   // Vừa trích dẫn một đoạn ở hội thoại: vào ô nhập để gõ tiếp ngay.
   const quoteCount = useRef(quotes.length)
@@ -388,7 +416,7 @@ export function Composer({
   /** Xem lại `/` đầu tin và `@` trước con trỏ sau mỗi lần gõ / di con trỏ: mở, lọc hoặc đóng bảng. */
   function detect(ta: HTMLTextAreaElement): void {
     // Đang duyệt tin cũ bằng ↑: mũi tên phải tiếp tục duyệt, không mở bảng.
-    if (!enabledRef.current || ta.selectionStart !== ta.selectionEnd || hist.current.index !== null) return closeLists()
+    if (ta.selectionStart !== ta.selectionEnd || hist.current.index !== null) return closeLists()
     const cmd = slashQuery(ta.value, ta.selectionStart)
     if (cmd === null) slashDismissed.current = false
     else {
@@ -563,10 +591,11 @@ export function Composer({
 
   // ---------- model · effort · quyền ----------
 
+  const keyLabel = useKeyLabel()
   const models = catalog?.models
   const current = useMemo(() => (models ? currentModel(models, state.model, modelHint) : undefined), [models, state.model, modelHint])
   const nowEffort = state.effort || effortInModel(current, state.model ?? modelHint) || (state.effort === undefined ? effort : '')
-  const canModel = enabled && !!models?.length
+  const canModel = live && !!models?.length
   const perms = catalog?.permissionModes
   const perm = state.permissionMode ?? agent.permissionMode
 
@@ -583,24 +612,18 @@ export function Composer({
   }
   // Phiên dừng giữa lúc menu mở: đóng, để phiên sau không tự bật menu cũ.
   useEffect(() => {
-    if (!enabled) setMenu(null)
-  }, [enabled])
+    if (!live) setMenu(null)
+  }, [live])
 
   // Phím tắt và kéo thả nhận trên cả ô chat (hội thoại nằm ngoài component này) nên gắn thẳng vào phần tử bao.
-  // Ctrl+Shift+M (quyền, ở Claude Code Desktop) bỏ qua: trong app phím đó phóng to ô.
   const cellKey = (e: KeyboardEvent): void => {
-    if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'u' && enabled) {
-      e.preventDefault()
-      e.stopPropagation()
-      if (!e.repeat) fileRef.current?.click()
-      return
-    }
-    if (!e.ctrlKey || !e.shiftKey || e.altKey || e.metaKey || e.isComposing || !canModel) return
-    const key = e.key.toLowerCase()
-    if (key !== 'i' && key !== 'e') return
+    const id = hotkeyOf(e)
+    if (id !== 'attach' && ((id !== 'model' && id !== 'effort') || !canModel || e.isComposing)) return
     e.preventDefault()
     e.stopPropagation()
-    if (!e.repeat) setMenu(key === 'i' ? 'model' : 'effort')
+    if (e.repeat) return
+    if (id === 'attach') fileRef.current?.click()
+    else setMenu(id)
   }
   const cellRef = useRef({ key: cellKey, drop: addFiles })
   cellRef.current = { key: cellKey, drop: addFiles }
@@ -614,8 +637,8 @@ export function Composer({
       if (!hasFiles(e)) return
       // Không chặn thì cửa sổ app mở luôn file vừa thả.
       e.preventDefault()
-      e.dataTransfer!.dropEffect = enabledRef.current ? 'copy' : 'none'
-      setDropping(enabledRef.current)
+      e.dataTransfer!.dropEffect = 'copy'
+      setDropping(true)
     }
     const onLeave = (e: DragEvent): void => {
       if (!root.contains(e.relatedTarget as Node | null)) setDropping(false)
@@ -624,7 +647,7 @@ export function Composer({
       setDropping(false)
       if (!hasFiles(e)) return
       e.preventDefault()
-      if (enabledRef.current) cellRef.current.drop(Array.from(e.dataTransfer!.files))
+      cellRef.current.drop(Array.from(e.dataTransfer!.files))
     }
     root.addEventListener('keydown', onKey)
     root.addEventListener('dragover', onOver)
@@ -640,7 +663,9 @@ export function Composer({
 
   const command = useMemo(() => leadingCommand(commands, text), [commands, text])
   // Mới có dấu `/` thì chưa phải tin.
-  const canSend = enabled && text.trim() !== '/' && (!!text.trim() || images.length > 0 || wins.length > 0 || docs.length > 0 || quotes.length > 0) && !wins.some((w) => !w.attach)
+  /** Tin đang gõ có từ khoá "ultracode" mà phiên này nhận (Claude; side chat chỉ đọc nên không). */
+  const ultra = !!catalog?.canUltracode && !sideParent(agentId) && ultracodeSpans(text).length > 0
+  const canSend = text.trim() !== '/' && (!!text.trim() || images.length > 0 || wins.length > 0 || docs.length > 0 || quotes.length > 0) && !wins.some((w) => !w.attach)
   const waiting = phase === 'waiting'
   const waitingHint = waiting ? (pending?.tool === 'AskUserQuestion' ? t('chat.composer.waitAnswer') : t('chat.composer.waitApprove')) : null
   // Phiên vừa tiếp tục: CLI chưa báo model, nhưng menu đã chọn được nên nút vẫn phải có.
@@ -657,23 +682,23 @@ export function Composer({
       }
     : undefined
   const pickPerm: PermPick | undefined =
-    enabled && perms?.length ? { modes: permissionModes(kind, 'chat').filter((m) => perms.includes(m.id) || m.id === perm), current: perm, onPick: (m) => change('perm', { type: 'permission', mode: m }) } : undefined
+    live && perms?.length ? { modes: permissionModes(kind).filter((m) => perms.includes(m.id) || m.id === perm), current: perm, onPick: (m) => change('perm', { type: 'permission', mode: m }) } : undefined
   // Mới gõ `/`: menu nhiều tầng (skill, model, quyền…). Gõ thêm chữ thì thành danh sách lọc.
   const slashRoot =
-    slashOpen && slash === '' && commands
+    slashOpen && slash === ''
       ? slashPanel({
           commands,
           onCommand: (cmd) => pickCommand({ cmd }),
           model: pickModel,
           perm: pickPerm,
+          onNew: () => void newSession(wsId, agentId),
           onPlugins: () => useUi.getState().openSettings('plugins'),
-          onCompact: () => void useChat.getState().send(agentId, '/compact')
+          onCompact: () => void say(wsId, agentId, '/compact')
         })
       : null
-  const ownMenu = !enabled
-    ? null
-    : menu === 'plus'
-      ? plusPanel({ onAttach: () => fileRef.current?.click(), onFolder: catalog?.canAddFolder ? () => void addFolder() : undefined, onSlash: slashLoading || commands?.length ? () => openList('/') : undefined, perm: pickPerm })
+  const ownMenu =
+    menu === 'plus'
+      ? plusPanel({ attachKey: keyLabel('attach'), onAttach: () => fileRef.current?.click(), onFolder: live && catalog?.canAddFolder ? () => void addFolder() : undefined, onSlash: () => openList('/'), perm: pickPerm })
       : menu && pickModel
         ? ((menu === 'effort' && effortPanel(pickModel)) || modelPanel(pickModel))
         : null
@@ -683,10 +708,10 @@ export function Composer({
       ? null
       : slashOpen && slashItems.length
       ? { ids: listId, at: Math.min(slashSel, slashItems.length - 1) }
-      : at && enabled && atKeys.length
+      : at && atKeys.length
         ? { ids: [atFiles.length && `${listId}-f`, atWins.length && `${listId}-w`].filter(Boolean).join(' '), at: atSel }
         : null
-  const placeholder = !enabled ? (offLabel ?? t('chat.composer.stopped')) : (waitingHint ?? (slashLoading || commands?.length ? t('composer.placeholder') : t('chat.composer.placeholder', { name: agentName })))
+  const placeholder = waitingHint ?? t('composer.placeholder')
 
   return (
     <div ref={outerRef} className="shrink-0 px-3 pt-1 pb-3 @max-[420px]/chat:px-2 @max-[420px]/chat:pb-2">
@@ -732,7 +757,7 @@ export function Composer({
             />
           )}
           {slashOpen && !slashRoot && <SlashMenu id={listId} matches={slashItems} loading={slashLoading} sel={Math.min(slashSel, slashItems.length - 1)} onHover={setSlashSel} onPick={pickCommand} />}
-          {at && enabled && (
+          {at && (
             <FileMenu
               id={listId}
               wsId={wsId}
@@ -750,7 +775,7 @@ export function Composer({
           {menu && ownMenu && <FlyMenu key={menu} root={ownMenu} label={menu === 'plus' ? t('composer.plus.tip') : t('composer.model.title')} id={`${listId}-p`} openAt={menu !== 'plus'} onClose={closeMenu} />}
           <div
             className={`rounded-[14px] border bg-panel-2 transition-[border-color,opacity] ${
-              !enabled ? 'border-line opacity-60' : waiting && !text ? 'border-line-2 opacity-70 focus-within:opacity-100' : 'border-line-2 focus-within:border-line-3'
+              waiting && !text ? 'border-line-2 opacity-70 focus-within:opacity-100' : 'border-line-2 focus-within:border-line-3'
             }`}
             onMouseDown={(e) => {
               // Bấm vùng trống của khung (không phải nút / ô nhập) → vào ô nhập.
@@ -862,7 +887,6 @@ export function Composer({
               />
               <button
                 type="button"
-                disabled={!enabled}
                 // Menu đang giữ focus: bấm lại nút là đóng, không để blur đóng trước rồi bấm lại mở ra.
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => setMenu(menu ? null : 'plus')}
@@ -886,16 +910,16 @@ export function Composer({
                 ref={taRef}
                 value={text}
                 rows={1}
-                disabled={!enabled}
                 spellCheck={false}
                 autoComplete="off"
                 placeholder={placeholder}
-                data-tip={enabled && !waitingHint ? t('chat.composer.keysTip') : undefined}
+                data-tip={!waitingHint ? t('chat.composer.keysTip') : undefined}
                 aria-autocomplete="list"
                 aria-expanded={!!list || !!slashRoot}
                 aria-controls={list?.ids}
                 aria-activedescendant={list ? `${listId}-${list.at}` : slashRoot ? slashRow : undefined}
                 onChange={(e) => {
+                  onWake()
                   setText(e.target.value)
                   // Gõ tiếp thì thôi duyệt lịch sử (bản đang hiện thành bản nháp).
                   if (hist.current.index !== null) hist.current = { index: null, draft: e.target.value }
@@ -905,10 +929,11 @@ export function Composer({
                 onBlur={closeLists}
                 onKeyDown={onKeyDown}
                 onPaste={onPaste}
-                className="block max-h-[168px] min-h-8 w-full resize-none bg-transparent px-1 py-[6px] text-[13px] leading-[1.5] text-fg outline-none field-sizing-content placeholder:text-dim"
+                className={`block max-h-[168px] min-h-8 w-full resize-none bg-transparent px-1 py-[6px] text-[13px] leading-[1.5] text-fg outline-none field-sizing-content placeholder:text-dim ${ultra ? 'text-transparent! caret-fg selection:text-transparent' : ''}`}
               />
+              {ultra && <UltraLayer text={text} area={taRef} />}
               </div>
-              {enabled && <ComposerMic wsId={wsId} agentId={agentId} />}
+              <ComposerMic wsId={wsId} agentId={agentId} />
               {busy && (
                 <button
                   type="button"

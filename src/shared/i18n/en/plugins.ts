@@ -22,7 +22,6 @@ const en: EnNamespace<typeof vi> = {
   'cap.jobs.schedule': 'Run jobs on a schedule',
   'cap.webhooks.receive': 'Receive webhooks at a local address on this computer',
   'cap.files.read': "Read files in the workspace's project folder",
-  'cap.artifacts.publish': 'Publish project files to Artifacts on behalf of an agent',
   'cap.browser.cookies': "Read the Browser pane's sign-in cookies for a domain (e.g. to download members-only videos)",
   'cap.http.outbound': 'Connect to the Internet',
 

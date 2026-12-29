@@ -9,6 +9,7 @@ import { isBlankTab, NewTabPanel } from './NewTabPanel'
 import { MenuItem } from './AgentMenu'
 import { Popover } from './canvas/frame'
 import { isOpen, needsYou, type InspectPin } from '@shared/inspect'
+import { hotkeyOf, useKeyTip } from '../store/hotkeys'
 import { useInspect } from '../store/inspect'
 import { InspectPanel, pagePins } from './inspect/InspectPanel'
 import { SourceSetupDialog } from './inspect/SourceSetupDialog'
@@ -101,11 +102,11 @@ export function BrowserPane({ workspace }: { workspace: Workspace }): React.JSX.
   const toggleSoi = (): void => {
     if (active && web) void actInspect(wsId, { type: 'toggle', tabId: active.id })
   }
-  // Ctrl+Shift+C khi đang chọn ô Browser (thanh tab / địa chỉ / ngăn Bình luận). Trong trang: main bắt phím này ở
+  // Phím Soi (Ctrl+Shift+C) khi đang chọn ô Browser (thanh tab / địa chỉ / ngăn Bình luận). Trong trang: main bắt phím này ở
   // before-input-event của tab (không mở DevTools).
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (!e.ctrlKey || !e.shiftKey || e.altKey || e.key.toLowerCase() !== 'c') return
+      if (hotkeyOf(e) !== 'inspect') return
       if (!pane.current?.contains(document.activeElement)) return
       e.preventDefault()
       toggleSoi()
@@ -159,6 +160,7 @@ function InspectTools({ tab, pins, side, onSoi, onSide }: { tab: BrowserTab; pin
   const fresh = pins.filter((p) => needsYou(p.state)).length
   const drafts = pins.filter((p) => p.state === 'draft').length
   const t = useT()
+  const keyTip = useKeyTip()
   const on = !!tab.inspect
   const n = fresh || (side ? 0 : drafts || open)
   return (
@@ -168,7 +170,7 @@ function InspectTools({ tab, pins, side, onSoi, onSide }: { tab: BrowserTab; pin
         onClick={onSoi}
         aria-pressed={on}
         aria-label={t('common.name.inspect')}
-        data-tip={on ? t('browser.inspect.off') : t('browser.inspect.on')}
+        data-tip={keyTip(on ? t('browser.inspect.off') : t('browser.inspect.on'), 'inspect')}
         className={`ml-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-md border ${on ? 'border-accent bg-accent text-accent-on' : 'border-line-2 text-muted hover:text-fg'}`}
       >
         <Icon name="soi" />
@@ -205,6 +207,7 @@ function InspectTools({ tab, pins, side, onSoi, onSide }: { tab: BrowserTab; pin
 
 function AddressBar({ wsId, tab, children }: { wsId: string; tab: BrowserTab | undefined; children?: React.ReactNode }): React.JSX.Element {
   const t = useT()
+  const keyTip = useKeyTip()
   const [text, setText] = useState('')
   const [editing, setEditing] = useState(false)
   const b = window.stag.browser
@@ -260,7 +263,7 @@ function AddressBar({ wsId, tab, children }: { wsId: string; tab: BrowserTab | u
         className="mx-1 h-7 min-w-0 flex-1 rounded-md border border-line-2 bg-bg0 px-2.5 text-[12.5px] text-fg outline-none select-text placeholder:text-dim focus:border-accent"
       />
       {tab?.zoom && (
-        <button type="button" data-tip={t('browser.nav.zoomReset')} onClick={() => void window.stag.browser.zoomReset(wsId, tab.id)} className="mr-0.5 h-7 shrink-0 rounded-md px-1.5 font-mono text-[11.5px] text-muted hover:bg-panel-3 hover:text-fg">
+        <button type="button" data-tip={keyTip(t('browser.nav.zoomReset'), 'zoomReset')} onClick={() => void window.stag.browser.zoomReset(wsId, tab.id)} className="mr-0.5 h-7 shrink-0 rounded-md px-1.5 font-mono text-[11.5px] text-muted hover:bg-panel-3 hover:text-fg">
           {tab.zoom}%
         </button>
       )}
@@ -312,7 +315,7 @@ function BrowserMenu({ wsId, tab, onClose, onSource }: { wsId: string; tab: Brow
   }
   return (
     <div className="min-w-[220px] rounded-lg border border-line-2 bg-panel-2 p-1 text-[13px] shadow-xl">
-      <MenuItem label={t('browser.tab.new')} hint="Ctrl+T" onClick={run(() => void b.newTab(wsId))} />
+      <MenuItem label={t('browser.tab.new')} onClick={run(() => void b.newTab(wsId))} />
       <MenuItem label={t('browser.menu.devServer')} onClick={run(() => void b.newTab(wsId))} />
       {web && <MenuItem label={t('browser.menu.external')} onClick={run(() => window.open(tab.url))} />}
       {tab && !isBlankTab(tab) && <MenuItem label={tab.devtools ? t('browser.devtools.close') : t('browser.devtools.open')} hint="F12" onClick={run(() => void b.toggleDevTools(wsId, tab.id))} />}

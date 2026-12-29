@@ -50,7 +50,7 @@ function ChangesList({ ws, base, memoKey }: { ws: Workspace; base: string; memoK
     if (next.status !== 'ok') return undefined
     const rels = next.files.filter((f) => f.status !== 'deleted' && mtimes.current.has(f.rel)).map((f) => f.rel)
     if (!rels.length) return undefined
-    const stat = await window.stag.artifacts.stat(wsId, rels).catch(() => null)
+    const stat = await window.stag.files.stat(wsId, rels).catch(() => null)
     if (!stat) return undefined
     const moved = rels.filter((r) => mtimes.current.has(r) && (stat[r]?.mtime ?? '') !== mtimes.current.get(r))
     if (!moved.length) return undefined

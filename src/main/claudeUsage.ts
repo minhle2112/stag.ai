@@ -115,6 +115,12 @@ export class ClaudeUsageService {
     return this.inflight
   }
 
+  /** Vừa đăng nhập / đăng xuất: lần đang hỏi (nếu có) dùng tài khoản cũ, chờ nó xong rồi hỏi lại. */
+  async reload(): Promise<void> {
+    await this.inflight
+    await this.refresh(true)
+  }
+
   shutdown(): void {
     this.stopTimers()
   }
@@ -133,7 +139,7 @@ export class ClaudeUsageService {
   private async run(force: boolean): Promise<void> {
     const creds = await this.readCreds()
     if (!creds) return this.signedOut(t('usage.error.noAccount'))
-    if (creds.expiresAt !== null && creds.expiresAt <= this.now()) return this.signedOut(t('usage.error.expired'))
+    if (creds.expiresAt !== null && creds.expiresAt <= this.now()) return this.signedOut(t('usage.error.expired'), true)
     try {
       const raw = await this.request(creds.token, '/api/oauth/usage')
       const usage = parseUsage(raw)
@@ -155,10 +161,10 @@ export class ClaudeUsageService {
     }
   }
 
-  private signedOut(error: string): void {
+  private signedOut(error: string, expired = false): void {
     if (!this.deps.enabled()) return
     this.email = ''
-    this.set({ status: 'signedOut', usage: null, account: null, fetchedAt: null, error })
+    this.set({ status: 'signedOut', usage: null, account: null, fetchedAt: null, error, ...(expired ? { expired } : {}) })
   }
 
   private async readCreds(): Promise<OAuthCreds | null> {

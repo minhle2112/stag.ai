@@ -1,5 +1,5 @@
 // Khung bên (Files, Changes): kiểu dữ liệu đi qua IPC. Mọi `rel` / `base` / `dir` là đường dẫn '/' tính từ GỐC WORKSPACE
-// ('' = gốc), nên dùng thẳng được với window.stag.artifacts.* (đọc chữ, byte, mở, hiện trong Explorer).
+// ('' = gốc), nên dùng thẳng được với window.stag.files.* (đọc chữ, byte, mở, hiện trong Explorer).
 
 /** Một mục trong thư mục (cây file mở tới đâu đọc tới đó). */
 export interface DirEntry {

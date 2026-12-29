@@ -281,7 +281,7 @@ export function elementLabel(t: Pick<InspectTarget, 'tag' | 'text' | 'label'>): 
   return { t: name || t.tag, txt: txt || (rest.find((x) => x.startsWith('.')) ?? '') }
 }
 
-/** Màu riêng của agent (cùng bảng màu với tab Sản phẩm — artifacts/ui.tsx `productColor`): theo tên nên luôn một màu. */
+/** Màu riêng của agent (cùng bảng màu với preview/ui.tsx `productColor`): theo tên nên luôn một màu. */
 const PALETTE = ['#9aa7ff', '#c79bff', '#ff8fb4', '#e3b38a', '#d6a6d0', '#a9b7c9', '#b8c4ff', '#e7a3a3']
 export function agentColor(name: string): string {
   let h = 0

@@ -5,7 +5,7 @@ import type { WebContents } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatItem } from '@shared/chat'
 import { DEFAULT_SETTINGS, type Agent, type AgentStatus, type Settings, type Workspace } from '@shared/types'
-import { AgentService, agyLogOf } from './agents'
+import { AgentService } from './agents'
 import { agyHookPayload, type AgyHookEvent } from './antigravity'
 import { Board } from './board'
 import type { AgyChatOptions } from './chat/agySession'
@@ -70,22 +70,12 @@ let root: string
 let ws: Workspace
 let settings: Settings
 let status: Partial<AgentStatus>
-let screen: string
-let pty: { args: string[]; env: Record<string, string>; writes: string[]; exit: () => void }
 const homes = async (): Promise<string[]> => fs.readdir(join(h.userData, 'antigravity-sessions')).catch(() => [])
 const logFile = (id = CONV): string => join(root, 'home', '.gemini', 'antigravity-cli', 'brain', id, '.system_generated', 'logs', 'transcript_full.jsonl')
 
 function service(board?: Board): AgentService {
   const svc = new AgentService(
-    stub({
-      spawn: (_o: unknown, spec: { args: string[] }, o: { env: Record<string, string>; onExit: () => void }) => {
-        Object.assign(pty, { args: spec.args, env: o.env, exit: o.onExit })
-        return 'pty-1'
-      },
-      write: (_id: string, d: string) => pty.writes.push(d),
-      output: () => screen,
-      lastInputAt: () => 0
-    }),
+    stub(),
     stub({ get: (id: string) => (id === ws.id ? ws : undefined), list: () => [ws] }),
     // Board rút gọn: chỉ giữ trạng thái gần nhất.
     board ?? stub({
@@ -124,10 +114,10 @@ function service(board?: Board): AgentService {
 }
 const owner = stub<WebContents>({ isDestroyed: () => false })
 const open = (svc: AgentService, agentId: string, o: Record<string, unknown> = {}) => svc.start(owner, { agentId, resume: false, cols: 80, rows: 24, ...o })
-const make = async (cell?: 'chat', board?: Board): Promise<{ svc: AgentService; a: Agent }> => {
+const make = async (board?: Board): Promise<{ svc: AgentService; a: Agent }> => {
   const svc = service(board)
   await svc.load()
-  return { svc, a: await svc.create({ workspaceId: ws.id, kind: 'antigravity', name: 'Agy', role: '', permissionMode: 'acceptEdits', cell }) }
+  return { svc, a: await svc.create({ workspaceId: ws.id, kind: 'antigravity', name: 'Agy', role: '', permissionMode: 'acceptEdits' }) }
 }
 /** Phiên chat đổi phase như ChatSessionBase báo. */
 const phase = (p: 'idle' | 'busy' | 'waiting'): void => {
@@ -151,9 +141,7 @@ beforeEach(async () => {
   settings = structuredClone(DEFAULT_SETTINGS)
   settings.app.adapters.antigravity.extraArgs = '--mode --add-dir C:/lib'
   status = {}
-  screen = ''
   Object.assign(h, { chat: null, failChat: false, historyFile: undefined })
-  pty = { args: [], env: {}, writes: [], exit: () => {} }
 })
 afterEach(async () => {
   vi.unstubAllEnvs()
@@ -164,8 +152,7 @@ afterEach(async () => {
 
 describe('ô chat Antigravity', () => {
   it('phiên mới: tham số acp, model / quyền qua giao thức, home riêng, lời mở kèm ảnh; đóng thì dọn home', async () => {
-    const { svc, a } = await make('chat')
-    expect(a.cell).toBe('chat')
+    const { svc, a } = await make()
     const images = [{ mediaType: 'image/png', data: 'AA' }]
     const docs = [{ name: 'a.pdf', mediaType: 'application/pdf', data: 'AA' }]
     const run = await open(svc, a.id, { task: 'Sửa giỏ hàng', images, docs })
@@ -178,18 +165,20 @@ describe('ô chat Antigravity', () => {
     expect(h.chat!.sent).toEqual([['Sửa giỏ hàng', expect.objectContaining({ origin: 'user', images, docs })]])
     svc.stop(a.id)
     await vi.waitFor(async () => expect(await homes()).toEqual([]))
-    // Hội thoại cũ còn trong ô khi mở phiên mới.
-    await open(svc, a.id)
+    // Phiên mới cho một việc: hội thoại cũ còn trong ô.
+    await open(svc, a.id, { task: 'Việc khác' })
     expect(h.chat!.history).toEqual([expect.objectContaining({ id: 'old' })])
     svc.stop(a.id)
   })
 
   it('tiếp tục phiên: id + lịch sử từ nhật ký agy, không gửi lời mở; ô đang đóng cũng đọc được', async () => {
-    const { svc, a } = await make('chat')
+    const { svc, a } = await make()
     await open(svc, a.id)
     h.chat!.opts.onSessionId!(CONV)
     await vi.waitFor(async () => expect(JSON.parse(await fs.readFile(join(h.userData, 'agents.json'), 'utf8')).agents[0].lastSessionId).toBe(CONV))
     svc.stop(a.id)
+    await fs.mkdir(join(logFile(), '..'), { recursive: true })
+    await fs.writeFile(logFile(), '{}\n')
     await open(svc, a.id, { resume: true })
     expect(h.chat).toMatchObject({ opts: { resumeId: CONV }, resumed: true, sent: [], history: [{ id: 'h1' }] })
     expect(h.historyFile).toBe(logFile())
@@ -201,7 +190,7 @@ describe('ô chat Antigravity', () => {
   })
 
   it('mở lỗi: dọn home của phiên', async () => {
-    const { svc, a } = await make('chat')
+    const { svc, a } = await make()
     h.failChat = true
     await expect(open(svc, a.id)).rejects.toThrow('acp lỗi')
     await vi.waitFor(async () => expect(await homes()).toEqual([]))
@@ -209,7 +198,7 @@ describe('ô chat Antigravity', () => {
   })
 
   it('lượt bị huỷ không có hook Stop: hết "đang làm", hook tool tới muộn không kéo lại', async () => {
-    const { svc, a } = await make('chat')
+    const { svc, a } = await make()
     await open(svc, a.id)
     phase('busy')
     await svc.onHook(a.id, { hook_event_name: 'UserPromptSubmit', session_id: CONV })
@@ -230,7 +219,7 @@ describe('ô chat Antigravity', () => {
 
   it('bấm Dừng khi app đang hỏi khoá phạm vi: đóng câu hỏi, ghi là bạn đã ngắt', async () => {
     const board = new Board(() => {})
-    const { svc, a } = await make('chat', board)
+    const { svc, a } = await make(board)
     await open(svc, a.id)
     phase('busy')
     await svc.onHook(a.id, { hook_event_name: 'UserPromptSubmit', session_id: CONV })
@@ -255,7 +244,7 @@ describe('ô chat Antigravity', () => {
   })
 
   it('bấm Dừng khi còn tin xếp hàng: lượt sau xong êm thì không ghi là bị ngắt', async () => {
-    const { svc, a } = await make('chat')
+    const { svc, a } = await make()
     await open(svc, a.id)
     phase('busy')
     status = { activity: 'working' }
@@ -267,7 +256,7 @@ describe('ô chat Antigravity', () => {
   })
 
   it('vừa nén: bỏ số context cũ, nhận số mới', async () => {
-    const { svc, a } = await make('chat')
+    const { svc, a } = await make()
     await open(svc, a.id)
     h.chat!.opts.onContext!(900_000, 1_048_576)
     expect(status.context?.used).toBe(900_000)
@@ -280,7 +269,7 @@ describe('ô chat Antigravity', () => {
 
   it('agent con: Stop giữa chừng không báo hết lượt, hook tới khi đã rảnh thì bỏ', async () => {
     const board = new Board(() => {})
-    const { svc, a } = await make('chat', board)
+    const { svc, a } = await make(board)
     await open(svc, a.id)
     phase('busy')
     const hook = hooks(svc, a.id)
@@ -299,7 +288,7 @@ describe('ô chat Antigravity', () => {
   })
 
   it('đổi sang model không có mức suy nghĩ: bỏ mức đã lưu của agent', async () => {
-    const { svc, a } = await make('chat')
+    const { svc, a } = await make()
     await open(svc, a.id)
     settings.agents[a.id] = { models: { antigravity: { model: 'gemini-4-neon', effort: 'high' } } } as never
     const saved: unknown[] = []
@@ -313,7 +302,7 @@ describe('ô chat Antigravity', () => {
   })
 
   it('tin agent khác: chờ lúc bận, gửi khi rảnh', async () => {
-    const { svc, a } = await make('chat')
+    const { svc, a } = await make()
     await open(svc, a.id, { task: 'x' })
     phase('busy')
     status = { activity: 'working', since: new Date(0).toISOString() }
@@ -325,20 +314,63 @@ describe('ô chat Antigravity', () => {
     svc.stop(a.id)
   })
 
-  it('đổi CLI ↔ chat được khi đã dừng', async () => {
+  it('/new: đóng phiên, quên hội thoại; lần mở sau là phiên mới trống, không tự chào', async () => {
     const { svc, a } = await make()
-    expect(a.cell).toBeUndefined()
-    expect((await svc.setCell(a.id, 'chat')).cell).toBe('chat')
-    await open(svc, a.id)
-    await expect(svc.setCell(a.id, 'cli')).rejects.toThrow()
+    await open(svc, a.id, { task: 'x' })
+    h.chat!.opts.onSessionId!(CONV)
+    await fs.mkdir(join(logFile(), '..'), { recursive: true })
+    await fs.writeFile(logFile(), '{}\n')
+    await svc.newSession(a.id)
+    expect(svc.isRunning(a.id)).toBe(false)
+    expect(await svc.chatSnapshot(a.id)).toEqual({ items: [], state: { phase: 'off' } })
+    await open(svc, a.id, { resume: true })
+    expect(h.chat).toMatchObject({ opts: { resumeId: undefined }, resumed: false, sent: [], history: [] })
+    expect(status).toMatchObject({ activity: 'waiting', reason: 'turn' })
     svc.stop(a.id)
+  })
+
+  it('gõ vào ô chưa chạy: tin chờ phiên lên rồi mới gửi; mở lỗi thì tin cũng báo lỗi', async () => {
+    const { svc, a } = await make()
+    const up = open(svc, a.id, { resume: true })
+    await svc.chatSend({ agentId: a.id, text: ' chào ' }, owner)
+    await up
+    expect(h.chat!.sent).toEqual([['chào', expect.objectContaining({ origin: 'user' })]])
+    svc.stop(a.id)
+    h.failChat = true
+    const bad = open(svc, a.id, { resume: true })
+    await expect(Promise.resolve(svc.chatSend({ agentId: a.id, text: 'nữa' }, owner))).rejects.toThrow('acp lỗi')
+    await expect(bad).rejects.toThrow('acp lỗi')
+  })
+
+  it('có hội thoại cũ mà agent khác giao việc: mở phiên mới cho việc đó', async () => {
+    const { svc, a } = await make()
+    a.lastSessionId = CONV
+    await fs.mkdir(join(logFile(), '..'), { recursive: true })
+    await fs.writeFile(logFile(), '{}\n')
+    await (svc as unknown as { setFirstTask: (id: string, t: unknown) => Promise<void> }).setFirstTask(a.id, { from: 'Lead', task: 'Bàn giao', created: false })
+    await open(svc, a.id, { resume: true })
+    expect(h.chat).toMatchObject({ opts: { resumeId: undefined }, resumed: false })
+    expect(h.chat!.sent).toHaveLength(1)
+    svc.stop(a.id)
+  })
+
+  it('agent_log và xuất hội thoại đọc nhật ký của agy', async () => {
+    const { svc, a } = await make()
+    a.lastSessionId = CONV
+    await fs.mkdir(join(logFile(), '..'), { recursive: true })
+    const row = { source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-12-27T20:03:32Z', model: 'gemini-4-neon-high', content: 'Đang' }
+    await fs.writeFile(logFile(), `${JSON.stringify({ source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: '<USER_REQUEST>\nLàm đi\n</USER_REQUEST>' })}\n${JSON.stringify(row)}\n`)
+    expect((await svc.exportChat(a.id)).text).toMatch(/Làm đi\n\n## Agy\n\nĐang\n$/)
+    const log = await (svc as unknown as { apiLog: (w: Workspace, i: unknown) => Promise<string> }).apiLog(ws, { name: 'Agy' })
+    expect(log).toContain('USER] Làm đi')
+    expect(log).toContain('AGENT] Đang')
   })
 })
 
 describe('mức của tool connector', () => {
-  it('chat: đọc cài đặt mỗi lần; hook chặn tool bị cấm ở cả hai loại ô', async () => {
+  it('chat: đọc cài đặt mỗi lần; hook chặn tool bị cấm', async () => {
     settings.app.connectors.items = [{ id: 'shop', label: 'Shop', enabled: true, transport: 'http', url: 'http://127.0.0.1:1', headers: {}, env: {}, bearerSecret: 'K', approval: 'ask', toolPolicy: { read: 'allow', wipe: 'block' } } as never]
-    const { svc, a } = await make('chat')
+    const { svc, a } = await make()
     await open(svc, a.id)
     // agy không thay biến trong mcp_config.json: bí mật phải là giá trị thật.
     const mcp = JSON.parse(await fs.readFile(join(h.chat!.opts.env.USERPROFILE!, '.gemini', 'config', 'mcp_config.json'), 'utf8'))
@@ -356,7 +388,7 @@ describe('mức của tool connector', () => {
     svc.stop(a.id)
   })
 
-  it('id có "__": không nhầm máy chủ; ô CLI nhận quyền "Tự cho phép" qua --settings', async () => {
+  it('id có "__": không nhầm máy chủ', async () => {
     const http = { enabled: true, transport: 'http', url: 'http://127.0.0.1:1', headers: {}, env: {} }
     settings.app.connectors.items = [
       { ...http, id: 'my', label: 'My', approval: 'allow', toolPolicy: { del: 'ask' } },
@@ -364,127 +396,9 @@ describe('mức của tool connector', () => {
     ] as never
     const { svc, a } = await make()
     await open(svc, a.id)
-    const session = JSON.parse(await fs.readFile(join(pty.env.USERPROFILE, 'stag-settings.json'), 'utf8'))
-    expect(session.permissions).toEqual({ allow: ['mcp(stag/*)', 'mcp(my/*)', 'mcp(my__shop/*)'], ask: ['mcp(my/del)'] })
     const pre = (ServerName: string, ToolName: string) => svc.onHook(a.id, agyHookPayload('PreToolUse', { conversationId: CONV, toolCall: { name: 'call_mcp_tool', args: { ServerName, ToolName, Arguments: {} } } }))
     expect(await pre('my__shop', 'wipe')).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } })
     expect(await pre('my', 'shop__wipe')).toBeUndefined()
-    pty.exit()
-  })
-})
-
-describe('ô CLI Antigravity', () => {
-  const row = (o: Record<string, unknown>): string => `${JSON.stringify({ source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-12-27T20:03:32Z', model: 'gemini-4-neon-high', input_tokens: 2913, cache_read_tokens: 10233, output_tokens: 377, ...o })}\n`
-  const told = (sess: string): string => join(h.userData, 'antigravity-sessions', sess, '.gemini', 'antigravity-cli', 'brain', CONV, '.system_generated', 'logs', 'transcript_full.jsonl')
-
-  it('theo nhật ký từ hook đầu tiên: % context, Esc; agent_log và xuất hội thoại', async () => {
-    const { svc, a } = await make()
-    await open(svc, a.id, { task: 'Làm đi' })
-    expect(pty.args).toEqual(expect.arrayContaining(['--mode', 'accept-edits', '--model', '-i']))
-    const [sess] = await homes()
-    await svc.onHook(a.id, { hook_event_name: 'UserPromptSubmit', session_id: CONV, transcript_path: told(sess) })
-    const watcher = (svc as unknown as { running: Map<string, { transcript: { path: string; poll: () => Promise<unknown> } }> }).running.get(a.id)!.transcript
-    // Chỗ thật, không phải đường qua home của phiên.
-    await vi.waitFor(() => expect(watcher.path).toBe(logFile()))
-    await fs.mkdir(join(logFile(), '..'), { recursive: true })
-    await fs.writeFile(logFile(), JSON.stringify({ source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: '<USER_REQUEST>\nLàm đi\n</USER_REQUEST>' }) + '\n' + row({ status: 'CANCELED', content: 'Đang' }))
-    await watcher.poll()
-    await vi.waitFor(() => expect(status).toMatchObject({ activity: 'waiting', reason: 'interrupted', context: { used: 13523, size: 1048576 } }))
-    pty.exit()
-    expect((await svc.exportChat(a.id)).text).toMatch(/Làm đi\n\n## Agy\n\nĐang\n$/)
-    const log = await (svc as unknown as { apiLog: (w: Workspace, i: unknown) => Promise<string> }).apiLog(ws, { name: 'Agy' })
-    expect(log).toContain('USER] Làm đi')
-    expect(log).toContain('AGENT] Đang')
-  })
-
-  it('agent con: giữ hội thoại chính, giữ "đang làm" tới khi agy xong hẳn (thứ tự hook thật của 1.6.4)', async () => {
-    const board = new Board(() => {})
-    const { svc, a } = await make(undefined, board)
-    await open(svc, a.id, { task: 'x' })
-    const now = (): string => [board.statusOf(a.id)?.activity, board.statusOf(a.id)?.reason].filter(Boolean).join('/')
-    const saved = (): string | undefined => svc.pluginView()[0].agent.lastSessionId
-    const watcher = (svc as unknown as { running: Map<string, { transcript: { path: string } }> }).running.get(a.id)!.transcript
-    const hook = hooks(svc, a.id)
-    const step = { stepIdx: 2, toolCall: { name: 'read_file', args: { Path: 'C:\\proj\\note.txt' } } }
-    await hook('SessionStart', 'main')
-    await hook('PreInvocation', 'main')
-    await hook('SessionStart', 'sub')
-    await hook('PreInvocation', 'sub')
-    await hook('PreToolUse', 'sub', step)
-    await hook('PostToolUse', 'sub', step)
-    await hook('Stop', 'main', { fullyIdle: false, terminationReason: 'NO_TOOL_CALL' })
-    expect(now()).toBe('working')
-    await hook('PreInvocation', 'sub')
-    await hook('PreInvocation', 'main')
-    await hook('Stop', 'sub', { fullyIdle: true })
-    expect(now()).toBe('working')
-    expect(saved()).toBe('main')
-    await vi.waitFor(() => expect(watcher.path).toBe(logFile('main')))
-    await hook('Stop', 'main', { fullyIdle: true })
-    expect(now()).toBe('waiting/turn')
-    // Chỉ còn lệnh nền sau một lượt đã xong: vẫn là hết lượt.
-    await hook('PreInvocation', 'main')
-    await hook('Stop', 'main', { fullyIdle: false })
-    expect(now()).toBe('waiting/turn')
-    pty.exit()
-  })
-
-  it('agent con xong mà hội thoại chính không chạy tiếp: hết lượt; đã bấm Esc thì agent con không kéo lại', async () => {
-    const board = new Board(() => {})
-    const { svc, a } = await make(undefined, board)
-    await open(svc, a.id, { task: 'x' })
-    const hook = hooks(svc, a.id)
-    await hook('PreInvocation', 'main')
-    await hook('PreInvocation', 'sub')
-    await hook('Stop', 'main', { fullyIdle: false })
-    vi.useFakeTimers()
-    try {
-      await hook('Stop', 'sub')
-      expect(board.statusOf(a.id)?.activity).toBe('working')
-      vi.advanceTimersByTime(3000)
-      expect(board.statusOf(a.id)).toMatchObject({ activity: 'waiting', reason: 'turn' })
-    } finally {
-      vi.useRealTimers()
-    }
-    await hook('PreInvocation', 'main')
-    await hook('Stop', 'main', { terminationReason: 'USER_CANCELED' })
-    await hook('PreInvocation', 'sub')
-    expect(board.statusOf(a.id)).toMatchObject({ activity: 'waiting', reason: 'interrupted' })
-    pty.exit()
-  })
-
-  it('tiếp tục phiên: có ngay số context của nhật ký cũ', async () => {
-    const { svc, a } = await make()
-    a.lastSessionId = CONV
-    await fs.mkdir(join(logFile(), '..'), { recursive: true })
-    await fs.writeFile(logFile(), row({}))
-    await open(svc, a.id, { resume: true })
-    expect(pty.args.slice(0, 2)).toEqual(['--conversation', CONV])
-    await vi.waitFor(() => expect(status.context?.used).toBe(13523))
-    pty.exit()
-  })
-
-  it('app ngắt lượt trước chữ đầu tiên: nhận ra trên màn hình rồi coi là rảnh', async () => {
-    const { svc, a } = await make()
-    await open(svc, a.id, { task: 'x' })
-    const check = (): void => (svc as unknown as { checkAgyScreens: () => void }).checkAgyScreens()
-    status = { activity: 'working' }
-    screen = '⣾ Generating...\r\nesc to cancel'
-    check()
-    expect(status.activity).toBe('working')
-    expect(svc.interruptTurn(a.id)).toBe(true)
-    expect(pty.writes).toEqual(['\x1b'])
-    screen += '\r\n  ⎿  Interrupted · What should Antigravity CLI do instead?\r\n? for shortcuts'
-    check()
-    expect(status).toMatchObject({ activity: 'waiting', reason: 'idle' })
-    pty.exit()
-  })
-
-  it('agyLogOf: agy đổi chỗ để nhật ký thì theo đường dẫn nó báo', () => {
-    expect(agyLogOf({ session_id: CONV, transcript_path: told('s') })).toBe(logFile())
-    expect(agyLogOf({ session_id: CONV })).toBe(logFile())
-    const moved = `C:\\x\\.gemini\\logs\\${CONV}.jsonl`
-    expect(agyLogOf({ session_id: CONV, transcript_path: moved })).toBe(moved)
-    expect(agyLogOf({})).toBeUndefined()
+    svc.stop(a.id)
   })
 })

@@ -127,7 +127,7 @@
   --sh-float: 0 10px 30px rgba(16, 24, 40, 0.14), 0 2px 6px rgba(16, 24, 40, 0.06);
   --sh-tip: 0 4px 14px rgba(16, 24, 40, 0.14);
   --sh-card: 0 2px 10px rgba(16, 24, 40, 0.08);
-  /* Chữ tắt trên avatar màu pastel (tab Sản phẩm): pha với màu chữ cho đủ tương phản trên nền sáng. */
+  /* Chữ tắt trên avatar màu pastel: pha với màu chữ cho đủ tương phản trên nền sáng. */
   --avatar-ink: 45%;
 }
 /* "Terminal theo giao diện app" tắt: ô terminal giữ nền tối trong app sáng. */
@@ -514,4 +514,93 @@ pre,
 }
 [data-sliding] > * {
   content-visibility: auto;
+}
+
+/* Chữ của việc đang chạy: vệt sáng lướt qua (thay cho vòng xoay). */
+.shimmer-text {
+  background: linear-gradient(90deg, var(--color-muted) 42%, var(--color-fg) 50%, var(--color-muted) 58%) 100% 0 / 260% 100%;
+  background-clip: text;
+  color: transparent;
+  animation: text-shimmer 2.4s linear infinite;
+}
+@keyframes text-shimmer {
+  to {
+    background-position: 0 0;
+  }
+}
+/* Lưới chấm của workflow: mỗi chấm một agent. */
+.agent-dot {
+  width: 6px;
+  height: 6px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+}
+.agent-dot.done {
+  background: color-mix(in srgb, var(--color-fg) 34%, transparent);
+}
+.agent-dot.running {
+  background: var(--color-accent);
+  animation: agent-dot-pulse 2.8s ease-in-out infinite;
+}
+.agent-dot.failed {
+  background: var(--color-danger);
+}
+.agent-dot.queued,
+.agent-dot.stopped,
+.agent-dot.more {
+  border-color: var(--color-line-3);
+}
+.agent-dot.more {
+  animation: agent-dot-more 2.2s ease-in-out infinite;
+}
+@keyframes agent-dot-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+@keyframes agent-dot-more {
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shimmer-text,
+  .agent-dot {
+    animation: none;
+  }
+  .shimmer-text {
+    background: none;
+    color: inherit;
+  }
+}
+
+/* Từ khoá "ultracode" (ô soạn, tin đã gửi): sáng tím như trong CLI. Không đổi độ rộng chữ: lớp phủ phải khớp textarea. */
+.ultra-word {
+  background: linear-gradient(90deg, var(--ultra-a), var(--ultra-b), var(--ultra-a)) 0 0 / 200% 100%;
+  background-clip: text;
+  color: transparent;
+  text-shadow: 0 0 10px color-mix(in srgb, var(--ultra-a) 45%, transparent);
+  animation: ultra-shine 2.4s linear infinite;
+}
+:root {
+  --ultra-a: #a970ff;
+  --ultra-b: #e3ccff;
+}
+:root[data-theme='light'] {
+  --ultra-a: #7a22e0;
+  --ultra-b: #b067ff;
+}
+@keyframes ultra-shine {
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ultra-word {
+    animation: none;
+  }
 }

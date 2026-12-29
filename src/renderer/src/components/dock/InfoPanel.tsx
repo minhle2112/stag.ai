@@ -180,10 +180,12 @@ function ContextSection({ wsId, agent }: { wsId: string; agent: Agent }): React.
             )}
           </div>
         )}
-        <div className="flex justify-between gap-2">
-          <span>{t('panel.info.compact')}</span>
-          <span className="font-mono">{compact ? formatTokens(compact) : t('common.default')}</span>
-        </div>
+        {agentKind(agent) === 'claude' && (
+          <div className="flex justify-between gap-2">
+            <span>{t('panel.info.compact')}</span>
+            <span className="font-mono">{compact ? formatTokens(compact) : t('common.default')}</span>
+          </div>
+        )}
       </div>
     </Section>
   )

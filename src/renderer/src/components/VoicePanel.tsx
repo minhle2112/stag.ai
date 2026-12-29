@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { isHotkeyDown, isHotkeyUp, VOICE_HOTKEYS } from '@shared/voice'
 import { t as tr, useT } from '../i18n'
+import { useHotkeys } from '../store/hotkeys'
 import { useSettings } from '../store/settings'
 import { useUi } from '../store/ui'
 import { beginVoice, cancelVoice, endVoice, inDockTerminal, insertVoice, undoAiFix, useVoice, useVoiceFor, voiceTargetFor } from '../store/voice'
@@ -28,7 +29,7 @@ export function VoiceHotkeys(): React.JSX.Element | null {
         return
       }
       const vs = useSettings.getState().value.app.voice
-      if (!vs.enabled || !isHotkeyDown(e, vs.hotkey)) return
+      if (!vs.enabled || useHotkeys.getState().recording || !isHotkeyDown(e, vs.hotkey)) return
       e.preventDefault()
       e.stopPropagation()
       if (e.repeat || holding) return

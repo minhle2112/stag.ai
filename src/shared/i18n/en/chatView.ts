@@ -17,7 +17,7 @@ const en: EnNamespace<typeof vi> = {
 
   // View modes
   'mode.title': 'View',
-  'mode.tip': 'View: {mode} · Ctrl+O',
+  'mode.tip': 'View: {mode}',
   'mode.normal': 'Normal',
   'mode.normalHint': 'Steps grouped, thinking hidden',
   'mode.thinking': 'Thinking',
@@ -60,7 +60,33 @@ const en: EnNamespace<typeof vi> = {
 
   // Other
   'unknown': 'Unknown content: {name}',
-  'inPath': 'in {path}'
+  'inPath': 'in {path}',
+
+  // Dynamic workflow card
+  'workflow.title': 'Dynamic workflow',
+  'workflow.starting': 'Starting workflow',
+  'workflow.ran': 'Ran workflow',
+  'workflow.ranFailed': 'Workflow failed',
+  'workflow.ranStopped': 'Stopped workflow',
+  'workflow.dots': '{done} of {total} agents done, {running} running, {failed} failed',
+  'workflow.count.running': '{count} running',
+  'workflow.count.failed': '{count} failed',
+  'workflow.count.queued': '{count} queued',
+  'workflow.count.done': '{count} done',
+  'workflow.count.stopped': '{count} stopped',
+  'workflow.col.agent': 'Agent',
+  'workflow.col.tokens': 'Tokens',
+  'workflow.col.time': 'Time',
+  'workflow.state.queued': 'queued',
+  'workflow.state.running': 'running',
+  'workflow.state.done': 'done',
+  'workflow.state.failed': 'failed',
+  'workflow.state.stopped': 'stopped',
+  'workflow.agents': { one: '{count} agent', other: '{count} agents' },
+  'workflow.moreAgents': { one: '{count} more agent', other: '{count} more agents' },
+  'workflow.noPhase': 'Other agents',
+  'workflow.stop': 'Stop workflow',
+  'workflow.script': 'Script'
 }
 
 export default en

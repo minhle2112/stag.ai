@@ -139,9 +139,9 @@ const en: EnNamespace<typeof vi> = {
   'cli.autoFind': 'Find automatically',
   'cli.pickFile': 'Choose file…',
   'cli.install': 'Install',
-  'cli.installSub': 'Run this in a Terminal cell, then click Check again:',
+  'cli.installSub': 'Run this in a terminal, then click Check again:',
   'cli.login': 'Sign-in',
-  'cli.loginHint': 'Open a Terminal cell, run {command}, then click Check again.',
+  'cli.loginHint': 'Open a terminal, run {command}, then click Check again.',
   'cli.check': 'Check',
   'cli.lastCheck': 'Last: {time}',
   'cli.showInAddDesc': 'When off, new ones can\'t be created; existing agents keep working.',
@@ -169,13 +169,13 @@ const en: EnNamespace<typeof vi> = {
   'adv.noSecrets': 'don\'t put API keys or passwords here',
   'adv.lineSkipped': '{error} — this line is skipped.',
   'adv.envExample': 'VAR_NAME=value',
-  'term.title': 'Terminal cell',
-  'term.shellDesc': 'Applies to Terminal cells opened after the change. Agent cells are not affected.',
-  'term.shellMissing': 'The chosen shell is no longer on this computer; Terminal cells will use Windows PowerShell.',
-  'term.shellLabel': 'Shell for Terminal cells',
+  'term.title': 'Terminal',
+  'term.shellDesc': 'Applies to terminals opened after the change. Agent cells are not affected.',
+  'term.shellMissing': 'The chosen shell is no longer on this computer; terminals will use Windows PowerShell.',
+  'term.shellLabel': 'Shell for terminals',
   'term.notFound': '{shell} (not found)',
   'term.found': 'Shells found on this computer',
-  'term.note': 'Terminal cells have no session rules, memory or tasks. Running {claude} / {codex} inside is still an independent session (the app removes the "child session" environment variables before opening the shell).'
+  'term.note': 'Terminals have no session rules, memory or tasks. Running {claude} / {codex} inside is still an independent session (the app removes the "child session" environment variables before opening the shell).'
 }
 
 export default en

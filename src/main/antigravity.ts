@@ -50,21 +50,6 @@ export async function resolveAntigravity(env: NodeJS.ProcessEnv = process.env): 
   throw new Error(t('adapters.error.antigravityMissing'))
 }
 
-/** Mức quyền của app → cờ của agy. 'default' = theo cài đặt agy của người dùng (từ 1.6 mặc định là Auto). */
-export function agyPermissionArgs(mode: PermissionMode): string[] {
-  switch (mode) {
-    case 'acceptEdits':
-      return ['--mode', 'accept-edits']
-    case 'auto':
-      return ['--mode', 'auto']
-    case 'plan':
-      return ['--mode', 'plan']
-    // 'fullAccess' (turbo) không có cờ --mode riêng: đi qua file --settings của phiên, xem sessionSettings.
-    default:
-      return []
-  }
-}
-
 /** Id model của `agy models` có mức suy nghĩ ở đuôi (`gemini-4-carbon-low`) → model gốc + mức. */
 export function agyModelParts(model: string): { base: string; effort: string } {
   const m = /^(.+)-(low|medium|high|xhigh|max)$/.exec(model)
@@ -81,27 +66,6 @@ export function agyModelArgs(m: { model: string; effort: string }): string[] {
   if (model) out.push('--model', model)
   if (m.effort) out.push('--effort', m.effort)
   return out
-}
-
-export interface AgyLaunch {
-  permissionMode: PermissionMode
-  /** conversationId của phiên trước (tiếp tục phiên), hoặc undefined = phiên mới. */
-  resumeId?: string
-  /** Lời mở cho phiên mới (lượt đầu, phiên vẫn tương tác). */
-  prompt?: string
-  /** File cài đặt riêng của phiên (`--settings`, agy không lưu lại): quyền cho tool MCP của app, xem AgyHomes. */
-  settingsFile?: string
-  /** Model, mức suy nghĩ, tham số thêm người dùng chọn (Cài đặt → Adapter → Antigravity). */
-  userArgs?: string[]
-}
-
-/** Tham số cho agy.exe (gọi thẳng exe, không qua cmd.exe). */
-export function agyArgs(o: AgyLaunch): string[] {
-  const args = o.resumeId ? ['--conversation', o.resumeId] : []
-  if (o.settingsFile) args.push('--settings', o.settingsFile)
-  args.push(...agyPermissionArgs(o.permissionMode), ...(o.userArgs ?? []))
-  if (!o.resumeId && o.prompt) args.push('-i', o.prompt)
-  return args
 }
 
 // ---- hook ----
@@ -186,7 +150,7 @@ export function agyTool(name: string, rawArgs: unknown): { name: string; input: 
 }
 
 /**
- * Payload hook của agy → dạng Claude Code mà board / khoá phạm vi / Sản phẩm dùng. Tool sửa file → `Write` +
+ * Payload hook của agy → dạng Claude Code mà board / khoá phạm vi dùng. Tool sửa file → `Write` +
  * `file_path`, lệnh shell → `Bash` + `command`, xem file → `Read`. Stop vì người dùng huỷ (Esc) → `Interrupt`.
  * `transcript_path` là nhật ký của agy (transcript_full.jsonl), khác định dạng Claude: TranscriptWatcher theo nó bằng các
  * hàm đọc của agyTranscript.ts. Đường dẫn đi qua home của phiên (junction), mất khi phiên đóng → muốn giữ lâu thì dùng
@@ -536,6 +500,8 @@ export interface AgyHomeOptions {
   deniedSkills?: string[]
   /** Quyền theo connector (agyConnectorPermissions): agy tự cho phép / hỏi tool MCP nào. */
   permissions?: AgyPermissions
+  /** Thư mục của phiên, khi người dùng đã tin cậy workspace trong app: agy không hỏi lại. */
+  trustedDir?: string
   hookUrl: string
   /** Mức quyền của agent: toàn quyền (turbo) đi qua file --settings của phiên, xem sessionSettings. */
   permissionMode?: PermissionMode
@@ -647,7 +613,7 @@ export class AgyHomes {
     const hooks = mergeHooks(await readText(join(real, 'config', 'hooks.json')), agyHooks(o.hookUrl))
     if (hooks.error) warnings.push(`~/.gemini/config/hooks.json: ${hooks.error}`)
     await fs.writeFile(join(cfg, 'hooks.json'), hooks.json, 'utf8')
-    await fs.writeFile(join(home, 'stag-settings.json'), sessionSettings(await readText(join(real, 'antigravity-cli', 'settings.json')), o.permissionMode, o.permissions), 'utf8')
+    await fs.writeFile(join(home, 'stag-settings.json'), sessionSettings(await readText(join(real, 'antigravity-cli', 'settings.json')), o.permissionMode, o.permissions, o.trustedDir), 'utf8')
     for (const w of warnings) console.warn('[antigravity]', w)
 
     return { home, env: { USERPROFILE: home, HOME: process.env.HOME || this.realHome() }, warnings }
@@ -676,7 +642,7 @@ export class AgyHomes {
  * `extra` = quyền theo connector của stag.ai; `ask` cho một tool thắng `allow` cả máy chủ (đã thử với 1.6.4).
  * `agy acp` (ô chat) bỏ qua `--settings`: ở đó app tự trả lời câu xin quyền.
  */
-export function sessionSettings(userText: string | null | undefined, mode: PermissionMode = 'default', extra: AgyPermissions = {}): string {
+export function sessionSettings(userText: string | null | undefined, mode: PermissionMode = 'default', extra: AgyPermissions = {}, trustedDir?: string): string {
   let user: Loose = {}
   try {
     if (userText?.trim()) user = obj(parseJsonc(userText))
@@ -690,7 +656,9 @@ export function sessionSettings(userText: string | null | undefined, mode: Permi
   }
   const ask = merged('ask', extra.ask ?? [])
   const turbo = mode === 'fullAccess' ? { agentMode: '', toolPermission: 'always-proceed' } : {}
-  return JSON.stringify({ ...turbo, permissions: { ...perms, allow: merged('allow', [`mcp(${AGY_STAG_SERVER}/*)`, ...(extra.allow ?? [])]), ...(ask.length ? { ask } : {}) } }, null, 2)
+  const dirs = Array.isArray(user.trustedWorkspaces) ? user.trustedWorkspaces.filter((x): x is string => typeof x === 'string') : []
+  const trust = trustedDir ? { trustedWorkspaces: [...new Set([...dirs, trustedDir])] } : {}
+  return JSON.stringify({ ...turbo, ...trust, permissions: { ...perms, allow: merged('allow', [`mcp(${AGY_STAG_SERVER}/*)`, ...(extra.allow ?? [])]), ...(ask.length ? { ask } : {}) } }, null, 2)
 }
 
 /** Luật quyền của agy (`permissions` trong settings.json), dạng `mcp(<máy chủ>/<tool>)`. */

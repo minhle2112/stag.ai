@@ -4,19 +4,19 @@ import type { VoiceAiInfo, VoiceCloudInfo, VoiceResult, VoiceStatus } from '@sha
 import type { DevServerList } from '@shared/launch'
 import type { ClaudeUsageState } from '@shared/claudeUsage'
 import type { CliUsageId, CliUsageState } from '@shared/cliUsage'
+import type { CliLoginState } from '@shared/cliLogin'
 import { CU_IPC, type ComputerAttach, type ComputerCommand, type ComputerState, type ComputerWindow } from '@shared/computer'
 import type { ThemeState } from '@shared/theme'
 import type { Locale } from '@shared/i18n/types'
-import type { ArtifactComment, ArtifactsSnapshot, CommentAnchor, DocBlock } from '@shared/artifacts'
 import type { ChangedFile, Changes, DirEntry, FileDiff, FileEdit, FileList, TextHits } from '@shared/files'
 import type { InspectAction, InspectActionResult, InspectSnapshot, SourceKind, SourceSetup } from '@shared/inspect'
 import type { CredentialInput, CredentialLogEntry, CredentialNotice, CredentialPatch, CredentialsState, CredentialView, ImportKind, ImportPreview, TotpPreview } from '@shared/credentials'
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
+import type { HotkeyId } from '@shared/hotkeys'
 import { IPC, type AppInfo, type PtyExit, type PtySpawnOptions } from '@shared/ipc'
 import type { AgentApiEvent, AgentCreatedEvent, AgentRequest } from '@shared/agentApi'
 import type {
   Agent,
-  AgentCell,
   AgentRun,
   AgentsSnapshot,
   BroadcastRequest,
@@ -42,9 +42,8 @@ import type {
   SkillsList,
   InheritedScan,
   SecretsList,
-  ArtifactEvent,
-  ArtifactStat,
-  ArtifactText,
+  FileStat,
+  FileText,
   BoardSnapshot,
   BrowserPermissionAsk,
   NoteWriteResult,
@@ -153,11 +152,10 @@ const api = {
     snapshot: (workspaceId: string): Promise<AgentsSnapshot> => ipcRenderer.invoke(IPC.agentSnapshot, workspaceId),
     create: (req: CreateAgentRequest): Promise<Agent> => ipcRenderer.invoke(IPC.agentCreate, req),
     broadcast: (req: BroadcastRequest): Promise<BroadcastResult> => ipcRenderer.invoke(IPC.agentBroadcast, req),
-    setCell: (agentId: string, cell: AgentCell): Promise<Agent> => ipcRenderer.invoke(IPC.agentSetCell, agentId, cell),
     start: (req: StartAgentRequest): Promise<AgentRun> => ipcRenderer.invoke(IPC.agentStart, req),
     stop: (agentId: string): Promise<void> => ipcRenderer.invoke(IPC.agentStop, agentId),
-    /** Đóng phiên để mở lại ngay ở giao diện kia; `resume` = có hội thoại để tiếp tục. */
-    release: (agentId: string, to: AgentCell): Promise<{ resume: boolean }> => ipcRenderer.invoke(IPC.agentRelease, agentId, to),
+    /** `/new`: đóng phiên đang chạy (nếu có) và quên hội thoại của ô; lần mở kế tiếp là phiên mới trống. */
+    newSession: (agentId: string): Promise<void> => ipcRenderer.invoke(IPC.agentNewSession, agentId),
     /** Hội thoại phiên gần nhất thành Markdown. 'copy' = vào clipboard, 'file' = hỏi chỗ lưu. false = người dùng huỷ. */
     exportChat: (agentId: string, to: 'copy' | 'file'): Promise<boolean> => ipcRenderer.invoke(IPC.agentExport, agentId, to),
     remove: (agentId: string): Promise<void> => ipcRenderer.invoke(IPC.agentRemove, agentId),
@@ -246,9 +244,9 @@ const api = {
       ipcRenderer.on(IPC.browserReveal, fn)
       return () => ipcRenderer.removeListener(IPC.browserReveal, fn)
     },
-    /** Phím tắt của app bấm lúc đang ở trong trang: 'd' | 'b' | 'f' | '`'. */
-    onShortcut(cb: (key: string) => void): () => void {
-      const fn = (_e: IpcRendererEvent, key: string): void => cb(key)
+    /** Phím tắt của app bấm lúc đang ở trong trang: 'd' | 'b' | 'f' | '`' | 'tab' | 'shift+tab'. */
+    onShortcut(cb: (id: HotkeyId) => void): () => void {
+      const fn = (_e: IpcRendererEvent, id: HotkeyId): void => cb(id)
       ipcRenderer.on(IPC.browserShortcut, fn)
       return () => ipcRenderer.removeListener(IPC.browserShortcut, fn)
     },
@@ -281,6 +279,8 @@ const api = {
     inspect: (path: string): Promise<WorkspaceInspection> => ipcRenderer.invoke(IPC.wsInspect, path),
     create: (req: CreateWorkspaceRequest): Promise<CreateWorkspaceResult> => ipcRenderer.invoke(IPC.wsCreate, req),
     remove: (id: string): Promise<void> => ipcRenderer.invoke(IPC.wsRemove, id),
+    /** Tin cậy thư mục của workspace: mọi ô agent trong đó không phải hỏi lại. */
+    trust: (id: string): Promise<Workspace> => ipcRenderer.invoke(IPC.wsTrust, id),
     /** Một workspace đổi ở main (project, liên kết giữa project…). */
     onChanged(cb: (ws: Workspace) => void): () => void {
       const fn = (_e: IpcRendererEvent, ws: Workspace): void => cb(ws)
@@ -336,31 +336,6 @@ const api = {
       }
     }
   },
-  artifacts: {
-    /** File agent tạo / sửa / xoá trong dự án (cũ trước, mới sau). */
-    list: (workspaceId: string): Promise<ArtifactEvent[]> => ipcRenderer.invoke(IPC.artifactList, workspaceId),
-    stat: (workspaceId: string, rels: string[]): Promise<Record<string, ArtifactStat | null>> => ipcRenderer.invoke(IPC.artifactStat, workspaceId, rels),
-    /** Khoá thêm vào `stag-file://…?k=` để trang app đọc được điểm ảnh (chụp cảnh video). */
-    mediaKey: (): Promise<string> => ipcRenderer.invoke(IPC.mediaKey),
-    /** Lưu ảnh cảnh video (base64 JPEG) thành file tạm cho agent ở ô CLI; trả đường dẫn. */
-    saveFrame: (data: string): Promise<string> => ipcRenderer.invoke(IPC.frameSave, data),
-    /** Nội dung chữ để xem trước; `max` = số byte tối đa (mặc định 512 KB). */
-    text: (workspaceId: string, rel: string, max?: number): Promise<ArtifactText> => ipcRenderer.invoke(IPC.artifactText, workspaceId, rel, max),
-    /** Cả nội dung file (tối đa 150 MB) để xem trước PDF / Office / zip / font; null = không còn file. */
-    bytes: (workspaceId: string, rel: string): Promise<Uint8Array | null> => ipcRenderer.invoke(IPC.artifactBytes, workspaceId, rel),
-    /** Ảnh thu nhỏ (data URL) từ file Office hoặc từ Windows; null = không có. */
-    thumb: (workspaceId: string, rel: string): Promise<string | null> => ipcRenderer.invoke(IPC.artifactThumb, workspaceId, rel),
-    /** Bỏ file khỏi danh sách (không xoá file). */
-    forget: (workspaceId: string, rel: string): Promise<void> => ipcRenderer.invoke(IPC.artifactForget, workspaceId, rel),
-    /** Mở bằng app mặc định của Windows. */
-    open: (workspaceId: string, rel: string): Promise<void> => ipcRenderer.invoke(IPC.artifactOpen, workspaceId, rel),
-    reveal: (workspaceId: string, rel: string): Promise<void> => ipcRenderer.invoke(IPC.artifactReveal, workspaceId, rel),
-    onChanged(cb: (workspaceId: string) => void): () => void {
-      const fn = (_e: IpcRendererEvent, workspaceId: string): void => cb(workspaceId)
-      ipcRenderer.on(IPC.artifactsChanged, fn)
-      return () => ipcRenderer.removeListener(IPC.artifactsChanged, fn)
-    }
-  },
   /** Khung bên: Files và Changes (xem shared/files.ts; mọi đường dẫn tính từ gốc workspace). */
   files: {
     dir: (workspaceId: string, dir: string): Promise<DirEntry[]> => ipcRenderer.invoke(IPC.filesDir, workspaceId, dir),
@@ -372,32 +347,21 @@ const api = {
     /** Bản để sửa bằng tay. */
     read: (workspaceId: string, rel: string): Promise<FileEdit> => ipcRenderer.invoke(IPC.filesRead, workspaceId, rel),
     /** Lưu bản sửa tay; `base` = chữ lúc bắt đầu sửa (file trên đĩa đã khác → 'conflict', không ghi), null = ghi đè. */
-    write: (workspaceId: string, rel: string, text: string, base: string | null): Promise<NoteWriteResult> => ipcRenderer.invoke(IPC.filesWrite, workspaceId, rel, text, base)
-  },
-  /** Tab Sản phẩm: thứ agent nộp (artifact_publish), phiên bản, góp ý. */
-  products: {
-    list: (workspaceId: string): Promise<ArtifactsSnapshot> => ipcRenderer.invoke(IPC.productList, workspaceId),
-    /** Khối của một bản tài liệu chữ (rỗng = bản đó không tách khối). */
-    blocks: (workspaceId: string, id: string, v: number): Promise<DocBlock[]> => ipcRenderer.invoke(IPC.productBlocks, workspaceId, id, v),
-    seen: (workspaceId: string, id: string): Promise<void> => ipcRenderer.invoke(IPC.productSeen, workspaceId, id),
-    comment: (workspaceId: string, id: string, input: { v: number; anchor: CommentAnchor; text: string; send: boolean }): Promise<ArtifactComment> =>
-      ipcRenderer.invoke(IPC.productComment, workspaceId, id, input),
-    editDraft: (workspaceId: string, cid: string, text: string): Promise<void> => ipcRenderer.invoke(IPC.productEditDraft, workspaceId, cid, text),
-    deleteDraft: (workspaceId: string, cid: string): Promise<void> => ipcRenderer.invoke(IPC.productDeleteDraft, workspaceId, cid),
-    sendDrafts: (workspaceId: string, id: string): Promise<number> => ipcRenderer.invoke(IPC.productSendDrafts, workspaceId, id),
-    /** Viết tiếp trong mạch (trả lời, nút trả lời nhanh, "Chưa ổn…", "Mở lại…"). */
-    say: (workspaceId: string, cid: string, text: string): Promise<void> => ipcRenderer.invoke(IPC.productSay, workspaceId, cid, text),
-    close: (workspaceId: string, cid: string): Promise<void> => ipcRenderer.invoke(IPC.productClose, workspaceId, cid),
-    /** Huỷ gửi (còn trong hàng chờ): trả về chữ của tin vừa lấy ra. */
-    unsend: (workspaceId: string, cid: string): Promise<{ text: string; draft: boolean }> => ipcRenderer.invoke(IPC.productUnsend, workspaceId, cid),
-    hide: (workspaceId: string, id: string): Promise<void> => ipcRenderer.invoke(IPC.productHide, workspaceId, id),
-    /** Chép bản chụp ra file người dùng chọn; false = huỷ. */
-    saveAs: (workspaceId: string, snapshot: string): Promise<boolean> => ipcRenderer.invoke(IPC.productSaveAs, workspaceId, snapshot),
-    onChanged(cb: (workspaceId: string) => void): () => void {
-      const fn = (_e: IpcRendererEvent, workspaceId: string): void => cb(workspaceId)
-      ipcRenderer.on(IPC.productsChanged, fn)
-      return () => ipcRenderer.removeListener(IPC.productsChanged, fn)
-    }
+    write: (workspaceId: string, rel: string, text: string, base: string | null): Promise<NoteWriteResult> => ipcRenderer.invoke(IPC.filesWrite, workspaceId, rel, text, base),
+    stat: (workspaceId: string, rels: string[]): Promise<Record<string, FileStat | null>> => ipcRenderer.invoke(IPC.filesStat, workspaceId, rels),
+    /** Nội dung chữ để xem trước; `max` = số byte tối đa (mặc định 512 KB). */
+    text: (workspaceId: string, rel: string, max?: number): Promise<FileText> => ipcRenderer.invoke(IPC.filesText, workspaceId, rel, max),
+    /** Cả nội dung file (tối đa 150 MB) để xem trước PDF / Office / zip / font; null = không còn file. */
+    bytes: (workspaceId: string, rel: string): Promise<Uint8Array | null> => ipcRenderer.invoke(IPC.filesBytes, workspaceId, rel),
+    /** Ảnh thu nhỏ (data URL) từ file Office hoặc từ Windows; null = không có. */
+    thumb: (workspaceId: string, rel: string): Promise<string | null> => ipcRenderer.invoke(IPC.filesThumb, workspaceId, rel),
+    /** Mở bằng app mặc định của Windows. */
+    open: (workspaceId: string, rel: string): Promise<void> => ipcRenderer.invoke(IPC.filesOpen, workspaceId, rel),
+    reveal: (workspaceId: string, rel: string): Promise<void> => ipcRenderer.invoke(IPC.filesReveal, workspaceId, rel),
+    /** Khoá thêm vào `stag-file://…?k=` để trang app đọc được điểm ảnh (chụp cảnh video). */
+    mediaKey: (): Promise<string> => ipcRenderer.invoke(IPC.mediaKey),
+    /** Lưu ảnh cảnh video (base64 JPEG) thành file tạm cho agent ở ô CLI; trả đường dẫn. */
+    saveFrame: (data: string): Promise<string> => ipcRenderer.invoke(IPC.frameSave, data)
   },
   /** Chế độ Soi của ô Browser: góp ý ghim lên phần tử trang, gửi agent. */
   inspect: {
@@ -623,6 +587,22 @@ const api = {
       const fn = (_e: IpcRendererEvent, id: CliUsageId, s: CliUsageState): void => cb(id, s)
       ipcRenderer.on(IPC.cliUsageChanged, fn)
       return () => ipcRenderer.removeListener(IPC.cliUsageChanged, fn)
+    }
+  },
+  /** Đăng nhập / đăng xuất CLI ngay trong bảng usage. */
+  cliLogin: {
+    get: (id: CliAdapterId): Promise<CliLoginState> => ipcRenderer.invoke(IPC.cliLoginGet, id),
+    /** Số agent loại này đang chạy (mọi workspace). */
+    running: (id: CliAdapterId): Promise<number> => ipcRenderer.invoke(IPC.cliLoginRunning, id),
+    signIn: (id: CliAdapterId): Promise<void> => ipcRenderer.invoke(IPC.cliLoginSignIn, id),
+    submitCode: (id: CliAdapterId, code: string): Promise<void> => ipcRenderer.invoke(IPC.cliLoginCode, id, code),
+    openPage: (id: CliAdapterId): Promise<void> => ipcRenderer.invoke(IPC.cliLoginOpen, id),
+    cancel: (id: CliAdapterId): Promise<void> => ipcRenderer.invoke(IPC.cliLoginCancel, id),
+    signOut: (id: CliAdapterId): Promise<void> => ipcRenderer.invoke(IPC.cliLoginSignOut, id),
+    onChanged(cb: (id: CliAdapterId, s: CliLoginState) => void): () => void {
+      const fn = (_e: IpcRendererEvent, id: CliAdapterId, s: CliLoginState): void => cb(id, s)
+      ipcRenderer.on(IPC.cliLoginChanged, fn)
+      return () => ipcRenderer.removeListener(IPC.cliLoginChanged, fn)
     }
   },
   /** Computer use: ô Máy tính, bảng @ cửa sổ, thanh tiêu đề. */

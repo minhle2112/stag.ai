@@ -2,10 +2,9 @@ import { t, type PlainKey } from '.'
 
 /**
  * Tên chỗ trên giao diện nhắc tới trong chữ gửi cho agent (tiếng Anh): theo ngôn ngữ giao diện người dùng đang chọn,
- * để agent gọi đúng tên người dùng thấy ("the Sản phẩm tab" / "the Artifacts tab"). Gọi lúc dựng chuỗi, không ở đầu module.
+ * để agent gọi đúng tên người dùng thấy ("ô Trình duyệt" / "the Browser pane"). Gọi lúc dựng chuỗi, không ở đầu module.
  */
 export const uiName = {
-  artifacts: (): string => t('common.name.artifacts'),
   browser: (): string => t('common.name.browser'),
   inspect: (): string => t('common.name.inspect'),
   /** "Cài đặt → Agent API" / "Settings → Agent API". */

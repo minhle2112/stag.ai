@@ -6,7 +6,6 @@ import {
   AGY_HOOK_EVENTS,
   AGY_STAG_HOOK,
   AgyHomes,
-  agyArgs,
   agyConfigModel,
   agyConfigModelId,
   agyHookCommand,
@@ -16,7 +15,6 @@ import {
   agyLogin,
   agyModelArgs,
   agyModelParts,
-  agyPermissionArgs,
   agyServersFromClaude,
   fitAgyEffort,
   sessionManifest,
@@ -33,36 +31,18 @@ import {
 } from './antigravity'
 import { reply } from './scopeGuard'
 
-describe('agyArgs', () => {
-  it('phiên mới: quyền + tham số người dùng, lời mở qua -i ở cuối', () => {
-    expect(agyArgs({ permissionMode: 'acceptEdits', prompt: 'Start a new session.', userArgs: ['--model', 'm1'] })).toEqual([
-      '--mode',
-      'accept-edits',
-      '--model',
-      'm1',
-      '-i',
-      'Start a new session.'
-    ])
-  })
-  it('tiếp tục phiên: --conversation <id>, không có lời mở', () => {
-    expect(agyArgs({ permissionMode: 'default', resumeId: 'c-1', prompt: 'x' })).toEqual(['--conversation', 'c-1'])
-    expect(agyArgs({ permissionMode: 'plan', settingsFile: 'C:/h/s.json', prompt: 'x' })).toEqual(['--settings', 'C:/h/s.json', '--mode', 'plan', '-i', 'x'])
+describe('mức quyền', () => {
+  it('cài đặt riêng của phiên', () => {
     // Cài đặt riêng của phiên: quyền của người dùng giữ nguyên, thêm mcp(stag/*) một lần.
     expect(JSON.parse(sessionSettings(undefined))).toEqual({ permissions: { allow: ['mcp(stag/*)'] } })
     expect(JSON.parse(sessionSettings('{ /* c */ "trustedWorkspaces": ["x"], "permissions": {"allow": ["command(git status)"], "deny": ["command(rm)"]} }'))).toEqual({
       permissions: { allow: ['command(git status)', 'mcp(stag/*)'], deny: ['command(rm)'] }
     })
     expect(JSON.parse(sessionSettings('{"permissions": {"allow": ["mcp(stag/*)"]}}')).permissions.allow).toEqual(['mcp(stag/*)'])
+    expect(JSON.parse(sessionSettings('{"trustedWorkspaces": ["C:/a"]}', 'default', {}, 'C:/b')).trustedWorkspaces).toEqual(['C:/a', 'C:/b'])
     expect(JSON.parse(sessionSettings('{broken'))).toEqual({ permissions: { allow: ['mcp(stag/*)'] } })
   })
-  it('mức quyền của app → --mode', () => {
-    expect(agyPermissionArgs('default')).toEqual([])
-    expect(agyPermissionArgs('acceptEdits')).toEqual(['--mode', 'accept-edits'])
-    expect(agyPermissionArgs('auto')).toEqual(['--mode', 'auto'])
-    expect(agyPermissionArgs('plan')).toEqual(['--mode', 'plan'])
-  })
   it('toàn quyền = turbo của agy, qua --settings của phiên', () => {
-    expect(agyPermissionArgs('fullAccess')).toEqual([])
     expect(JSON.parse(sessionSettings('{"agentMode": "plan", "permissions": {"deny": ["command(rm)"]}}', 'fullAccess'))).toEqual({
       agentMode: '',
       toolPermission: 'always-proceed',

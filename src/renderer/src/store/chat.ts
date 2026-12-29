@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { ChatControl, ChatDoc, ChatEvent, ChatImage, ChatItem } from '@shared/chat'
-import { applyEvent, emptySlice, pushHistory, type ChatSlice } from '../components/chat/chatLogic'
+import { applyEvent, EMPTY_ITEMS, emptySlice, OFF_STATE, pushHistory, type ChatSlice } from '../components/chat/chatLogic'
 
 // Dữ liệu ô chat của từng agent. Main giữ danh sách `ChatItem` làm nguồn sự thật và đẩy thay đổi sang đây;
 // store chỉ áp sự kiện, nhớ lịch sử ↑ và vài thứ cục bộ (tin đang xếp hàng, lỗi gửi).
@@ -24,6 +24,8 @@ interface ChatState {
    */
   answer: (agentId: string, requestId: string, behavior: 'allow' | 'deny', opts?: { remember?: boolean; updatedInput?: unknown }) => void
   clearError: (agentId: string) => void
+  /** Ô vừa bỏ hội thoại cũ (/new): trống ngay, không chờ phiên mới lên. */
+  wipe: (agentId: string) => void
 }
 
 function errMsg(e: unknown): string {
@@ -103,7 +105,8 @@ export const useChat = create<ChatState>((set, get) => {
       const t = text.trim()
       if (!t && !images?.length && !docs?.length) return false
       const phase = get().byAgent[agentId]?.state.phase
-      const busy = phase === 'busy' || phase === 'waiting'
+      // Phiên chưa lên (vừa gõ vào ô đang nghỉ): tin nằm ở hàng chờ cho tới khi main nhận.
+      const busy = phase !== 'idle'
       set((s) => ({ history: { ...s.history, [agentId]: pushHistory(s.history[agentId] ?? [], t) } }))
       patch(agentId, (cur) => ({ error: undefined, queued: busy && t ? [...cur.queued, t] : cur.queued }))
       try {
@@ -138,6 +141,14 @@ export const useChat = create<ChatState>((set, get) => {
 
     clearError(agentId) {
       patch(agentId, () => ({ error: undefined }))
+    },
+
+    wipe(agentId) {
+      // Sự kiện của phiên cũ còn trong hàng gom: áp trước, không thì chúng hiện lại sau khi xoá.
+      flush()
+      // Bản chụp hội thoại cũ đang trên đường về: bỏ.
+      resets.set(agentId, (resets.get(agentId) ?? 0) + 1)
+      patch(agentId, () => ({ items: EMPTY_ITEMS, state: OFF_STATE, queued: [], error: undefined, loaded: true }))
     }
   }
 })

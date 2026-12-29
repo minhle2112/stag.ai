@@ -2,12 +2,12 @@
 // không tự bẻ dòng): cùng markdown-it, `html: false` nên chữ thô trong tin luôn bị escape.
 //
 // Nét riêng: khối code có tiêu đề (ngôn ngữ + nút Sao chép, bắt bằng ủy quyền sự kiện ở Markdown.tsx), tô màu nhẹ
-// dùng lại artifacts/code.ts, link không có href (app tự mở http(s) bằng window.open), bảng bọc khung cuộn ngang,
+// dùng lại preview/code.ts, link không có href (app tự mở http(s) bằng window.open), bảng bọc khung cuộn ngang,
 // việc cần làm `- [ ]`, và con trỏ nhấp nháy khi đang stream.
 import MarkdownIt from 'markdown-it'
 import type { StateCore } from 'markdown-it'
 import { ICONS } from '../icons'
-import { escapeHtml, highlightLines, splitLines } from '../artifacts/code'
+import { escapeHtml, highlightLines, splitLines } from '../preview/code'
 import { t as tr } from '@shared/i18n'
 import { parsePath } from '../../pathLinks'
 

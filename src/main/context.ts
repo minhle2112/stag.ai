@@ -69,6 +69,19 @@ export function claudeJsonPath(env: NodeJS.ProcessEnv = process.env, home = home
 }
 
 /**
+ * Người dùng đã bật "Claude in Chrome mặc định" (`/chrome` trong CLI → `claudeInChromeDefaultEnabled` ở `.claude.json`)?
+ * `claude -p` (ô chat) bỏ qua cài đặt đó, phải truyền `--chrome` thì mới có tool; đọc ở đây để ô chat giống CLI.
+ */
+export async function claudeChromeDefault(env: NodeJS.ProcessEnv = process.env, home = homedir()): Promise<boolean> {
+  try {
+    const data = JSON.parse((await readText(claudeJsonPath(env, home))) || 'null') as { claudeInChromeDefaultEnabled?: unknown } | null
+    return data?.claudeInChromeDefaultEnabled === true
+  } catch {
+    return false
+  }
+}
+
+/**
  * Lệnh statusLine người dùng tự đặt (cấp local > dự án > user, theo thứ tự ưu tiên của Claude Code), null nếu
  * không có. `--settings` của app thắng cả ba, nên script statusLine của app chạy tiếp lệnh này với cùng stdin
  * và in ra kết quả của nó: statusLine của người dùng vẫn hiện như cũ trong phiên agent.

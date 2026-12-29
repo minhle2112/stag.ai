@@ -58,6 +58,7 @@ import {
 import { normalizeConnectors, normalizeToggles } from './connectors'
 import { LOCALES } from './i18n/types'
 import { COMPUTER_STOP_HOTKEY_IDS, COMPUTER_TIERS, DEFAULT_COMPUTER, type ComputerSettings, type ComputerTier } from './computer'
+import { normalizeHotkeys } from './hotkeys'
 
 /** Chuẩn hoá cài đặt đọc từ file / nhận từ giao diện, dùng chung cho main và renderer. */
 
@@ -399,6 +400,7 @@ export function normalizeSettings(raw: unknown): Settings {
       version: 2,
       scopeRev: 1,
       permRev: 1,
+      compactRev: 1,
       app: {
         general: normalizeGeneral({}),
         compact: normalizeCompact({}),
@@ -411,7 +413,8 @@ export function normalizeSettings(raw: unknown): Settings {
         browser: normalizeBrowser({}),
         voice: normalizeVoice({}),
         memory: normalizeMemory({}),
-        computer: normalizeComputer({})
+        computer: normalizeComputer({}),
+        hotkeys: {}
       },
       workspaces: {},
       agents: {}
@@ -429,9 +432,11 @@ export function normalizeSettings(raw: unknown): Settings {
     version: 2,
     scopeRev: 1,
     permRev: 1,
+    compactRev: 1,
     app: {
       general: normalizeGeneral(app.general),
-      compact: normalizeCompact(app.compact),
+      // Bản trước ghi 0 (mặc định cũ: theo CLI) vào file dù người dùng không chọn → chuyển một lần sang mặc định mới.
+      compact: r.compactRev !== 1 && obj(app.compact).tokens === 0 ? { ...DEFAULT_COMPACT } : normalizeCompact(app.compact),
       adapters,
       connectors: normalizeConnectors(app.connectors),
       skills: normalizeSkills(app.skills),
@@ -441,7 +446,8 @@ export function normalizeSettings(raw: unknown): Settings {
       browser: normalizeBrowser(app.browser),
       voice: normalizeVoice(app.voice),
       memory: normalizeMemory(app.memory),
-      computer: normalizeComputer(app.computer)
+      computer: normalizeComputer(app.computer),
+      hotkeys: normalizeHotkeys(app.hotkeys)
     },
     workspaces: normalizeMap(r.workspaces),
     agents: normalizeMap(r.agents)
@@ -470,7 +476,8 @@ export function patchApp(app: AppSettings, patch: AppSettingsPatch): AppSettings
     voice: normalizeVoice({ ...app.voice, ...patch.voice }),
     memory: normalizeMemory({ ...app.memory, ...patch.memory }),
     // `tiers` có mặt trong patch = thay cả bảng.
-    computer: normalizeComputer({ ...app.computer, ...patch.computer })
+    computer: normalizeComputer({ ...app.computer, ...patch.computer }),
+    hotkeys: patch.hotkeys ? normalizeHotkeys({ ...app.hotkeys, ...patch.hotkeys }) : app.hotkeys
   }
 }
 

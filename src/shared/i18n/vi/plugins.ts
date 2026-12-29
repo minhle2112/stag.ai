@@ -20,7 +20,6 @@ export default {
   'cap.jobs.schedule': 'Tự chạy việc theo lịch',
   'cap.webhooks.receive': 'Nhận webhook qua một địa chỉ cục bộ trên máy này',
   'cap.files.read': 'Đọc file trong thư mục dự án của workspace',
-  'cap.artifacts.publish': 'Đăng file trong dự án lên Sản phẩm thay cho agent',
   'cap.browser.cookies': 'Đọc cookie đăng nhập của ô Browser cho từng tên miền (vd. để tải video chỉ dành cho thành viên)',
   'cap.http.outbound': 'Gọi ra Internet',
 

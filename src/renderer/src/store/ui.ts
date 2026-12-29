@@ -2,11 +2,11 @@ import { create } from 'zustand'
 import type { AdapterId, AgentKind } from '@shared/types'
 
 /** Màn hình chính, chọn ở thanh icon bên trái. `plugin:<id>/<slot>` = trang riêng của plugin (slot page). */
-export type MainTab = 'agents' | 'artifacts' | 'vault' | 'log' | `plugin:${string}`
+export type MainTab = 'agents' | 'vault' | 'log' | `plugin:${string}`
 
 /**
  * Khung bên phải (`browser` trong dữ liệu đã lưu) nhớ bật / tắt riêng cho hai nhóm màn hình: "main" (Agent) và "other"
- * (Artifacts, Vault, Nhật ký, Cài đặt…: ưu tiên chỗ cho nội dung). Thanh bên thì chung một trạng thái (`sidebar.main`): nó
+ * (Vault, Nhật ký, Cài đặt…: ưu tiên chỗ cho nội dung). Thanh bên thì chung một trạng thái (`sidebar.main`): nó
  * chứa nút chuyển màn hình, tự co lại khi bấm sang màn hình khác thì rất khó chịu.
  */
 export type ViewClass = 'main' | 'other'
@@ -42,8 +42,8 @@ function writePanes(p: PanePrefs): void {
 /** Hộp thoại tạo agent (ô mới vào cuối lưới). */
 export interface NewAgentTarget {
   wsId: string
-  /** Chọn sẵn loại ô trong hộp thoại (vd. 'terminal' từ menu "Terminal mới" cạnh nút "+ Agent"). */
-  kind?: AgentKind
+  /** Chọn sẵn loại agent trong hộp thoại. Terminal không tạo ở đây: nó là tab của khung bên. */
+  kind?: Exclude<AgentKind, 'terminal'>
   /** Kèm `kind: 'external'`: adapter ngoài nào. */
   adapterId?: string
 }
@@ -58,6 +58,7 @@ export interface NewProjectTarget {
 export type SettingsSection =
   | 'general'
   | 'appearance'
+  | 'hotkeys'
   | 'adapters'
   | 'connectors'
   | 'skills'

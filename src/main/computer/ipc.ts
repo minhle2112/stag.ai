@@ -4,7 +4,7 @@ import { CU_IPC, type ComputerCommand } from '@shared/computer'
 import type { ComputerService, CuSession } from './service'
 
 /** IPC của ô Máy tính, bảng @ cửa sổ và thanh tiêu đề. */
-export function registerComputerIpc(svc: ComputerService, sessions: { computerSession(agentId: string): { ref: CuSession; enabled: boolean } | null }): void {
+export function registerComputerIpc(svc: ComputerService, sessions: { computerSession(agentId: string): { ref: CuSession; enabled: boolean } | null; whenStarted(agentId: string): Promise<void> }): void {
   ipcMain.handle(CU_IPC.getState, () => svc.state())
   ipcMain.handle(CU_IPC.windows, () => svc.windows())
   ipcMain.handle(CU_IPC.command, (_e, cmd: ComputerCommand) => {
@@ -15,6 +15,8 @@ export function registerComputerIpc(svc: ComputerService, sessions: { computerSe
   })
   ipcMain.handle(CU_IPC.attachWindow, async (_e, agentId: string, windowId: string, image?: boolean) => {
     if (typeof agentId !== 'string' || typeof windowId !== 'string') return { ok: false, error: 'bad request' }
+    // Chọn cửa sổ ngay lúc phiên còn đang mở (ô chat vừa được bấm vào): chờ phiên lên.
+    await sessions.whenStarted(agentId)
     const s = sessions.computerSession(agentId)
     return svc.attachWindow(s?.ref ?? null, !!s?.enabled, windowId, image !== false)
   })

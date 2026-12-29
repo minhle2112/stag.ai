@@ -103,7 +103,7 @@ export function permItem(p: PermPick, icon?: FlyItem['icon']): FlyItem {
   }
 }
 
-export function plusPanel(o: { onAttach: () => void; onFolder?: () => void; onSlash?: () => void; perm?: PermPick }): FlyPanel {
+export function plusPanel(o: { attachKey?: string; onAttach: () => void; onFolder?: () => void; onSlash?: () => void; perm?: PermPick }): FlyPanel {
   return {
     id: 'plus',
     width: 240,
@@ -111,7 +111,7 @@ export function plusPanel(o: { onAttach: () => void; onFolder?: () => void; onSl
       {
         id: 'plus',
         items: [
-          { id: 'attach', icon: 'attach', label: t('composer.plus.attach'), keys: 'Ctrl+U', onPick: o.onAttach },
+          { id: 'attach', icon: 'attach', label: t('composer.plus.attach'), keys: o.attachKey, onPick: o.onAttach },
           ...(o.onFolder ? [{ id: 'folder', icon: 'folder' as const, label: t('composer.plus.folder'), onPick: o.onFolder }] : []),
           ...(o.onSlash ? [{ id: 'slash', icon: 'slash' as const, label: t('composer.plus.slash'), onPick: o.onSlash }] : []),
           ...(o.perm ? [permItem(o.perm, 'shield')] : [])
@@ -126,6 +126,7 @@ export function slashPanel(o: {
   onCommand: (c: ChatCommand) => void
   model?: ModelPick
   perm?: PermPick
+  onNew: () => void
   onPlugins: () => void
   onCompact: () => void
 }): FlyPanel {
@@ -134,6 +135,7 @@ export function slashPanel(o: {
   const builtin = o.commands.filter((c) => c.builtin)
   const list = (id: string, from: readonly ChatCommand[]): FlyPanel => ({ id, width: 260, sections: [{ id, items: from.map(row) }] })
   const session: FlyItem[] = [
+    { id: 'new', label: t('agents.menu.newSession'), tip: t('composer.slash.newTip'), onPick: o.onNew },
     ...(o.model ? [{ id: 'model', label: t('composer.model.title'), value: o.model.label, sub: modelPanel(o.model) }] : []),
     ...(o.perm ? [permItem(o.perm)] : []),
     ...(o.commands.some((c) => c.name === 'btw') ? [{ id: 'btw', label: t('composer.slash.btw'), tip: t('composer.slash.btwTip'), onPick: () => o.onCommand({ name: 'btw', description: '' }) }] : []),

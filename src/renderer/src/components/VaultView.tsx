@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { VaultActivity, VaultNode, VaultSearchHit, Workspace } from '@shared/types'
 import { resolveNote } from '@shared/wikilink'
 import { ago } from '../status'
+import { hotkeyOf, useKeyTip } from '../store/hotkeys'
 import { useUi } from '../store/ui'
 import { fmtDate, fmtDateTime, fmtTime, useLocale, useT } from '../i18n'
 import { useVaultActivity } from '../store/vaultActivity'
@@ -51,6 +52,7 @@ function savedAt(ms: number): { short: string; full: string } {
 
 export function VaultView({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const t = useT()
+  const keyTip = useKeyTip()
   const locale = useLocale()
   const { vaultPath } = workspace
   const vaultName = vaultPath.split(/[\\/]/).filter(Boolean).pop() ?? vaultPath
@@ -168,24 +170,12 @@ export function VaultView({ workspace }: { workspace: Workspace }): React.JSX.El
   }
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
-        const key = e.key.toLowerCase()
-        if (key === 'e') {
-          e.preventDefault()
-          toggleEditRef.current()
-          return
-        }
-        if (key === 'g') {
-          e.preventDefault()
-          setView((v) => (v === 'graph' ? 'note' : 'graph'))
-          return
-        }
-      }
-      if (!e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) return
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-        e.preventDefault()
-        goRef.current(e.key === 'ArrowLeft' ? -1 : 1)
-      }
+      const id = hotkeyOf(e)
+      if (id === 'vaultEdit') toggleEditRef.current()
+      else if (id === 'vaultGraph') setView((v) => (v === 'graph' ? 'note' : 'graph'))
+      else if (id === 'back' || id === 'forward') goRef.current(id === 'back' ? -1 : 1)
+      else return
+      e.preventDefault()
     }
     const onMouse = (e: MouseEvent): void => {
       if (e.button === 3 || e.button === 4) {
@@ -316,10 +306,10 @@ export function VaultView({ workspace }: { workspace: Workspace }): React.JSX.El
             <Icon name="vault" className="text-dim" />
             <span className="truncate">{vaultName}</span>
           </h1>
-          <IconButton icon="al" tip={t('vault.back')} onClick={() => go(-1)} className={hist.pos <= 0 ? 'pointer-events-none opacity-30' : ''} />
+          <IconButton icon="al" tip={keyTip(t('vault.back'), 'back')} onClick={() => go(-1)} className={hist.pos <= 0 ? 'pointer-events-none opacity-30' : ''} />
           <IconButton
             icon="ar"
-            tip={t('vault.forward')}
+            tip={keyTip(t('vault.forward'), 'forward')}
             onClick={() => go(1)}
             className={hist.pos >= hist.entries.length - 1 ? 'pointer-events-none opacity-30' : ''}
           />
@@ -328,7 +318,7 @@ export function VaultView({ workspace }: { workspace: Workspace }): React.JSX.El
             onChange={setView}
             options={[
               { value: 'note', label: <Icon name="file" />, tip: t('vault.noteView') },
-              { value: 'graph', label: <Icon name="graph" />, tip: t('vault.graphView') }
+              { value: 'graph', label: <Icon name="graph" />, tip: keyTip(t('vault.graphView'), 'vaultGraph') }
             ]}
           />
           <div className="ml-1.5 flex h-7 max-w-[230px] min-w-24 flex-1 items-center gap-1.5 rounded-md border border-line-2 bg-bg0 pr-1 pl-2 focus-within:border-accent">
@@ -365,7 +355,7 @@ export function VaultView({ workspace }: { workspace: Workspace }): React.JSX.El
           <IconButton icon="folder" tip={t('vault.openFolder')} onClick={() => window.stag.openFolder(vaultPath)} />
           <IconButton
             icon="pen"
-            tip={editing && view === 'note' ? t('vault.editDone') : t('vault.edit')}
+            tip={keyTip(editing && view === 'note' ? t('vault.editDone') : t('vault.edit'), 'vaultEdit')}
             on={editing && view === 'note'}
             onClick={() => toggleEditRef.current()}
             className={!canEdit && !editing && !(view === 'graph' && docReady) ? 'opacity-40' : ''}

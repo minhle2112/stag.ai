@@ -57,6 +57,19 @@ describe('CliUsageService', () => {
     svc.shutdown()
   })
 
+  it('reload waits for the running ask, then asks again with the new account', async () => {
+    let done: (r: CliUsageRead) => void = () => {}
+    const read = vi.fn<() => Promise<CliUsageRead>>().mockImplementationOnce(() => new Promise((r) => (done = r))).mockResolvedValue({ status: 'signedOut' })
+    const { svc } = make(read)
+    svc.sync()
+    const again = svc.reload()
+    done(OK)
+    await again
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(svc.get().status).toBe('signedOut')
+    svc.shutdown()
+  })
+
   it('turns off with the setting and back on', async () => {
     const read = vi.fn(async (): Promise<CliUsageRead> => ({ status: 'hidden' }))
     const { svc, o } = make(read)
@@ -78,6 +91,13 @@ describe('CliUsageService', () => {
 
 describe('readAgyUsage', () => {
   const run = (ok: boolean, out: string, err = '') => async () => ({ ok, out, err })
+  it('takes the account from agy login --status', async () => {
+    const usage = JSON.stringify({ command: { data: { groups: [{ name: 'Gemini', buckets: [{ window: '5h', remaining_fraction: 0.5 }] }] } } })
+    const both = (who: string) => async (_e: string, args: string[]) => ({ ok: true, out: args[0] === 'usage' ? usage : who, err: '' })
+    expect(await readAgyUsage('agy', {}, both('Signed in as me@example.com (Google OAuth).'))).toMatchObject({ status: 'ok', email: 'me@example.com' })
+    expect(await readAgyUsage('agy', {}, both('unknown command'))).toMatchObject({ status: 'ok', email: '' })
+  })
+
   it('tells signed out apart from other failures', async () => {
     expect(await readAgyUsage('agy', {}, run(false, '', 'Error: Please sign in to continue'))).toEqual({ status: 'signedOut' })
     await expect(readAgyUsage('agy', {}, run(false, '', 'network unreachable\nmore'))).rejects.toThrow('network unreachable')

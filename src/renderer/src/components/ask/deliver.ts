@@ -1,11 +1,12 @@
 // Đưa đoạn vừa bôi đen (ở file, diff, note) tới một agent: vào ô soạn tin, hoặc gửi luôn kèm lời hỏi.
 import { agentFolder, joinRoot } from '@shared/projects'
 import { agentKind, type Agent, type Workspace } from '@shared/types'
-import { focusStopped, addDraftText } from '../../store/drafts'
+import { chatKind } from '../../kinds'
+import { addDraftText, focusBox } from '../../store/drafts'
 import { useAgents, type WorkspaceAgents } from '../../store/agents'
 import { useBoard } from '../../store/board'
-import { useChat } from '../../store/chat'
 import { useChatUi } from '../../store/chatUi'
+import { say } from '../../store/session'
 import { pasteIntoTerminal } from '../../terminals'
 import { quoteImages, quoteRef, withQuotes, type Quoted } from '../chat/quotes'
 
@@ -53,22 +54,25 @@ export function pathFor(rel: string, root: string, folder: string): string {
 
 export type Delivered = 'added' | 'sent' | 'approval' | 'failed'
 
-/** `now`: gửi luôn; phiên chưa chạy thì để sẵn trong ô giao việc. */
+/** `now`: gửi luôn (ô chat chưa chạy thì tự mở phiên); adapter ngoài chưa chạy thì để sẵn trong ô giao việc. */
 export async function deliver(ws: Workspace, agent: Agent, p: Picked, note: string, now: boolean): Promise<Delivered> {
   const place = p.rel ? quoteRef(pathFor(p.rel, ws.path, agentFolder(ws, agent)), p.from, p.to) : ''
   const q: Quoted = { text: p.text, ...(place ? { ref: p.at ? `${place} @ ${p.at}` : place } : {}), note, ...(p.picture ? { picture: p.picture } : {}) }
   const running = !!useAgents.getState().byWs[ws.id]?.running[agent.id]
-  if (agent.cell === 'chat') {
-    if (running && now) return (await useChat.getState().send(agent.id, withQuotes([q], ''), quoteImages([q]))) ? 'sent' : 'failed'
+  if (chatKind(agentKind(agent))) {
+    if (now) return (await say(ws.id, agent.id, withQuotes([q], ''), quoteImages([q]))) ? 'sent' : 'failed'
     useChatUi.getState().addQuote(agent.id, q)
-    if (!running) focusStopped(agent.id)
+    if (!running) {
+      useAgents.getState().wake(ws.id, agent.id)
+      focusBox(agent.id)
+    }
     return 'added'
   }
   // CLI không nhận ảnh qua chỗ gõ chữ: lưu thành file, agent mở bằng đường dẫn.
-  const text = withQuotes([p.picture ? { ...q, picture: undefined, text: `${p.text}: ${await window.stag.artifacts.saveFrame(p.picture.image.data)}` } : q], '')
+  const text = withQuotes([p.picture ? { ...q, picture: undefined, text: `${p.text}: ${await window.stag.files.saveFrame(p.picture.image.data)}` } : q], '')
   if (!running) {
     addDraftText(agent.id, text)
-    focusStopped(agent.id)
+    focusBox(agent.id)
     return 'added'
   }
   // CLI đang mở hộp xin quyền: chữ dán vào đó thành phím trả lời hộp.

@@ -12,7 +12,7 @@ export const LIVE_MS = 90_000
 /** Chữ cái đại diện của agent trên huy hiệu. */
 export const agentInitial = (name: string): string => name.trim().charAt(0).toUpperCase() || '?'
 
-/** Màu theo id agent (băm → sắc độ). Cũ: Vault đã chuyển sang `avatarColor(tên)`; chỗ khác (Artifacts) còn dùng. */
+/** Màu theo id agent (băm → sắc độ). Cũ: Vault đã chuyển sang `avatarColor(tên)`; chỗ khác còn dùng. */
 export function agentColor(agentId: string): string {
   let h = 2166136261
   for (let i = 0; i < agentId.length; i++) h = Math.imul(h ^ agentId.charCodeAt(i), 16777619)

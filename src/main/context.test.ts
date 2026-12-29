@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { AgentStatus } from '@shared/types'
 import {
+  claudeChromeDefault,
   claudeConfigDir,
   contextPercent,
   userPermissionMode,
@@ -105,5 +106,40 @@ describe('userStatusLine', () => {
   it('CLAUDE_CONFIG_DIR đổi thư mục cấu hình', () => {
     expect(claudeConfigDir({ CLAUDE_CONFIG_DIR: 'D:\\cfg' }, 'C:\\home')).toBe('D:\\cfg')
     expect(claudeConfigDir({}, 'C:\\home')).toBe(join('C:\\home', '.claude'))
+  })
+})
+
+describe('claudeChromeDefault', () => {
+  let home: string
+  beforeEach(async () => {
+    home = await fs.mkdtemp(join(tmpdir(), 'stag-chrome-'))
+  })
+  afterEach(async () => {
+    await fs.rm(home, { recursive: true, force: true })
+  })
+  const write = (text: string, dir = home): Promise<void> => fs.writeFile(join(dir, '.claude.json'), text)
+
+  it('chỉ bật khi người dùng đã bật mặc định', async () => {
+    await write('{"claudeInChromeDefaultEnabled":true}')
+    expect(await claudeChromeDefault({}, home)).toBe(true)
+    await write('{"claudeInChromeDefaultEnabled":false}')
+    expect(await claudeChromeDefault({}, home)).toBe(false)
+    await write('{"cachedChromeExtensionInstalled":true}')
+    expect(await claudeChromeDefault({}, home)).toBe(false)
+  })
+
+  it('thiếu file / file hỏng → tắt', async () => {
+    expect(await claudeChromeDefault({}, home)).toBe(false)
+    await write('{hỏng')
+    expect(await claudeChromeDefault({}, home)).toBe(false)
+    await write('null')
+    expect(await claudeChromeDefault({}, home)).toBe(false)
+  })
+
+  it('đọc ở CLAUDE_CONFIG_DIR khi đặt biến đó', async () => {
+    const dir = join(home, 'cfg')
+    await fs.mkdir(dir)
+    await write('{"claudeInChromeDefaultEnabled":true}', dir)
+    expect(await claudeChromeDefault({ CLAUDE_CONFIG_DIR: dir }, home)).toBe(true)
   })
 })

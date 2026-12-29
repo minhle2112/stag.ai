@@ -5,7 +5,7 @@
 import { ipcRenderer } from 'electron'
 import { agentColor, PAGE_IPC, type AnchorUpdate, type CaptureResult, type InspectGroup, type InspectSource, type InspectTarget, type PageCmd, type PagePin, type PageState, type PinPlace, type SaveInput } from '@shared/inspect'
 import { classKey, parseSrc, tagKey, type StaticTag } from '@shared/inspectSource'
-import { initials } from '@shared/artifacts'
+import { initials } from '@shared/text'
 import { setLocale, t as tr, type PlainKey } from '@shared/i18n'
 import { credHost, startCredentials } from './credentials'
 

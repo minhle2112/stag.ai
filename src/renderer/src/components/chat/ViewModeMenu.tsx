@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useChatUi, VIEW_MODES, type ChatViewMode } from '../../store/chatUi'
 import { useUi } from '../../store/ui'
 import { Popover } from '../canvas/frame'
+import { useKeyTip } from '../../store/hotkeys'
 import { Icon } from '../Icon'
 import { useT } from '../../i18n'
 
@@ -30,7 +31,8 @@ export function ViewModeMenu({ mode, className }: { mode: ChatViewMode; classNam
     return () => clearTimeout(timer)
   }, [mode])
 
-  const tip = t('chatView.mode.tip', { mode: t(LABEL[mode]) })
+  const keyTip = useKeyTip()
+  const tip = keyTip(t('chatView.mode.tip', { mode: t(LABEL[mode]) }), 'viewMode')
   return (
     <>
       <button

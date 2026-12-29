@@ -10,10 +10,10 @@ const en: EnNamespace<typeof vi> = {
   'title.close': 'Close',
 
   // Top-left buttons and the ☰ menu
-  'top.hideSidebar': 'Hide sidebar · Ctrl+B',
-  'top.showSidebar': 'Show sidebar · Ctrl+B',
-  'top.back': 'Back · Alt+←',
-  'top.forward': 'Forward · Alt+→',
+  'top.hideSidebar': 'Hide sidebar',
+  'top.showSidebar': 'Show sidebar',
+  'top.back': 'Back',
+  'top.forward': 'Forward',
   'menu.label': 'Menu',
   'menu.file': 'File',
   'menu.edit': 'Edit',
@@ -41,17 +41,11 @@ const en: EnNamespace<typeof vi> = {
   // Left column
   'nav.label': 'Navigation',
   'nav.new': 'New',
-  'nav.newTip': 'New agent · Ctrl+Shift+N',
+  'nav.newTip': 'New agent',
   'nav.search': 'Search',
-  'nav.searchTip': 'Search or run a command · Ctrl+K',
-  'nav.artifacts': 'Artifacts',
-  'nav.vault': 'Vault',
-  'rail.artifacts': 'Artifacts · what agents hand in for you to review · Ctrl+2',
-  'rail.vault': 'Vault (memory) · Ctrl+3',
-  'nav.activity': 'Activity',
-  'rail.log': 'Activity · work log and agent memory · Ctrl+4',
+  'nav.searchTip': 'Search or run a command',
   'rail.pluginPage': '{page} · plugin {plugin}',
-  'rail.settings': 'Settings · Ctrl+,',
+  'rail.settings': 'Settings',
 
   // Status bar
   'status.agentsTip': { one: '{count} agent · {running} running · {waiting} waiting for you', other: '{count} agents · {running} running · {waiting} waiting for you' },
@@ -75,7 +69,6 @@ const en: EnNamespace<typeof vi> = {
   'palette.groupAgent': 'Agents',
   'palette.groupFile': 'Files',
   'palette.agents': 'Agents',
-  'palette.artifacts': 'Artifacts',
   'palette.vault': 'Vault (memory)',
   'palette.log': 'Activity',
   'palette.newAgent': 'New agent',
@@ -97,7 +90,8 @@ const en: EnNamespace<typeof vi> = {
 
   // Sidebar
   'side.removeAsk': 'Remove workspace "{name}" from the app?\n\nIts agents will be stopped and removed from the app. No files are deleted on disk (code, vault and agent notes stay as they are).',
-  'side.switchWorkspace': 'Switch workspace · Ctrl+Shift+O',
+  'side.switchWorkspace': 'Switch workspace',
+  'side.nextWorkspace': 'Next workspace: {key}',
   'side.waitingElsewhere': 'An agent is waiting for you in another workspace',
   'side.findWorkspace': 'Find workspace…',
   'side.noMatch': 'No match',

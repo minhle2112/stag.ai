@@ -15,6 +15,8 @@ import { runningText } from './subagent'
 import { DiffBox, DiffStat, OutputBox } from './ToolCard'
 import { fileChanges, mergeFileChanges, shortenPath, type DiffRow } from './toolSummary'
 import { CopyButton, Fold } from './ui'
+import { UltraText } from './UltraText'
+import { WorkflowCard } from './WorkflowCard'
 import { useFold, ViewModeCtx } from './viewContext'
 import { useLocale, useT } from '../../i18n'
 import { openFilePath, PathScope } from '../../pathLinks'
@@ -44,7 +46,7 @@ function QuoteBlock({ text, refText }: { text: string; refText?: string }): Reac
 }
 
 /** Tin của người dùng / agent khác: bong bóng căn phải (agent khác tông xanh dương kèm avatar + tên). Lời mở của app: dòng gập. */
-export const UserItem = memo(function UserItem({ item }: { item: Of<'user'> }): React.JSX.Element {
+export const UserItem = memo(function UserItem({ item, ultra }: { item: Of<'user'>; ultra?: boolean }): React.JSX.Element {
   const t = useT()
   const [open, setOpen] = useState(false)
   const long = item.text.length > LONG_CHARS || item.text.split('\n').length > LONG_LINES
@@ -102,7 +104,7 @@ export const UserItem = memo(function UserItem({ item }: { item: Of<'user'> }): 
             <QuoteBlock key={i} text={p.quote} refText={p.ref} />
           ) : (
             <div key={i} className="mb-1.5 break-words whitespace-pre-wrap last:mb-0">
-              {p.text}
+              {ultra && item.origin === 'user' ? <UltraText text={p.text} /> : p.text}
             </div>
           )
         )}
@@ -297,7 +299,7 @@ function FileCard({ path, rows, add, del, root, wsId }: { path: string; rows: Di
     setErr(null)
     openFilePath(wsId, agentId, path)
       // Không hiện được ở tab Files (đã xoá, ngoài dự án): để main mở, hoặc báo lý do.
-      .then((ok) => (ok ? undefined : window.stag.artifacts.open(wsId, path)))
+      .then((ok) => (ok ? undefined : window.stag.files.open(wsId, path)))
       .catch((e: unknown) => setErr(e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(e)))
   }
   // Main báo file ngoài dự án (câu theo ngôn ngữ giao diện).
@@ -389,6 +391,8 @@ function MetaLine({ turn, copyText, onUse }: { turn: Of<'turn'> | null; copyText
 }
 
 export interface RowCtx {
+  /** Phiên nhận từ khoá "ultracode": tô nó trong tin đã gửi. */
+  ultra?: boolean
   agentId: string
   agentName: string
   wsId: string
@@ -411,7 +415,7 @@ function RowBody({ row, ctx, primary }: { row: ViewRow; ctx: RowCtx; primary: bo
   const t = useT()
   switch (row.type) {
     case 'user':
-      return <UserItem item={row.item} />
+      return <UserItem item={row.item} ultra={ctx.ultra} />
     case 'notice':
       return <NoticeItem item={row.item} />
     case 'ask':
@@ -435,6 +439,8 @@ function RowBody({ row, ctx, primary }: { row: ViewRow; ctx: RowCtx; primary: bo
       )
     case 'steps':
       return <StepsGroup entries={row.entries} agentId={ctx.agentId} agentName={ctx.agentName} root={ctx.root} />
+    case 'workflow':
+      return <WorkflowCard block={row.block} agentId={ctx.agentId} />
     case 'files':
       return <FilesCard tools={row.tools} root={ctx.root} wsId={ctx.wsId} />
     case 'meta':

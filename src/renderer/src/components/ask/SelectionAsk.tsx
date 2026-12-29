@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Agent, Workspace } from '@shared/types'
 import { useT } from '../../i18n'
+import { hotkeyOf, useKeyTip } from '../../store/hotkeys'
 import { useAgents } from '../../store/agents'
 import { Popover } from '../canvas/frame'
 import { placeBar, toLocal } from '../chat/selection'
@@ -52,9 +53,9 @@ export function SelectionAsk({ ws }: { ws: Workspace }): React.JSX.Element {
       clearTimeout(timer)
       timer = setTimeout(read, 0)
     }
-    // Chọn bằng bàn phím rồi Ctrl+L: hiện thanh và đưa vào chat luôn.
+    // Chọn bằng bàn phím rồi bấm phím tắt (Ctrl+L): hiện thanh và đưa vào chat luôn.
     const onKey = (e: KeyboardEvent): void => {
-      if (!e.ctrlKey || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'l' || box.current) return
+      if (hotkeyOf(e) !== 'ask' || box.current) return
       const f = readSelection(host)
       if (!f) return
       e.preventDefault()
@@ -99,6 +100,7 @@ function Bar({
   box: React.RefObject<HTMLDivElement | null>
 }): React.JSX.Element {
   const t = useT()
+  const keyTip = useKeyTip()
   const team = useAgents((s) => s.byWs[ws.id])
   const agents = askable(team)
   const [chosen, setChosen] = useState(() => lastAsked(ws.id))
@@ -142,7 +144,7 @@ function Bar({
       onClose()
     }
     const onKey = (e: KeyboardEvent): void => {
-      if (!open && !done && e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'l') {
+      if (!open && !done && hotkeyOf(e) === 'ask') {
         e.preventDefault()
         e.stopPropagation()
         goRef.current(false)
@@ -226,7 +228,7 @@ function Bar({
       <>
         {agent && (
           <>
-            <button type="button" className={btn} onClick={() => go(false)} data-tip={t('dock.ask.attachTo', { name: agent.name })}>
+            <button type="button" className={btn} onClick={() => go(false)} data-tip={keyTip(t('dock.ask.attachTo', { name: agent.name }), 'ask')}>
               {t('dock.ask.attach')}
             </button>
             <button type="button" className={btn} onClick={onAsk}>

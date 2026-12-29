@@ -357,3 +357,17 @@ describe('ChatSession: context và phiên', () => {
     expect(s.model.items.at(-1)).toMatchObject({ kind: 'user', docs: ['a.pdf'], images: 1, imageData: [{ mediaType: 'image/png', data: 'eA==' }] })
   })
 })
+
+describe('ChatSession: từ khoá ultracode', () => {
+  it('chỉ tin người dùng gõ được đánh dấu là của người (tin app, agent khác, side chat thì không)', () => {
+    const { s, writes } = session()
+    s.start([], 'sid', true)
+    writes.length = 0
+    s.send('ultracode x', { origin: 'user' })
+    s.send('ultracode x', { origin: 'agent', from: 'QA' })
+    s.send('ultracode x', { origin: 'app' })
+    s.send('ultracode x', { origin: 'user', noKeywords: true })
+    s.send('ultracode x')
+    expect(writes.filter((w) => w.type === 'user').map((w) => w.origin)).toEqual([{ kind: 'human' }, undefined, undefined, undefined, undefined])
+  })
+})

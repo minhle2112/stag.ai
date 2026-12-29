@@ -426,3 +426,55 @@ describe('result rỗng của thông báo tác vụ nền', () => {
     expect(m.items.at(-1)).toMatchObject({ kind: 'turn', durationMs: 1463 })
   })
 })
+
+describe('ChatModel — dynamic workflow', () => {
+  const SCRIPT = "export const meta = { name: 'tiny-demo' }"
+  const phases = [{ type: 'workflow_phase', index: 1, title: 'Count' }, { type: 'workflow_phase', index: 2, title: 'Check' }]
+  const agent = (index: number, phaseIndex: number, state: string, more: Record<string, unknown> = {}): unknown => ({ type: 'workflow_agent', index, label: `a:${index}`, phaseIndex, model: 'claude-haiku-5-5', state, ...more })
+  const open = (): ChatModel => {
+    const m = new ChatModel()
+    feed(m, [
+      { type: 'assistant', message: { id: 'msg_W', content: [{ type: 'tool_use', id: 'toolu_W', name: 'Workflow', input: { script: SCRIPT } }] } },
+      { type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'w1', task_type: 'local_workflow', description: 'Adds numbers', start_time: 1000 }] },
+      { type: 'system', subtype: 'task_started', task_id: 'w1', tool_use_id: 'toolu_W', task_type: 'local_workflow', workflow_name: 'tiny-demo', description: 'Adds numbers' },
+      { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_W', content: 'Workflow launched in background.' }] } },
+      { type: 'system', subtype: 'task_progress', task_id: 'w1', tool_use_id: 'toolu_W', description: 'Count: a:1', usage: { total_tokens: 10 }, workflow_progress: [...phases, agent(1, 1, 'start', { startedAt: 1100 }), agent(2, 1, 'start')] }
+    ])
+    return m
+  }
+  const flow = (m: ChatModel) => {
+    const b = assistants(m)[0].blocks[0]
+    return b.type === 'tool' ? b.workflow : undefined
+  }
+
+  it('tiến độ sống nằm trong tool đã mở workflow', () => {
+    const m = open()
+    expect(m.state.tasks?.[0]).toMatchObject({ kind: 'workflow', status: 'running', background: true })
+    expect(flow(m)).toMatchObject({ name: 'tiny-demo', description: 'Adds numbers', status: 'running', phases: ['Count', 'Check'], tokens: 10 })
+    expect(flow(m)?.agents.map((a) => [a.label, a.phase, a.state])).toEqual([['a:1', 0, 'running'], ['a:2', 0, 'queued']])
+    // Sự kiện chỉ có số lần gọi tool (không kèm danh sách): giữ danh sách cũ.
+    m.ingest({ type: 'system', subtype: 'task_progress', task_id: 'w1', workflow_agent_tool_calls: [{ index: 1, toolCalls: 2 }], usage: { total_tokens: 20 } })
+    expect(flow(m)).toMatchObject({ tokens: 20, agents: [{ id: 1 }, { id: 2 }] })
+    feed(m, [
+      { type: 'system', subtype: 'task_updated', task_id: 'w1', patch: { status: 'completed', end_time: 5000 } },
+      { type: 'system', subtype: 'task_notification', task_id: 'w1', status: 'completed', summary: 'done', workflow_progress: [...phases, agent(1, 1, 'done', { startedAt: 1100, durationMs: 900, tokens: 5, resultPreview: '7' }), agent(2, 1, 'done', { startedAt: 1100 }), agent(3, 2, 'error', { startedAt: 2000, error: 'API Error: overloaded' })] }
+    ])
+    expect(flow(m)).toMatchObject({ status: 'completed', endedAt: 5000 })
+    expect(flow(m)?.agents.map((a) => [a.state, a.result])).toEqual([['done', '7'], ['done', undefined], ['failed', 'API Error: overloaded']])
+  })
+
+  it('bị dừng, hoặc tiến trình thoát: agent dở dang không kẹt "đang chạy"', () => {
+    const stopped = open()
+    stopped.ingest({ type: 'system', subtype: 'task_updated', task_id: 'w1', patch: { status: 'killed' } })
+    expect(flow(stopped)?.status).not.toBe('running')
+    expect(flow(stopped)?.agents.every((a) => a.state === 'stopped')).toBe(true)
+    // Sự kiện thật khi bấm dừng: agent đang chạy bị ghi "error", agent chưa chạy vẫn "start".
+    const killed = open()
+    killed.ingest({ type: 'system', subtype: 'task_progress', task_id: 'w1', workflow_progress: [...phases, agent(1, 1, 'error', { startedAt: 1100, error: 'Stopped because the workflow was stopped' }), agent(2, 1, 'start')] })
+    killed.ingest({ type: 'system', subtype: 'task_updated', task_id: 'w1', patch: { status: 'killed' } })
+    expect(flow(killed)?.agents.map((a) => a.state)).toEqual(['stopped', 'stopped'])
+    const gone = open()
+    gone.closeAll()
+    expect(flow(gone)).toMatchObject({ status: 'stopped', agents: [{ state: 'stopped' }, { state: 'stopped' }] })
+  })
+})

@@ -5,14 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { normalizeSettings } from '@shared/settings'
 import type { PluginEvent } from '@shared/plugins'
 import type { Agent, Workspace } from '@shared/types'
-import { ArtifactLog } from './artifacts'
+import { touchedFiles } from './projectFiles'
 import { forkWorker, KeyedThrottle, PluginHost, PluginWebhookServer, type PluginHostApi } from './plugins'
 import { onUserNoteWrite, writeNote } from './vault'
 import { VaultActivityLog } from './vaultActivity'
 // @ts-expect-error plugin kèm app viết bằng JS thuần
 import { dayOf, renderLog } from '../../resources/plugin-catalog/stag-plugin-task-log/worker.mjs'
 
-// artifacts.ts → workspace.ts có import `app` của Electron (không dùng tới ở đây).
+// vaultActivity.ts → workspace.ts có import `app` của Electron (không dùng tới ở đây).
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '', getPath: () => '' } }))
 
 const HELLO = resolve('resources/plugin-catalog/stag-plugin-hello')
@@ -357,7 +357,6 @@ describe('PluginHost: plugin kèm app, tạo plugin từ mẫu', () => {
     const cat = await host.catalog()
     expect(cat.map((c) => [c.slug, c.manifest.id, c.installed])).toEqual([
       ['stag-plugin-hello', 'stag.hello', false],
-      ['stag-plugin-clip', 'stag.clip', false],
       ['stag-plugin-task-log', 'stag.task-log', false]
     ])
     const p = await host.install({ type: 'catalog', slug: 'stag-plugin-task-log' })
@@ -482,7 +481,7 @@ runWorker(definePlugin({ async setup(ctx) {
     expect(g.pass('b')).toBe(true)
   })
 
-  it('sự kiện mới tới worker qua emit: artifact (từ ArtifactLog, có giới hạn), vault agent / người dùng, bàn giao, đụng phạm vi', async () => {
+  it('sự kiện mới tới worker qua emit: file agent ghi (có giới hạn), vault agent / người dùng, bàn giao, đụng phạm vi', async () => {
     await host.install({ type: 'local', path: await filesPlugin(join(tmp, 'files'), []) })
     await host.approve('acme.files')
     const proj = join(tmp, 'proj')
@@ -496,19 +495,16 @@ runWorker(definePlugin({ async setup(ctx) {
       data
     })
 
-    // Như index.ts: ArtifactLog → KeyedThrottle → emit.
+    // Như agents.ts + index.ts: touchedFiles → KeyedThrottle → emit.
     const gate = new KeyedThrottle(5000)
-    const artifacts = new ArtifactLog(
-      () => {},
-      (w, a, files) => {
-        for (const f of files) if (f.kind !== 'delete' && gate.pass(`${w.id}|${a.id}|${f.rel.toLowerCase()}`)) host.emit(ev('artifact.written', a, { path: f.rel, kind: f.kind }))
-      }
-    )
-    const write = (file: string, tool = 'Write'): Promise<void> => artifacts.onToolUse(ws, A, { hook_event_name: 'PostToolUse', tool_name: tool, tool_input: { file_path: file }, cwd: proj })
+    const write = async (file: string, tool = 'Write'): Promise<void> => {
+      for (const f of await touchedFiles(ws, { hook_event_name: 'PostToolUse', tool_name: tool, tool_input: { file_path: file }, cwd: proj }))
+        if (f.kind !== 'delete' && gate.pass(`${ws.id}|${A.id}|${f.rel.toLowerCase()}`)) host.emit(ev('artifact.written', A, { path: f.rel, kind: f.kind }))
+    }
     await write(join(proj, 'src', 'a.ts'))
     await write(join(proj, 'src', 'a.ts'), 'Edit') // cùng file trong 5 s → bỏ
     await write(join(proj, 'src', 'b.ts'), 'Edit')
-    await write(join(ws.vaultPath, 'x.md')) // note vault không phải artifact
+    await write(join(ws.vaultPath, 'x.md')) // note vault không tính
 
     const activity = new VaultActivityLog(
       () => {},
@@ -548,7 +544,6 @@ runWorker(definePlugin({ async setup(ctx) {
     await host.applySettings(normalizeSettings({ version: 2, workspaces: { w1: { plugins: { 'acme.files': false } } } }))
     host.emit(ev('scope.conflict', A, { path: 'src/b.ts' }))
     expect(host.list().find((p) => p.manifest.id === 'acme.files')!.status.events).toBe(5)
-    await artifacts.flush()
   })
 
   it('files.list / files.read: cần quyền, chỉ trong dự án, bỏ thư mục của app / git / vault, chặn nhị phân và file lớn', async () => {

@@ -11,6 +11,7 @@ const en: EnNamespace<typeof vi> = {
   'slash.allCommands': 'All commands',
   'slash.plugins': 'Plugins',
   'slash.compact': 'Compact session',
+  'slash.newTip': 'Clear this chat and start a new session · /new <task> starts it with a task',
   'slash.btw': 'Side chat',
   'slash.btwTip': 'Ask in the side panel without interrupting the agent',
   'slash.btwHint': '[question]',

@@ -82,12 +82,12 @@ export default {
   'delete.toTrashFiles': 'Thư mục ({count}{more} file) chuyển vào {trash} của Windows, lấy lại được từ đó.',
   'delete.trash': 'Thùng rác',
   'delete.dirty': 'Có {count} file đã sửa chưa commit.',
-  'delete.notesKept': 'Note {note} và note của từng agent trong {agents} luôn giữ nguyên. Sản phẩm và nhật ký cũ vẫn xem được, nhãn chuyển sang "{root}".',
+  'delete.notesKept': 'Note {note} và note của từng agent trong {agents} luôn giữ nguyên. Nhật ký cũ vẫn xem được, nhãn chuyển sang "{root}".',
   'delete.trashFailed': 'Không chuyển được thư mục {dir} vào Thùng rác: {message}. Chưa xoá gì cả (đóng chương trình đang mở file trong đó rồi thử lại).',
 
   // Dải tab project + thanh của tab
   'tabs.rootTip': 'Thư mục gốc của workspace · agent ở đây thấy mọi project',
-  'tabs.newTip': 'Project mới · Ctrl+Shift+P',
+  'tabs.newTip': 'Project mới',
   'bar.root': '{root} · thư mục gốc',
   'bar.openFolder': 'Mở thư mục {path}',
   'bar.rootNote': 'Agent ở đây làm việc cấp workspace: thấy mọi project, giao việc cho mọi đội.',

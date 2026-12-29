@@ -43,6 +43,8 @@ export interface ChatSendOptions {
   from?: string
   images?: ChatImage[]
   docs?: ChatDoc[]
+  /** Side chat (chỉ đọc): từ khoá "ultracode" trong tin không có tác dụng. */
+  noKeywords?: boolean
   /** Chữ hiện trong ô (khác chữ gửi cho agent: tin agent khác gửi bỏ lời đánh dấu). */
   display?: string
 }
@@ -393,10 +395,19 @@ export class ChatSession extends ChatSessionBase {
       .then((r) => this.onInitialized(r))
       .catch((e: Error) => {
         if (this.exited) return
+        this.ready()
         console.warn('[chat] initialize', e.message)
         // Danh mục rỗng = không có gì để chọn (chưa có danh mục thì ô soạn hiện "đang tải" mãi).
         if (!this.catalog) this.setCatalog({})
       })
+  }
+
+  /** Phiên mới chưa có tin nào: `init` chỉ tới sau tin đầu tiên, nên CLI trả lời `initialize` là coi như sẵn sàng. */
+  private ready(): void {
+    if (this.model.state.phase !== 'starting') return
+    this.model.patchState({ phase: 'idle' })
+    this.stateDirty = true
+    this.flushSoon()
   }
 
   override async control(c: ChatControl): Promise<void> {
@@ -407,6 +418,7 @@ export class ChatSession extends ChatSessionBase {
     if (c.type === 'model') {
       const r = await this.request({ subtype: 'set_model', model: c.model || 'default' })
       if (str(r.model)) this.model.patchState({ model: str(r.model) })
+      this.checkUltracode()
     } else if (c.type === 'effort') {
       const effort = c.effort === 'default' ? '' : c.effort
       await this.request({ subtype: 'apply_flag_settings', settings: { effortLevel: effort || null } })
@@ -452,7 +464,10 @@ export class ChatSession extends ChatSessionBase {
     for (const d of opts.docs ?? []) content.push({ type: 'document', title: d.name, source: { type: 'base64', media_type: d.mediaType, data: d.data } })
     for (const im of opts.images ?? []) content.push({ type: 'image', source: { type: 'base64', media_type: im.mediaType, data: im.data } })
     content.push({ type: 'text', text })
-    this.write({ type: 'user', message: { role: 'user', content } })
+    // `origin: human` = chính người dùng gõ: Claude Code chỉ nhận từ khoá "ultracode" (cho lượt này chạy workflow) ở tin như vậy.
+    // Tin của app và của agent khác không bao giờ được đánh dấu.
+    const human = opts.origin === 'user' && !opts.noKeywords
+    this.write({ type: 'user', ...(human ? { origin: { kind: 'human' } } : {}), message: { role: 'user', content } })
     this.lastSentAt = Date.now()
     const item = this.model.addUser(opts.display ?? text, opts.origin ?? 'user', { from: opts.from, imageData: opts.images, docs: opts.docs?.map((d) => d.name) })
     this.model.beginTurn()
@@ -585,9 +600,11 @@ export class ChatSession extends ChatSessionBase {
       canContext: true,
       canAddFolder: true
     })
+    this.checkUltracode()
     if (this.opts.initialState?.permissionMode === 'default') this.inheritedMode = str(r.current_permission_mode)
     // Phiên tiếp tục: Claude chỉ báo context sau tin đầu tiên, mà lúc này mới cần biết để nén.
     if (this.resumed && this.model.state.contextUsed === undefined) this.refreshContext()
+    this.ready()
     const mode = permissionFromCli(r.current_permission_mode)
     if (mode && mode !== this.model.state.permissionMode) {
       this.model.patchState({ permissionMode: mode })
@@ -610,6 +627,16 @@ export class ChatSession extends ChatSessionBase {
         this.model.patchState({ contextUsed: u.totalTokens })
         this.stateDirty = true
         this.flushSoon()
+      })
+      .catch(() => undefined)
+  }
+
+  /** Phiên có nhận từ khoá "ultracode" không (tuỳ model, và workflow có bật). CLI cũ không trả lời: coi như không. */
+  private checkUltracode(): void {
+    void this.request({ subtype: 'get_settings' })
+      .then((r) => {
+        const can = isObj(r.applied) && r.applied.ultracodeAvailable === true
+        if (this.catalog && !!this.catalog.canUltracode !== can) this.setCatalog({ ...this.catalog, canUltracode: can })
       })
       .catch(() => undefined)
   }

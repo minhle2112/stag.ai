@@ -51,5 +51,12 @@ export default {
   'report.claudeMdAppended': 'CLAUDE.md có sẵn: thêm mục Memory vào cuối file',
   'report.memoryCreated': 'Tạo cache auto memory trỏ về vault',
   'report.memoryKept': 'Cache auto memory đã trỏ về vault, giữ nguyên',
-  'report.memoryAppended': 'Cache auto memory có sẵn: thêm dòng trỏ về vault'
+  'report.memoryAppended': 'Cache auto memory có sẵn: thêm dòng trỏ về vault',
+
+  // Hộp "Tin cậy thư mục này?" (TrustDialog.tsx)
+  'trust.title': 'Tin cậy thư mục này?',
+  'trust.body': 'Agent có thể đọc, sửa và chạy file trong thư mục này, và thư mục có thể mang theo hook, cài đặt riêng tự chạy mã. Chỉ tin cậy thư mục bạn biết rõ nội dung.',
+  'trust.once': 'Chỉ hỏi một lần cho mỗi workspace. Sau đó ô Claude Code, Codex và Antigravity mở ra không hỏi lại.',
+  'trust.ok': 'Tin cậy thư mục',
+  'trust.later': 'Để sau'
 } as const

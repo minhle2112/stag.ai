@@ -15,7 +15,7 @@ export default {
 
   // Kiểu xem
   'mode.title': 'Kiểu xem',
-  'mode.tip': 'Kiểu xem: {mode} · Ctrl+O',
+  'mode.tip': 'Kiểu xem: {mode}',
   'mode.normal': 'Thường',
   'mode.normalHint': 'Gom các bước lại, ẩn suy nghĩ',
   'mode.thinking': 'Suy nghĩ',
@@ -58,5 +58,31 @@ export default {
 
   // Khác
   'unknown': 'Nội dung lạ: {name}',
-  'inPath': 'trong {path}'
+  'inPath': 'trong {path}',
+
+  // Thẻ dynamic workflow (WorkflowCard.tsx)
+  'workflow.title': 'Dynamic workflow',
+  'workflow.starting': 'Đang mở workflow',
+  'workflow.ran': 'Đã chạy workflow',
+  'workflow.ranFailed': 'Workflow lỗi',
+  'workflow.ranStopped': 'Đã dừng workflow',
+  'workflow.dots': '{done}/{total} agent xong, {running} đang chạy, {failed} lỗi',
+  'workflow.count.running': '{count} đang chạy',
+  'workflow.count.failed': '{count} lỗi',
+  'workflow.count.queued': '{count} đang chờ',
+  'workflow.count.done': '{count} xong',
+  'workflow.count.stopped': '{count} đã dừng',
+  'workflow.col.agent': 'Agent',
+  'workflow.col.tokens': 'Token',
+  'workflow.col.time': 'Thời gian',
+  'workflow.state.queued': 'đang chờ',
+  'workflow.state.running': 'đang chạy',
+  'workflow.state.done': 'xong',
+  'workflow.state.failed': 'lỗi',
+  'workflow.state.stopped': 'đã dừng',
+  'workflow.agents': '{count} agent',
+  'workflow.moreAgents': '{count} agent nữa',
+  'workflow.noPhase': 'Agent khác',
+  'workflow.stop': 'Dừng workflow',
+  'workflow.script': 'Script'
 } as const

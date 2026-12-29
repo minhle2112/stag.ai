@@ -115,7 +115,7 @@ describe('existing', () => {
 
   it('nhớ kết quả vài giây, lần sau trả ngay', async () => {
     const stat = vi.fn(async (_ws: string, rels: string[]) => Object.fromEntries(rels.map((r) => [r, r === 'a.ts' ? { size: 1, mtime: '' } : null])))
-    vi.stubGlobal('window', { stag: { artifacts: { stat } } })
+    vi.stubGlobal('window', { stag: { files: { stat } } })
     expect(await existing('w', ['a.ts', 'b.ts'])).toEqual(new Set(['a.ts']))
     expect(existing('w', ['a.ts', 'b.ts'])).toEqual(new Set(['a.ts']))
     expect(stat).toHaveBeenCalledTimes(1)

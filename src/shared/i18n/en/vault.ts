@@ -3,17 +3,17 @@ import type vi from '../vi/vault'
 
 const en: EnNamespace<typeof vi> = {
   // VaultView: toolbar
-  back: 'Back · Alt+←',
-  forward: 'Forward · Alt+→',
+  back: 'Back',
+  forward: 'Forward',
   noteView: 'Note',
-  graphView: 'Link graph · Ctrl+G',
+  graphView: 'Link graph',
   searchPlaceholder: 'Search the vault',
   clearSearch: 'Clear · Esc',
   newNote: 'New note',
   refresh: 'Refresh note tree and index',
   openFolder: 'Open vault folder',
-  editDone: 'Done editing · Ctrl+E',
-  edit: 'Edit · Ctrl+E',
+  editDone: 'Done editing',
+  edit: 'Edit',
   hideTree: 'Hide note column',
   showTree: 'Show note column',
   hideLinks: 'Hide backlinks / outgoing links',
@@ -46,7 +46,7 @@ const en: EnNamespace<typeof vi> = {
   'save.saved': 'Saved',
   'save.saving': 'Saving…',
   'save.dirty': 'Unsaved',
-  'save.tip': 'Ctrl+S save · Ctrl+E done · type [[ to insert a link',
+  'save.tip': 'Ctrl+S save · type [[ to insert a link',
   // Agent reads / writes
   'kind.write': 'wrote',
   'kind.read': 'read',

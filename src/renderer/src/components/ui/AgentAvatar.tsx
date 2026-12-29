@@ -10,7 +10,7 @@ export function agentColor(key: string): string {
 }
 
 /**
- * Avatar chữ cái có màu của agent: dùng thống nhất ở Kanban, Artifacts, Nhật ký, bộ nhớ… (một danh tính cho mỗi agent).
+ * Avatar chữ cái có màu của agent: dùng thống nhất ở Nhật ký, bộ nhớ… (một danh tính cho mỗi agent).
  * Truyền `agent` hoặc `name`.
  */
 export function AgentAvatar({ agent, name, size = 18 }: { agent?: Pick<Agent, 'name'>; name?: string; size?: number }): React.JSX.Element {

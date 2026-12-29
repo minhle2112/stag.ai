@@ -1,16 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import type { HotkeyId } from '@shared/hotkeys'
 import { ZOOM_MAX, ZOOM_MIN } from '@shared/types'
 import { useT } from '../../i18n'
 import { useAgents } from '../../store/agents'
 import { openType } from '../../store/dock'
+import { useKeyLabel } from '../../store/hotkeys'
 import { goNav } from '../../store/nav'
 import { useSettings } from '../../store/settings'
 import { useUi } from '../../store/ui'
 import { startNewWorkspace } from '../../store/workspaceFlow'
 import { useActiveWorkspace } from '../../store/workspaces'
 import { FLY_START, flyKey, flyOpen, flyPanels, headingTo, placeFly, type FlyItem, type FlyPanel, type FlyState, type Pt } from '../chat/flyLogic'
-import { PANE_TYPES, useKeyLabel } from '../dock/paneTypes'
+import { PANE_TYPES } from '../dock/paneTypes'
 import { Icon } from '../Icon'
 
 const HOVER_MS = 100
@@ -25,7 +27,7 @@ function useMenu(): FlyPanel {
   const zoom = useSettings((s) => s.value.app.general.zoom)
   const setZoom = (z: number): void => void useSettings.getState().save({ general: { zoom: Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z)) } })
   const edit = (id: 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll', keys: string): FlyItem => ({ id, label: t(`shell.menu.${id}`), keys, onPick: () => window.stag.win.edit(id) })
-  const view = (id: 'agents' | 'artifacts' | 'vault' | 'log', n: number): FlyItem => ({ id, label: t(`shell.palette.${id}`), keys: `Ctrl+${n}`, onPick: () => ui().setTab(id) })
+  const view = (id: 'agents' | 'vault' | 'log', key: HotkeyId): FlyItem => ({ id, label: t(`shell.palette.${id}`), keys: keyLabel(key), onPick: () => ui().setTab(id) })
   const sub = (id: 'file' | 'edit' | 'view' | 'go' | 'window' | 'help', groups: FlyItem[][]): FlyItem => ({
     id,
     label: t(`shell.menu.${id}`),
@@ -45,18 +47,18 @@ function useMenu(): FlyPanel {
                     {
                       id: 'agent',
                       label: t('shell.palette.newAgent'),
-                      keys: 'Ctrl+Shift+N',
+                      keys: keyLabel('newAgent'),
                       onPick: () => {
                         ui().setTab('agents')
                         ui().setNewAgent({ wsId: ws.id })
                       }
                     },
-                    { id: 'project', label: t('shell.palette.newProject'), keys: 'Ctrl+Shift+P', onPick: () => ui().setNewProject({ wsId: ws.id }) }
+                    { id: 'project', label: t('shell.palette.newProject'), keys: keyLabel('newProject'), onPick: () => ui().setNewProject({ wsId: ws.id }) }
                   ]
                 : []),
               { id: 'workspace', label: t('shell.palette.newWorkspace'), onPick: () => void startNewWorkspace() }
             ],
-            [{ id: 'settings', label: t('shell.palette.settings'), keys: 'Ctrl+,', onPick: () => ui().openSettings() }],
+            [{ id: 'settings', label: t('shell.palette.settings'), keys: keyLabel('settings'), onPick: () => ui().openSettings() }],
             [{ id: 'quit', label: t('shell.menu.quit'), onPick: () => window.stag.win.quit() }]
           ]),
           sub('edit', [
@@ -66,13 +68,13 @@ function useMenu(): FlyPanel {
           ]),
           sub('view', [
             [
-              { id: 'sidebar', label: t('shell.palette.toggleSidebar'), keys: 'Ctrl+B', onPick: () => ui().toggleSidebar() },
+              { id: 'sidebar', label: t('shell.palette.toggleSidebar'), keys: keyLabel('sidebar'), onPick: () => ui().toggleSidebar() },
               ...(ws ? [{ id: 'dock', label: t('dock.toggle'), onPick: () => ui().setDockOpen(!ui().dockOpen()) }] : [])
             ],
-            ws ? PANE_TYPES.filter((p) => p.type !== 'computer').map((p) => ({ id: `pane-${p.type}`, label: t(p.label), ...(p.keys ? { keys: keyLabel(p.keys) } : {}), onPick: () => void openType(ws.id, p.type) })) : [],
+            ws ? PANE_TYPES.filter((p) => p.type !== 'computer').map((p) => ({ id: `pane-${p.type}`, label: t(p.label), ...(p.hotkey ? { keys: keyLabel(p.hotkey) } : {}), onPick: () => void openType(ws.id, p.type) })) : [],
             [
-              ...(ws ? [{ id: 'layout', label: t('shell.menu.layout'), keys: 'Ctrl+Shift+G', onPick: () => (ui().setTab('agents'), useAgents.getState().setMode(ws.id)) }] : []),
-              { id: 'theme', label: t('shell.palette.toggleTheme'), keys: 'Ctrl+Shift+L', onPick: () => void window.stag.theme.toggle() }
+              ...(ws ? [{ id: 'layout', label: t('shell.menu.layout'), keys: keyLabel('layout'), onPick: () => (ui().setTab('agents'), useAgents.getState().setMode(ws.id)) }] : []),
+              { id: 'theme', label: t('shell.palette.toggleTheme'), keys: keyLabel('theme'), onPick: () => void window.stag.theme.toggle() }
             ],
             [
               { id: 'zoomIn', label: t('shell.menu.zoomIn'), onPick: () => setZoom(zoom + 10) },
@@ -82,11 +84,11 @@ function useMenu(): FlyPanel {
           ]),
           sub('go', [
             [
-              { id: 'back', label: t('shell.menu.back'), keys: 'Alt+←', onPick: () => goNav(-1) },
-              { id: 'forward', label: t('shell.menu.forward'), keys: 'Alt+→', onPick: () => goNav(1) }
+              { id: 'back', label: t('shell.menu.back'), keys: keyLabel('back'), onPick: () => goNav(-1) },
+              { id: 'forward', label: t('shell.menu.forward'), keys: keyLabel('forward'), onPick: () => goNav(1) }
             ],
-            [view('agents', 1), view('artifacts', 2), view('vault', 3), view('log', 4)],
-            [{ id: 'search', label: t('shell.nav.search'), keys: 'Ctrl+K', onPick: () => ui().setPalette(true) }]
+            [view('agents', 'viewAgents'), view('vault', 'viewVault'), view('log', 'viewLog')],
+            [{ id: 'search', label: t('shell.nav.search'), keys: keyLabel('palette'), onPick: () => ui().setPalette(true) }]
           ]),
           sub('window', [
             [
@@ -204,7 +206,7 @@ export function AppMenu({ anchor, onClose }: { anchor: HTMLElement; onClose: () 
                     className={`flex h-7 w-full items-center gap-3 rounded-md px-3.5 text-left ${state.sel[k] === it.id ? 'bg-panel-3' : ''}`}
                   >
                     <span className="min-w-0 flex-1 truncate">{it.label}</span>
-                    {(it.keys || it.value) && <span className="shrink-0 text-muted">{it.keys ?? it.value}</span>}
+                    {(it.keys || it.value) && <span className="shrink-0 text-muted">{it.keys || it.value}</span>}
                     {it.sub && <Icon name="cr" size={12} className="text-muted" />}
                   </button>
                 ))}

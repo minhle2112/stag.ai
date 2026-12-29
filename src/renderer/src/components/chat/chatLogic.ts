@@ -105,6 +105,7 @@ export function blockEqual(a: ChatBlock, b: ChatBlock): boolean {
     a.output === b.output &&
     a.truncated === b.truncated &&
     a.taskId === b.taskId &&
+    (a.workflow === b.workflow || jsonEqual(a.workflow, b.workflow)) &&
     sameImages(a.images, b.images) &&
     sameBlocks(a.children, b.children) &&
     jsonEqual(a.input, b.input)
@@ -168,6 +169,8 @@ export type ViewRow =
   /** Tin assistant đang stream mà chưa có khối nào. */
   | { type: 'answering'; key: string }
   | { type: 'steps'; key: string; entries: StepEntry[] }
+  /** Dynamic workflow: thẻ riêng, không gom vào khối bước. */
+  | { type: 'workflow'; key: string; block: ToolBlock }
   /** Tool sửa / ghi file đã chạy xong trong lượt (thứ tự gọi). */
   | { type: 'files'; key: string; tools: ToolBlock[] }
   /** Cuối lượt: số liệu (null = lượt chưa có mục `turn`, vd. phiên dừng giữa chừng) + chữ trả lời để chép. */
@@ -282,6 +285,11 @@ export function buildRows(items: ChatItem[], phase: string, opts: { splitThinkin
             } else addEntry({ type: 'thinking', key, text: b.text, active: live })
           } else if (b.type === 'tool') {
             if (b.state === 'running' && asking.has(b.toolUseId)) return
+            if (b.name === 'Workflow') {
+              closeSteps()
+              rows.push({ type: 'workflow', key: b.toolUseId || key, block: b })
+              return
+            }
             addEntry({ type: 'tool', key: b.toolUseId || key, block: b })
             files.push(...fileTools(b))
           } else {
@@ -381,6 +389,8 @@ export function rowEqual(a: ViewRow, b: ViewRow): boolean {
       return b.type === 'answering'
     case 'steps':
       return b.type === 'steps' && a.entries.length === b.entries.length && a.entries.every((e, i) => entryEqual(e, b.entries[i]))
+    case 'workflow':
+      return b.type === 'workflow' && blockEqual(a.block, b.block)
     case 'files':
       return b.type === 'files' && a.tools.length === b.tools.length && a.tools.every((t, i) => blockEqual(t, b.tools[i]))
     case 'meta':

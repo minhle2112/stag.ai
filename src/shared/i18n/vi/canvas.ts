@@ -8,6 +8,5 @@ export default {
   'dropMain': 'Thả để thành ô chính',
   'dropSwap': 'Đổi chỗ với {name}',
   'maximized': 'Đang phóng to',
-  'restore': 'Thu lại',
-  'restoreTip': 'Esc / Ctrl+Shift+M'
+  'restore': 'Thu lại'
 } as const

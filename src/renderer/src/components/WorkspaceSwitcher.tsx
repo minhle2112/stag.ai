@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Workspace } from '@shared/types'
 import { useAgents } from '../store/agents'
 import { useBoard } from '../store/board'
+import { useKeyLabel, useKeyTip } from '../store/hotkeys'
 import { useUi } from '../store/ui'
 import { useWorkspaces } from '../store/workspaces'
 import { startNewWorkspace } from '../store/workspaceFlow'
@@ -46,6 +47,8 @@ function Tile({ name, size = 20 }: { name: string; size?: number }): React.JSX.E
  */
 export function WorkspaceSwitcher(): React.JSX.Element {
   useT()
+  const keyTip = useKeyTip()
+  const keyLabel = useKeyLabel()
   const items = useWorkspaces((s) => s.items)
   const activeId = useWorkspaces((s) => s.activeId)
   const open = useUi((s) => s.wsMenu)
@@ -63,7 +66,8 @@ export function WorkspaceSwitcher(): React.JSX.Element {
     }
   }, [items])
 
-  const tip = `${active ? `${active.path}\n` : ''}${t('shell.side.switchWorkspace')}${elsewhere ? `\n${t('shell.side.waitingElsewhere')}` : ''}`
+  const next = items.length > 1 ? keyLabel('nextWorkspace') : ''
+  const tip = `${active ? `${active.path}\n` : ''}${keyTip(t('shell.side.switchWorkspace'), 'workspaceMenu')}${next ? `\n${t('shell.side.nextWorkspace', { key: next })}` : ''}${elsewhere ? `\n${t('shell.side.waitingElsewhere')}` : ''}`
   const name = active?.name ?? t('shell.side.newWorkspace')
 
   return (

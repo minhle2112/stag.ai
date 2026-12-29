@@ -8,12 +8,12 @@ import { useExternalAdapters } from '../store/externalAdapters'
 import { useBoard } from '../store/board'
 import { parseWidgetId, usePlugins, widgetsOf } from '../store/plugins'
 import { useCompactFor, useSettings } from '../store/settings'
+import { useKeyTip } from '../store/hotkeys'
 import { useUi } from '../store/ui'
 import { CLI_LABEL, chatKind } from '../kinds'
 import { contextView, statusView, type StatusMark } from '../status'
 import { attachTerminal, fitTerminal, focusTerminal } from '../terminals'
 import { AgentMenuPanel } from './AgentMenu'
-import { CellSwitchButton } from './CellSwitch'
 import { Icon, type IconName } from './Icon'
 import { VoicePanel } from './VoicePanel'
 import { ChatCell } from './chat/ChatCell'
@@ -24,7 +24,7 @@ import { PluginFrame } from './PluginFrame'
 import { RenameAgentDialog } from './RenameAgentDialog'
 import { StoppedPanel, type StartSession } from './StoppedPanel'
 import { SkillAvatar } from './settings/SkillsSection'
-import { AdapterTile } from './ui/AdapterTile'
+import { KindLogo } from './ui/KindLogo'
 import { GridBoard } from './canvas/GridBoard'
 import { Popover, useFrame } from './canvas/frame'
 import { ProjectTabs } from './projects/ProjectTabs'
@@ -132,11 +132,12 @@ function HeadBtn({
 /** Nút phóng to ô ra cả vùng lưới / thu về (luôn hiện trên tiêu đề ô). */
 function MaxBtn(): React.JSX.Element {
   const t = useT()
+  const keyTip = useKeyTip()
   const frame = useFrame()
   return (
     <HeadBtn
       icon={frame.maximized ? 'unfocus' : 'focus'}
-      tip={frame.maximized ? t('agents.grid.restoreTip') : t('agents.grid.maximizeTip')}
+      tip={keyTip(frame.maximized ? t('agents.grid.restoreTip') : t('agents.grid.maximizeTip'), 'maxCell')}
       keep
       className={frame.maximized ? '!opacity-100 text-fg' : ''}
       onClick={frame.toggleMax}
@@ -239,17 +240,15 @@ const AgentCell = memo(function AgentCell({ ws, agent }: { ws: Workspace; agent:
   const focused = useAgents((s) => s.byWs[ws.id]?.focused === agent.id)
   const status = useBoard((s) => s.byWs[ws.id]?.statuses.find((x) => x.agentId === agent.id))
   const kind = agentKind(agent)
-  const terminal = kind === 'terminal'
   // Agent của adapter ngoài: hiện tên adapter (vd. Aider) trên ô nhận diện.
   const extLabel = useExternalAdapters((s) => (kind === 'external' ? (s.items.find((x) => x.manifest.id === agent.adapterId)?.manifest.label ?? t('agents.grid.adapterRemoved', { id: agent.adapterId ?? '' })) : null))
   const view = statusView(running, starting, status, kind)
-  // Ô chat (Claude Code stream-json / Codex app-server / agy acp, xem shared/chat.ts): hội thoại thay cho terminal.
-  const chat = !!chatKind(kind) && agent.cell === 'chat'
+  // Claude Code, Codex, Antigravity là ô chat (xem shared/chat.ts); adapter ngoài chạy trong terminal.
+  const chat = !!chatKind(kind)
 
-  const onStart: StartSession = (resume, task) => {
-    void start(ws.id, agent.id, resume, task)
-    // Phiên lên là gõ tiếp được ngay (ô chat tự lấy con trỏ).
-    if (!chat) focusTerminal(agent.id)
+  const onStart: StartSession = (task) => {
+    void start(ws.id, agent.id, false, task)
+    focusTerminal(agent.id)
   }
 
   useEffect(() => {
@@ -279,15 +278,16 @@ const AgentCell = memo(function AgentCell({ ws, agent }: { ws: Workspace; agent:
           {agent.name}
         </b>
         <span className="flex shrink-0 @max-[200px]/cell:hidden">
-          <AdapterTile
+          <KindLogo
+            size={14}
             kind={kind}
             label={extLabel ?? undefined}
-            tip={isCliKind(kind) ? CLI_LABEL[kind] : kind === 'terminal' ? 'Terminal' : (extLabel ?? t('agents.grid.externalAdapter'))}
+            tip={isCliKind(kind) ? CLI_LABEL[kind] : (extLabel ?? t('agents.grid.externalAdapter'))}
           />
         </span>
-        {!terminal && <span className={`min-w-0 truncate ${MARK_TEXT[view.mark]} @max-[300px]/cell:hidden`}>{view.label}</span>}
+        <span className={`min-w-0 truncate ${MARK_TEXT[view.mark]} @max-[300px]/cell:hidden`}>{view.label}</span>
         <div className="flex-1" />
-        {running && !terminal && <CtxMeter agentId={agent.id} status={status} chat={chat} />}
+        {running && <CtxMeter agentId={agent.id} status={status} chat={chat} />}
         <span className="flex shrink-0 items-center gap-px">
           <CloseBtn wsId={ws.id} agentId={agent.id} running={running} />
           <MaxBtn />
@@ -299,17 +299,16 @@ const AgentCell = memo(function AgentCell({ ws, agent }: { ws: Workspace; agent:
           <AgentMenuPanel ws={ws} agent={agent} hideBrowser onClose={() => setMenu(false)} onRename={() => setRenaming(true)} />
         </Popover>
       )}
-      {!terminal && <DoingLine ws={ws} agent={agent} />}
+      <DoingLine ws={ws} agent={agent} />
 
       {chat ? (
         <div className="relative min-h-0 flex-1 bg-panel" data-cell-body>
-          <ChatCell ws={ws} agent={agent} running={running} starting={starting || pendingAuto} error={error} onStart={onStart} />
+          <ChatCell ws={ws} agent={agent} running={running} starting={starting || pendingAuto} error={error} />
           <VoicePanel agentId={agent.id} />
         </div>
       ) : (
         <div className="relative min-h-0 flex-1 bg-t-bg pt-1 pl-2" data-cell-body onClick={() => focusTerminal(agent.id)}>
           <div ref={hostRef} className="h-full w-full overflow-hidden" />
-          {chatKind(kind) && <CellSwitchButton wsId={ws.id} agent={agent} />}
           <VoicePanel agentId={agent.id} />
           {!running && !starting && !pendingAuto && (
             <StoppedPanel ws={ws} agent={agent} error={error} onStart={onStart} />

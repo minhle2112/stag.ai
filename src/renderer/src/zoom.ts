@@ -2,6 +2,7 @@ import { useEffect, useRef, type RefObject } from 'react'
 import { create } from 'zustand'
 import { DEFAULT_GENERAL, TERMINAL_FONT_MAX, TERMINAL_FONT_MIN } from '@shared/types'
 import { ZOOM_STEPS } from '@shared/zoom'
+import { hotkeyOf } from './store/hotkeys'
 import { useSettings } from './store/settings'
 
 // Ctrl + cuộn (và Ctrl + 0) phóng to / thu nhỏ thứ đang nằm dưới con trỏ. Mỗi vùng phóng được là một phần tử: gắn
@@ -146,7 +147,7 @@ export function startZoom(): () => void {
     e.stopPropagation()
   }
   const onKey = (e: KeyboardEvent): void => {
-    if (!e.ctrlKey || e.shiftKey || e.altKey || e.metaKey || (e.code !== 'Digit0' && e.code !== 'Numpad0')) return
+    if (hotkeyOf(e) !== 'zoomReset') return
     // Phần tử cũ đã bị thay (đổi tab, mở file khác) mà chuột chưa nhúc nhích: hỏi lại trình duyệt.
     const hit = zoneAt(over?.isConnected ? over : ([...document.querySelectorAll(':hover')].at(-1) ?? null))
     if (!hit) return

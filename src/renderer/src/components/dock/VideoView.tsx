@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { Workspace } from '@shared/types'
 import { useT } from '../../i18n'
 import { useAgents } from '../../store/agents'
-import { fileUrl } from '../artifacts/stacks'
+import { fileUrl } from '../preview/stacks'
 import { askable, defaultAgent, deliver, lastAsked, rememberAsked, type Delivered } from '../ask/deliver'
 import { AskBox } from '../ask/SelectionAsk'
 import { Icon } from '../Icon'
@@ -12,7 +12,7 @@ import { boxFrom, grabFrame, sceneTime, shotImage, type Box } from './videoShot'
 
 /** Khoá để đọc được điểm ảnh của file trong dự án (xem index.ts); hỏi main một lần. */
 let keyAsk: Promise<string> | null = null
-const mediaKey = (): Promise<string> => (keyAsk ??= window.stag.artifacts.mediaKey())
+const mediaKey = (): Promise<string> => (keyAsk ??= window.stag.files.mediaKey())
 
 interface Mark {
   t: number

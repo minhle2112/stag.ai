@@ -58,7 +58,6 @@ const en: EnNamespace<typeof vi> = {
   older: 'Older',
   clipboardFailed: "Couldn't copy to the clipboard",
 
-  'name.artifacts': 'Artifacts',
   'name.inspect': 'Inspect',
   'name.browser': 'Browser',
   'name.vault': 'Vault',

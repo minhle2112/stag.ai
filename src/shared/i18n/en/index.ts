@@ -14,7 +14,7 @@ import memory from './memory'
 import browserSettings from './browserSettings'
 import voice from './voice'
 import adapters from './adapters'
-import artifacts from './artifacts'
+import preview from './preview'
 import vault from './vault'
 import agents from './agents'
 import chat from './chat'
@@ -32,6 +32,7 @@ import computer from './computer'
 import dock from './dock'
 import files from './files'
 import panel from './panel'
+import hotkeys from './hotkeys'
 
 export const en = {
   common,
@@ -50,7 +51,7 @@ export const en = {
   browserSettings,
   voice,
   adapters,
-  artifacts,
+  preview,
   vault,
   agents,
   chat,
@@ -67,5 +68,6 @@ export const en = {
   computer,
   dock,
   files,
+  hotkeys,
   panel
 }

@@ -70,7 +70,8 @@ describe('ClaudeUsageService', () => {
     await writeCreds({ accessToken: TOKEN, expiresAt: now - 1 })
     const b = make(() => json(USAGE))
     await b.svc.refresh(true)
-    expect(b.svc.get().status).toBe('signedOut')
+    expect(a.svc.get().expired).toBeUndefined()
+    expect(b.svc.get()).toMatchObject({ status: 'signedOut', expired: true })
     expect(b.calls).toHaveLength(0)
   })
 

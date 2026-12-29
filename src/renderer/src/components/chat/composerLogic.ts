@@ -65,6 +65,18 @@ export function sideQuestionOf(text: string): string | null {
   return m ? (m[1] ?? '').trim() : null
 }
 
+/** `/new việc` (và `/clear`, `/reset` như Claude Code) → việc cho phiên mới ('' = chỉ mở phiên mới); tin khác → null. */
+export function newSessionOf(text: string): string | null {
+  const m = /^\/(?:new|clear|reset)(?:\s+([\s\S]*))?$/i.exec(text.trim())
+  return m ? (m[1] ?? '').trim() : null
+}
+
+/** Lệnh do app làm cho mọi loại agent: đứng đầu, thay lệnh trùng tên (hoặc tên phụ) của CLI. */
+export function withAppCommands(own: readonly ChatCommand[], listed: readonly ChatCommand[]): ChatCommand[] {
+  const taken = new Set(own.flatMap((c) => [c.name, ...(c.aliases ?? [])]))
+  return [...own, ...listed.filter((c) => !taken.has(c.name))]
+}
+
 /** Lệnh agy hay dùng, theo thứ tự hiện. */
 const AGY_FIRST = ['compact', 'usage', 'plan', 'goal']
 

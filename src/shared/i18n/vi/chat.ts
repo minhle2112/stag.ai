@@ -10,7 +10,7 @@ export default {
   'addFolder.pick': 'Chọn thư mục cho agent làm việc thêm',
   'addFolder.done': 'Đã thêm thư mục {dir} cho phiên này',
   'notRunning': 'Phiên chat chưa chạy',
-  'codex.untrusted': 'Codex chưa tin cậy hook của stag.ai: việc đang làm, khoá phạm vi và sản phẩm của phiên này có thể không cập nhật.',
+  'codex.untrusted': 'Codex chưa tin cậy hook của stag.ai: việc đang làm và khoá phạm vi của phiên này có thể không cập nhật.',
   'codex.resumeFailed': 'Không tiếp tục được phiên Codex {id} ({message}): mở phiên mới.',
   'codex.noThread': 'app-server không trả về thread id',
   'codex.turnRejected': 'Codex không nhận lượt: {message}',
@@ -77,7 +77,7 @@ export default {
   // ChatList / ChatCell
   'working': 'Đang làm…',
   'latest': 'Mới nhất',
-  'starting': 'Đang mở phiên…',
+  'retry': 'Thử lại',
   'emptyHint': 'Gõ để nói chuyện với {name}',
 
   // ChatItems
@@ -102,8 +102,6 @@ export default {
   'composer.pasteFailed': 'Không đọc được ảnh vừa dán',
   'composer.waitAnswer': 'Chờ bạn trả lời ở thẻ phía trên',
   'composer.waitApprove': 'Chờ bạn duyệt ở thẻ phía trên',
-  'composer.stopped': 'Phiên đã dừng',
-  'composer.placeholder': 'Nhắn cho {name}…',
   'composer.queued': 'Xếp hàng:',
   'composer.removeImage': 'Bỏ ảnh',
   'composer.keysTip': 'Enter gửi · Shift+Enter xuống dòng · ↑ tin cũ',

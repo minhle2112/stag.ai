@@ -30,7 +30,7 @@ const en: EnNamespace<typeof vi> = {
   'video.noAgent': 'This workspace has no agent to ask yet.',
   'ask.attach': 'Add to chat',
   'ask.ask': 'Ask agent',
-  'ask.attachTo': "Add to {name}'s message box · Ctrl+L",
+  'ask.attachTo': "Add to {name}'s message box",
   'ask.placeholder': 'Ask about this or request a change…',
   'ask.send': 'Send to {name} · Enter',
   'ask.add': 'Add to chat',

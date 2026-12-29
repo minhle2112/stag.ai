@@ -92,7 +92,8 @@ export function readCodexUsage(exe: string, env: NodeJS.ProcessEnv, timeout = TI
 
 /** `agy usage --output-format json`: lệnh có sẵn của Antigravity CLI, không mở hội thoại. */
 export async function readAgyUsage(exe: string, env: NodeJS.ProcessEnv, run: typeof runCli = runCli): Promise<CliUsageRead> {
-  const r = await run(exe, ['usage', '--output-format', 'json'], env, TIMEOUT_MS)
+  // `agy usage` không cho biết tài khoản; `agy login --status` in "Signed in as <email> (…)". Bản cũ không có thì bỏ trống.
+  const [r, who] = await Promise.all([run(exe, ['usage', '--output-format', 'json'], env, TIMEOUT_MS), run(exe, ['login', '--status'], env, TIMEOUT_MS)])
   let raw: unknown = null
   try {
     raw = JSON.parse(r.out)
@@ -100,7 +101,7 @@ export async function readAgyUsage(exe: string, env: NodeJS.ProcessEnv, run: typ
     // không phải JSON: xem như lỗi bên dưới
   }
   const groups = parseAgyUsage(raw)
-  if (groups) return { status: 'ok', groups, email: '', plan: '' }
+  if (groups) return { status: 'ok', groups, email: /signed in as (\S+@\S+)/i.exec(who.out)?.[1] ?? '', plan: '' }
   if (agyLogin(`${r.out}\n${r.err}`, false).state === 'out') return { status: 'signedOut' }
   const first = r.err.split(/\r?\n/).map((l) => l.trim()).find(Boolean)
   throw new Error(!r.ok && first ? first.slice(0, 200) : t('usage.cli.unreadable'))
@@ -157,6 +158,12 @@ export class CliUsageService {
     this.lastAttempt = this.now()
     this.inflight = this.run().finally(() => (this.inflight = null))
     return this.inflight
+  }
+
+  /** Vừa đăng nhập / đăng xuất: lần đang hỏi (nếu có) dùng tài khoản cũ, chờ nó xong rồi hỏi lại. */
+  async reload(): Promise<void> {
+    await this.inflight
+    await this.refresh(true)
   }
 
   shutdown(): void {

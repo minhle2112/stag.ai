@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ChangedFile, Changes, DiffLine } from '@shared/files'
 import { pluginErr } from '../../store/plugins'
-import { highlightLines } from '../artifacts/code'
+import { highlightLines } from '../preview/code'
 
 /** Tổng số dòng thêm / bớt (file nhị phân không tính). */
 export function totals(files: readonly ChangedFile[]): { add: number; del: number } {

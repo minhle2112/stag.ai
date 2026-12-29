@@ -93,11 +93,6 @@ export function runWorker(def) {
       list: (workspaceId, path = '') => call('files.list', { workspaceId, path }),
       read: (workspaceId, path) => call('files.read', { workspaceId, path })
     },
-    // artifacts.publish capability: publish a project file (path relative to the workspace, or absolute inside it) to the
-    // Artifacts tab on behalf of an agent, under its open / latest task. → { id }
-    artifacts: {
-      publish: (workspaceId, agentId, { file, title, description = '' }) => call('artifacts.publish', { workspaceId, agentId, file, title, description })
-    },
     // browser.cookies capability (risky): the Browser pane's cookies for one domain and its subdomains, as a Netscape
     // cookies.txt → { text, count }. Keep them in memory or a temp file you delete right after use.
     browser: {

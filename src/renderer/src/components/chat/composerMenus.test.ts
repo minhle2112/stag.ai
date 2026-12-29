@@ -34,13 +34,13 @@ describe('menu model', () => {
 describe('menu / và +', () => {
   it('/: 3 skill đầu + tất cả, nhóm phiên, tất cả lệnh có sẵn', () => {
     const commands = [...['d', 'c', 'b', 'a'].map((name) => ({ name, description: '' })), { name: 'compact', description: '', builtin: true }]
-    const p = slashPanel({ commands, onCommand: noop, onPlugins: noop, onCompact: noop, model: { ...pick, current: claude[1] } })
-    expect(p.sections.map((s) => s.items.map((i) => i.id))).toEqual([['/a', '/b', '/c', 'all-skills'], ['model', 'plugins', 'compact'], ['all-commands']])
+    const p = slashPanel({ commands, onCommand: noop, onNew: noop, onPlugins: noop, onCompact: noop, model: { ...pick, current: claude[1] } })
+    expect(p.sections.map((s) => s.items.map((i) => i.id))).toEqual([['/a', '/b', '/c', 'all-skills'], ['new', 'model', 'plugins', 'compact'], ['all-commands']])
   })
   it('/ của agy: skill tách khỏi lệnh, lệnh hay dùng trước', () => {
     const commands = agyOrder([...['goal', 'compact', 'usage'].map((name) => ({ name, description: '', builtin: true })), { name: 'my-skill', description: '' }])
-    const p = slashPanel({ commands, onCommand: noop, onPlugins: noop, onCompact: noop })
-    expect(p.sections.map((s) => s.items.map((i) => i.id))).toEqual([['/my-skill'], ['plugins', 'compact'], ['all-commands']])
+    const p = slashPanel({ commands, onCommand: noop, onNew: noop, onPlugins: noop, onCompact: noop })
+    expect(p.sections.map((s) => s.items.map((i) => i.id))).toEqual([['/my-skill'], ['new', 'plugins', 'compact'], ['all-commands']])
     expect(flyItems(p).at(-1)?.sub?.sections[0].items.map((i) => i.id)).toEqual(['/compact', '/usage', '/goal'])
   })
   it('+: không có mục plugin; phiên không thêm được thư mục thì ẩn', () => {

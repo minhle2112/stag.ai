@@ -23,6 +23,8 @@ export const IPC = {
   wsInspect: 'workspace:inspect',
   wsCreate: 'workspace:create',
   wsRemove: 'workspace:remove',
+  /** Người dùng tin cậy thư mục của workspace (hỏi một lần, dùng cho mọi ô). */
+  wsTrust: 'workspace:trust',
   /** Project trong workspace (xem main/projects.ts). */
   projectFolders: 'project:folders',
   projectCreate: 'project:create',
@@ -43,7 +45,7 @@ export const IPC = {
   agentCreate: 'agent:create',
   agentStart: 'agent:start',
   agentStop: 'agent:stop',
-  agentRelease: 'agent:release',
+  agentNewSession: 'agent:new-session',
   agentRemove: 'agent:remove',
   agentLayout: 'agent:layout',
   boardSnapshot: 'board:snapshot',
@@ -68,7 +70,6 @@ export const IPC = {
   /** Phát một tin cho nhiều agent (BroadcastRequest → BroadcastResult). */
   agentBroadcast: 'agent:broadcast',
   /** Đổi giao diện ô của agent (CLI ↔ chat); chỉ khi không có phiên chạy. */
-  agentSetCell: 'agent:set-cell',
   /** Ô chat (shared/chat.ts): lấy danh sách + trạng thái, gửi tin, ngắt lượt, trả lời xin quyền; main → renderer: chatEvent. */
   chatSnapshot: 'chat:snapshot',
   chatSend: 'chat:send',
@@ -115,17 +116,6 @@ export const IPC = {
   vaultActivity: 'vault:activity',
   /** main → renderer: nhật ký đọc/ghi note của một workspace vừa đổi (kèm workspaceId). */
   vaultActivityChanged: 'vault:activity-changed',
-  /** File agent tạo / sửa trong dự án (tab Artifacts). */
-  artifactList: 'artifact:list',
-  artifactStat: 'artifact:stat',
-  mediaKey: 'artifact:media-key',
-  frameSave: 'artifact:frame-save',
-  artifactText: 'artifact:text',
-  artifactForget: 'artifact:forget',
-  artifactBytes: 'artifact:bytes',
-  artifactThumb: 'artifact:thumb',
-  artifactOpen: 'artifact:open',
-  artifactReveal: 'artifact:reveal',
   /** Khung bên (shared/files.ts): cây file, tìm theo tên / nội dung, thay đổi git. */
   filesDir: 'files:dir',
   filesAll: 'files:all',
@@ -134,27 +124,19 @@ export const IPC = {
   filesDiff: 'files:diff',
   filesRead: 'files:read',
   filesWrite: 'files:write',
+  filesStat: 'files:stat',
+  filesText: 'files:text',
+  filesBytes: 'files:bytes',
+  filesThumb: 'files:thumb',
+  filesOpen: 'files:open',
+  filesReveal: 'files:reveal',
+  /** Khoá đọc điểm ảnh của video + lưu ảnh một cảnh. */
+  mediaKey: 'files:media-key',
+  frameSave: 'files:frame-save',
   /** Hội thoại của phiên gần nhất của agent thành Markdown: chép vào clipboard / lưu file. */
   agentExport: 'agent:export',
   /** main → renderer: phím tắt của app bấm lúc con trỏ đang ở trong trang của Browser (Ctrl+Shift+D/B/F, Ctrl+`). */
   browserShortcut: 'browser:shortcut',
-  /** main → renderer: danh sách artifact của một workspace vừa đổi (kèm workspaceId). */
-  artifactsChanged: 'artifact:changed',
-  /** Tab Sản phẩm: sản phẩm agent nộp (artifact_publish), phiên bản, góp ý. */
-  productList: 'product:list',
-  productBlocks: 'product:blocks',
-  productSeen: 'product:seen',
-  productComment: 'product:comment',
-  productEditDraft: 'product:edit-draft',
-  productDeleteDraft: 'product:delete-draft',
-  productSendDrafts: 'product:send-drafts',
-  productSay: 'product:say',
-  productClose: 'product:close',
-  productUnsend: 'product:unsend',
-  productHide: 'product:hide',
-  productSaveAs: 'product:save-as',
-  /** main → renderer: sản phẩm của một workspace vừa đổi (kèm workspaceId). */
-  productsChanged: 'product:changed',
   /** Chế độ Soi của ô Browser: góp ý ghim lên trang. */
   inspectSnapshot: 'inspect:snapshot',
   inspectAct: 'inspect:act',
@@ -321,6 +303,15 @@ export const IPC = {
   cliUsageGet: 'cli-usage:get',
   cliUsageRefresh: 'cli-usage:refresh',
   cliUsageChanged: 'cli-usage:changed',
+  /** Đăng nhập / đăng xuất CLI (shared/cliLogin.ts), tham số đầu = CliAdapterId; main → renderer: cliLoginChanged(id, state). */
+  cliLoginGet: 'cli-login:get',
+  cliLoginRunning: 'cli-login:running',
+  cliLoginSignIn: 'cli-login:sign-in',
+  cliLoginCode: 'cli-login:code',
+  cliLoginOpen: 'cli-login:open',
+  cliLoginCancel: 'cli-login:cancel',
+  cliLoginSignOut: 'cli-login:sign-out',
+  cliLoginChanged: 'cli-login:changed',
   /** Màu app (shared/theme.ts): lấy trạng thái (themeGetSync cho script đầu trang), đổi nhanh sáng / tối; main → renderer: themeChanged. */
   themeGet: 'theme:get',
   themeGetSync: 'theme:get-sync',

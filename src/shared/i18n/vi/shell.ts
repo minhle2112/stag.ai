@@ -8,10 +8,10 @@ export default {
   'title.close': 'Đóng',
 
   // Nút góc trên trái và menu ☰
-  'top.hideSidebar': 'Ẩn cột trái · Ctrl+B',
-  'top.showSidebar': 'Hiện cột trái · Ctrl+B',
-  'top.back': 'Lùi · Alt+←',
-  'top.forward': 'Tiến · Alt+→',
+  'top.hideSidebar': 'Ẩn cột trái',
+  'top.showSidebar': 'Hiện cột trái',
+  'top.back': 'Lùi',
+  'top.forward': 'Tiến',
   'menu.label': 'Menu',
   'menu.file': 'Tệp',
   'menu.edit': 'Sửa',
@@ -39,17 +39,11 @@ export default {
   // Cột trái
   'nav.label': 'Điều hướng',
   'nav.new': 'Mới',
-  'nav.newTip': 'Tạo agent · Ctrl+Shift+N',
+  'nav.newTip': 'Tạo agent',
   'nav.search': 'Tìm kiếm',
-  'nav.searchTip': 'Tìm hoặc chạy lệnh · Ctrl+K',
-  'nav.artifacts': 'Sản phẩm',
-  'nav.vault': 'Vault',
-  'rail.artifacts': 'Sản phẩm · thứ agent nộp cho bạn xem · Ctrl+2',
-  'rail.vault': 'Vault (bộ nhớ) · Ctrl+3',
-  'nav.activity': 'Hoạt động',
-  'rail.log': 'Hoạt động · nhật ký việc và bộ nhớ của agent · Ctrl+4',
+  'nav.searchTip': 'Tìm hoặc chạy lệnh',
   'rail.pluginPage': '{page} · plugin {plugin}',
-  'rail.settings': 'Cài đặt · Ctrl+,',
+  'rail.settings': 'Cài đặt',
 
   // Thanh trạng thái
   'status.agentsTip': '{count} agent · {running} đang chạy · {waiting} chờ bạn',
@@ -73,7 +67,6 @@ export default {
   'palette.groupAgent': 'Agent',
   'palette.groupFile': 'Files',
   'palette.agents': 'Agent',
-  'palette.artifacts': 'Sản phẩm',
   'palette.vault': 'Vault (bộ nhớ)',
   'palette.log': 'Hoạt động',
   'palette.newAgent': 'Tạo agent',
@@ -95,7 +88,8 @@ export default {
 
   // Thanh bên
   'side.removeAsk': 'Bỏ workspace "{name}" khỏi app?\n\nCác agent của workspace này sẽ bị dừng và bỏ khỏi app. Không xoá file nào trên đĩa (code, vault, note agent vẫn giữ nguyên).',
-  'side.switchWorkspace': 'Chuyển workspace · Ctrl+Shift+O',
+  'side.switchWorkspace': 'Chuyển workspace',
+  'side.nextWorkspace': 'Workspace kế tiếp: {key}',
   'side.waitingElsewhere': 'Có agent chờ bạn ở workspace khác',
   'side.findWorkspace': 'Tìm workspace…',
   'side.noMatch': 'Không tìm thấy',

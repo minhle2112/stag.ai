@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -5,6 +6,7 @@ import type { WebContents } from 'electron'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { setLocale } from '@shared/i18n'
 import { DEFAULT_SETTINGS, type Workspace } from '@shared/types'
+import { taskPrompt } from '@shared/agentApi'
 import { AgentService } from './agents'
 import { conversationMarkdown, parseClaudeLog, parseCodexLog } from './sessionLog'
 import { SkillLibrary } from './skills'
@@ -16,6 +18,28 @@ vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => [] },
   shell: {}
 }))
+
+/** Phiên chat giả (Claude, Codex): chỉ cần mở và thoát được. */
+const chat = vi.hoisted(() => ({ fail: false, exit: (): void => {} }))
+const fakeChat = vi.hoisted(
+  () => () =>
+    class {
+      model = { state: { phase: 'idle' }, items: [] }
+      constructor(o: { onExit: (e: unknown) => void }) {
+        chat.exit = () => o.onExit({ code: 0, stderr: '' })
+      }
+      start(): void {
+        if (chat.fail) throw new Error('spawn')
+      }
+      send(): void {}
+      kill(): void {}
+      snapshot(): unknown {
+        return { items: [], state: this.model.state }
+      }
+    }
+)
+vi.mock('./chat/session', async (orig) => ({ ...(await orig<object>()), ChatSession: fakeChat() }))
+vi.mock('./chat/codexSession', async (orig) => ({ ...(await orig<object>()), CodexChatSession: fakeChat() }))
 
 const stub = <T>(over: Record<string, unknown> = {}): T =>
   new Proxy(over, { get: (t, k) => (k in t ? t[k as string] : k === 'then' ? undefined : () => undefined) }) as T
@@ -102,32 +126,22 @@ it('exportChat: phiên gần nhất, che bí mật; chưa có phiên thì báo l
   await expect(svc.exportChat('zz')).rejects.toThrow()
 })
 
-it('việc dài ở ô CLI: xuất ra nguyên văn cả khi phiên đã đóng; phiên mới / xoá agent thì bỏ bản giữ', async () => {
+it('việc dài từ thời ô CLI: xuất ra nguyên văn từ bản giữ; phiên mới / xoá agent thì bỏ bản giữ', async () => {
   setLocale('en')
-  const ws: Workspace = { id: 'w1', name: 'shop', path: join(root, 'shop'), vaultPath: join(root, 'shop', 'mem'), createdAt: '' }
+  const ws: Workspace = { id: 'w1', name: 'shop', path: join(root, 'shop'), vaultPath: join(root, 'shop', 'mem'), createdAt: '', trusted: true }
   await fs.mkdir(ws.vaultPath, { recursive: true })
   vi.stubEnv('CODEX_HOME', join(root, 'codex'))
   const env = { CLAUDE_CONFIG_DIR: join(root, 'claude') }
   const s = stub<never>
-  let args: string[] = []
-  let exit = (): void => {}
-  let fail = false
   const svc = new AgentService(
-    s({
-      spawn: (_o: unknown, spec: { args: string[] }, o: { onExit: () => void }) => {
-        if (fail) throw new Error('spawn')
-        args = spec.args
-        exit = o.onExit
-        return 'pty-1'
-      }
-    }),
+    s(),
     s({ get: (id: string) => (id === ws.id ? ws : undefined), list: () => [ws] }),
     s({ openTask: async () => undefined, dropAgentTasks: async () => {} }),
     s(),
-    s({ get: () => DEFAULT_SETTINGS }),
+    s({ get: () => DEFAULT_SETTINGS, modelFor: () => ({ model: '', effort: '' }) }),
     s(),
     s(),
-    s({ exe: async () => ({ path: 'cli' }), env: () => env, launchArgs: () => [], sessionEnv: () => ({}) }),
+    s({ exe: async () => ({ path: 'cli' }), env: () => env, launchArgs: () => [], sessionEnv: () => ({}), supportsFlag: async () => false }),
     s(),
     s({ list: () => ({ items: [] }) }),
     s({ fresh: async () => new Map() }),
@@ -150,12 +164,17 @@ it('việc dài ở ô CLI: xuất ra nguyên văn cả khi phiên đã đóng; 
 
   for (const kind of ['claude', 'codex'] as const) {
     const a = await svc.create({ workspaceId: ws.id, kind, name: kind, role: '', permissionMode: 'default' })
-    await open(a.id, { task: long })
-    const said = args.at(-1)!
-    expect(said).toContain('.task.md')
+    const old = randomUUID()
+    const keep = async (): Promise<void> => {
+      await fs.mkdir(join(paths.userData, 'tasks', a.id), { recursive: true })
+      await fs.writeFile(join(paths.userData, 'tasks', a.id, `${old}.md`), long)
+    }
+    await keep()
+    const said = taskPrompt('', join(ws.path, '.sessions', `${old}.task.md`))
     let log: string
     if (kind === 'claude') {
-      log = transcriptPath(ws.path, a.lastSessionId!, root, env)
+      a.lastSessionId = old
+      log = transcriptPath(ws.path, old, root, env)
       await fs.mkdir(join(log, '..'), { recursive: true })
       await fs.writeFile(log, user(said))
     } else {
@@ -167,7 +186,6 @@ it('việc dài ở ô CLI: xuất ra nguyên văn cả khi phiên đã đóng; 
       log = join(dir, `rollout-2026-01-01T00-00-00-${a.lastSessionId}.jsonl`)
       await fs.writeFile(log, JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'user', content: [{ text: said }] } }))
     }
-    exit()
     expect((await svc.exportChat(a.id)).text).toBe(`# ${kind}\n\n## You\n\n${long}\n`)
     if (kind === 'claude') {
       // Không đúng nguyên câu của app, hoặc phiên không có bản giữ: để nguyên, không mở đường dẫn trong tin.
@@ -177,21 +195,18 @@ it('việc dài ở ô CLI: xuất ra nguyên văn cả khi phiên đã đóng; 
     }
 
     // Mở phiên lỗi, tiếp tục phiên cũ: hội thoại vẫn là phiên đó, bản giữ còn.
-    fail = true
+    chat.fail = true
     await expect(open(a.id)).rejects.toThrow('spawn')
-    await expect(open(a.id, { resume: true })).rejects.toThrow('spawn')
-    fail = false
+    chat.fail = false
     await open(a.id, { resume: true })
-    exit()
+    chat.exit()
     expect(await copies()).toHaveLength(1)
 
     await open(a.id)
-    exit()
+    chat.exit()
     expect(await copies()).toEqual([])
 
-    await open(a.id, { task: long })
-    exit()
-    expect(await copies()).toHaveLength(1)
+    await keep()
     await svc.remove(a.id, { keepNote: true })
     expect(await copies()).toEqual([])
   }

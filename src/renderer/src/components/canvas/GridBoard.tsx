@@ -3,6 +3,7 @@ import { GAP, cellAt, cellKey, fractionsOf, gridGeometry, resizePair, rowsOf, sp
 import type { CellRef, GridLayout, Workspace } from '@shared/types'
 import { cells, findCell, setFractions, setSplit } from '../../layout'
 import { useAgents } from '../../store/agents'
+import { useKeyTip } from '../../store/hotkeys'
 import { useUi } from '../../store/ui'
 import { useWorkspaces } from '../../store/workspaces'
 import { suspendFit } from '../../terminals'
@@ -44,6 +45,7 @@ interface Props {
  */
 export function GridBoard({ ws, layout, hasAgents, renderCell, labelOf, emptyTitle }: Props): React.JSX.Element {
   const t = useT()
+  const keyTip = useKeyTip()
   const wsId = ws.id
   const kinds = useKindOptions()
   const boxRef = useRef<HTMLDivElement>(null)
@@ -299,7 +301,7 @@ export function GridBoard({ ws, layout, hasAgents, renderCell, labelOf, emptyTit
           <span>
             {t('canvas.maximized')} <b className="font-semibold text-fg">{labelOf(maxCell)}</b>
           </span>
-          <button type="button" onClick={() => setMaxCell(wsId, null)} data-tip={t('canvas.restoreTip')} className="h-5 rounded px-2 font-semibold text-accent hover:bg-panel-3">
+          <button type="button" onClick={() => setMaxCell(wsId, null)} data-tip={keyTip('Esc', 'maxCell')} className="h-5 rounded px-2 font-semibold text-accent hover:bg-panel-3">
             {t('canvas.restore')}
           </button>
         </div>

@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { useT } from '../../i18n'
 import { useAgents } from '../../store/agents'
+import { useKeyTip } from '../../store/hotkeys'
 import { goNav, placeOk, useNavHistory } from '../../store/nav'
 import { nextAt } from '../../store/navLogic'
 import { useSidebarOpen, useUi } from '../../store/ui'
@@ -10,6 +11,7 @@ import { AppMenu } from './AppMenu'
 /** Bốn nút góc trên trái như Claude Desktop: menu, ẩn / hiện cột trái, lùi, tiến. Đứng yên một chỗ khi cột trái đóng / mở. */
 export function TopControls(): React.JSX.Element {
   const t = useT()
+  const keyTip = useKeyTip()
   const open = useSidebarOpen()
   const [menu, setMenu] = useState(false)
   const close = useCallback(() => setMenu(false), [])
@@ -35,16 +37,16 @@ export function TopControls(): React.JSX.Element {
           <path d="M1.5 2.5h13M1.5 8h13M1.5 13.5h6.5" />
         </svg>
       </button>
-      <NavBtn tip={t(open ? 'shell.top.hideSidebar' : 'shell.top.showSidebar')} onClick={() => useUi.getState().toggleSidebar()}>
+      <NavBtn tip={keyTip(t(open ? 'shell.top.hideSidebar' : 'shell.top.showSidebar'), 'sidebar')} onClick={() => useUi.getState().toggleSidebar()}>
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" aria-hidden>
           <rect x="1" y="2.5" width="16" height="13" rx="2.5" />
           <path d="M4.5 6.5v5" />
         </svg>
       </NavBtn>
-      <NavBtn tip={t('shell.top.back')} disabled={nextAt(h, -1, placeOk) < 0} onClick={() => goNav(-1)}>
+      <NavBtn tip={keyTip(t('shell.top.back'), 'back')} disabled={nextAt(h, -1, placeOk) < 0} onClick={() => goNav(-1)}>
         <Chevron d="M10 3 5 8l5 5" />
       </NavBtn>
-      <NavBtn tip={t('shell.top.forward')} disabled={nextAt(h, 1, placeOk) < 0} onClick={() => goNav(1)}>
+      <NavBtn tip={keyTip(t('shell.top.forward'), 'forward')} disabled={nextAt(h, 1, placeOk) < 0} onClick={() => goNav(1)}>
         <Chevron d="m6 3 5 5-5 5" />
       </NavBtn>
       {menu && ref.current && <AppMenu anchor={ref.current} onClose={close} />}

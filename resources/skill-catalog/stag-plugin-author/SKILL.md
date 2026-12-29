@@ -52,7 +52,7 @@ Rules (the app refuses the package otherwise, naming the field):
 - `icon` (optional): a key of the app's own icon set (Lucide, e.g. `"clip"`) shown for the plugin's `page` on the left rail; without it the rail shows the plugin's initials.
 - `instanceConfigSchema`: object of `string | number | integer | boolean` fields with `title`, `description`, `default`, `enum`, `minimum`, `maximum`, `format: "url" | "textarea"`. Config is stored as plain text: never put tokens or passwords there.
 - Cron `schedule`: 5 fields, local time, `*`, `*/n`, `a-b`, `a,b` (day of week 0 or 7 = Sunday).
-- Slots: `sidebar` (left sidebar), `globalToolbarButton` (top bar), `agentMenu` (agent ⋯ menu) with either `"open": { "url": "{config.x}/…?ws={workspace.name}", "target": "browser" | "external" }` or `"action": "<key>"`; `page` (main tab next to Kanban / Agents / Artifacts) `settingsPage` (tab in the plugin's Settings page) and `dashboardWidget` (a cell in the agent grid, added by the user with "+ Widget") with `path` to an `.html` file in the UI folder; `statusBarItem` (short text in the status bar under the grid): text = `displayName`, or the worker's `getData(dataKey)` returning a string or `{ text, tooltip?, tone?: 'default' | 'ok' | 'warn' | 'error' }` (≤ 80 chars), re-read on open, every 60 s and when the worker calls `ctx.streams.emit('statusBar', {})`; `open` / `action` optional.
+- Slots: `sidebar` (left sidebar), `globalToolbarButton` (top bar), `agentMenu` (agent ⋯ menu) with either `"open": { "url": "{config.x}/…?ws={workspace.name}", "target": "browser" | "external" }` or `"action": "<key>"`; `page` (main tab next to Agents) `settingsPage` (tab in the plugin's Settings page) and `dashboardWidget` (a cell in the agent grid, added by the user with "+ Widget") with `path` to an `.html` file in the UI folder; `statusBarItem` (short text in the status bar under the grid): text = `displayName`, or the worker's `getData(dataKey)` returning a string or `{ text, tooltip?, tone?: 'default' | 'ok' | 'warn' | 'error' }` (≤ 80 chars), re-read on open, every 60 s and when the worker calls `ctx.streams.emit('statusBar', {})`; `open` / `action` optional.
 - A new version that asks for more capabilities stops until the user approves again — ask for the least you need.
 
 | Capability | Allows |
@@ -71,7 +71,6 @@ Rules (the app refuses the package otherwise, naming the field):
 | `webhooks.receive` | `webhooks` |
 | `files.read` | `ctx.files.list` / `ctx.files.read` — files in the workspace's project folder (text ≤ 1 MB; `.git`, `.stag`, `.sessions`, `node_modules` and the vault are excluded; secret-bearing files such as `.env*`, `.mcp.json`, `.npmrc`, `*.pem`, `*.key` are listed but cannot be read) |
 | `http.outbound` | Declares network use; also lets UI pages fetch / load images from the network |
-| `artifacts.publish` | `ctx.artifacts.publish(workspaceId, agentId, { file, title, description })` → `{ id }` — puts a project file on the Artifacts tab under that agent's open (or latest) task; publishing the same file again adds a version |
 | `browser.cookies` | `ctx.browser.cookies(workspaceId, 'youtube.com')` → `{ text, count }` — the Browser pane's cookies for that domain as a Netscape cookies.txt (risky: sign-in cookies; write them to a temp file and delete it right after use) |
 
 ## Worker

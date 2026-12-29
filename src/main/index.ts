@@ -6,8 +6,7 @@ import { IPC } from '@shared/ipc'
 import { AdapterService } from './adapters'
 import { AgentService } from './agents'
 import { ExternalAdapterStore } from './externalAdapters'
-import { ArtifactLog, serveArtifact, serveStagFile } from './artifacts'
-import { ArtifactStore } from './artifactStore'
+import { serveProjectFile, serveStagFile, type OnTouched } from './projectFiles'
 import { InspectService } from './inspect'
 import { CredentialStore } from './credentialStore'
 import { CredentialService } from './credentials'
@@ -53,6 +52,7 @@ import { resolveMemory } from '@shared/settings'
 import { ClaudeUsageService, registerClaudeUsageIpc } from './claudeUsage'
 import { CliUsageService, readAgyUsage, readCodexUsage, registerCliUsageIpc } from './cliUsage'
 import { CLI_USAGE_IDS, type CliUsageId } from '@shared/cliUsage'
+import { CliLoginService, registerCliLoginIpc } from './cliLogin'
 import { registerThemeIpc, ThemeService } from './theme'
 import { WINDOW_BG } from '@shared/theme'
 import { homedir } from 'node:os'
@@ -81,7 +81,7 @@ const appContents = new AppContents()
 // plugin / xem trước. Kênh của lớp Soi trong tab Browser (PAGE_IPC) tự kiểm tra tab gửi nên để nguyên.
 guardIpc(ipcMain, (e) => appContents.has(e.sender) && isAppFrame(e.senderFrame, appPage), new Set<string>([...Object.values(PAGE_IPC), ...Object.values(CRED_IPC)]))
 
-// Ảnh / video agent tạo ra (tab Artifacts): `stag-file://<workspaceId>/<đường dẫn trong dự án>`. Phải đăng ký trước khi app sẵn sàng.
+// Ảnh / video của dự án (khung bên): `stag-file://<workspaceId>/<đường dẫn trong dự án>`. Phải đăng ký trước khi app sẵn sàng.
 // Trang của plugin (iframe cách ly): `stag-plugin://<id plugin>/<file trong entrypoints.ui>`.
 protocol.registerSchemesAsPrivileged([
   // corsEnabled: để thẻ video của app xin đọc điểm ảnh được; ai không có khoá thì vẫn bị CORS chặn (serveStagFile).
@@ -179,6 +179,13 @@ const cliUsageOf = (id: CliUsageId): CliUsageService =>
     }
   })
 const cliUsage: Record<CliUsageId, CliUsageService> = { codex: cliUsageOf('codex'), antigravity: cliUsageOf('antigravity') }
+/** Nút Đăng nhập / Đăng xuất trong bảng usage: chạy ngầm lệnh của chính CLI. */
+const cliLogin = new CliLoginService({
+  launch: async (id) => ({ exe: (await adapters.exe(id)).path, env: { ...independentSessionEnv(process.env), ...adapters.env(id) } }),
+  open: (url) => shell.openExternal(url),
+  reload: (id) => (id === 'claude' ? claudeUsage : cliUsage[id]).reload(),
+  changed: (id, s) => send(IPC.cliLoginChanged, id, s)
+})
 const notifier = new Notifier(
   () => settings.general(),
   (id) => workspaces.get(id)?.name,
@@ -196,15 +203,12 @@ const activity = new VaultActivityLog(
       if (eventGate.pass(`vault|${ws.id}|${a.id}|${rel.toLowerCase()}`)) plugins.emit(pluginEvent('vault.note.changed', a, { path: rel, by: 'agent' }))
   }
 )
-const artifacts = new ArtifactLog(
-  (workspaceId) => send(IPC.artifactsChanged, workspaceId),
-  (ws, a, files) => {
-    // Chỉ tạo / sửa (file bị xoá không phải "written").
-    for (const f of files)
-      if (f.kind !== 'delete' && eventGate.pass(`artifact|${ws.id}|${a.id}|${f.rel.toLowerCase()}`))
-        plugins.emit(pluginEvent('artifact.written', a, { path: f.rel, kind: f.kind }))
-  }
-)
+/** File agent vừa tạo / sửa trong dự án → sự kiện plugin (file bị xoá không phải "written"). */
+const onTouched: OnTouched = (ws, a, files) => {
+  for (const f of files)
+    if (f.kind !== 'delete' && eventGate.pass(`artifact|${ws.id}|${a.id}|${f.rel.toLowerCase()}`))
+      plugins.emit(pluginEvent('artifact.written', a, { path: f.rel, kind: f.kind }))
+}
 // Người dùng lưu / tạo note trong app (Vault).
 onUserNoteWrite((vaultPath, rel) => {
   const ws = workspaces.list().find((w) => samePath(w.vaultPath, vaultPath))
@@ -298,7 +302,6 @@ const plugins = new PluginHost(join(app.getPath('userData'), 'plugins'), {
     },
     notify: (title, body) => new Notification({ title, body }).show(),
     askAgent: (agentId, text, from) => agents.askFromPlugin(agentId, text, from),
-    publishArtifact: (workspaceId, agentId, input) => agents.publishForPlugin(workspaceId, agentId, input),
     browserCookies: (workspaceId, domain) => browser.cookieFile(workspaceId, domain)
   }
 })
@@ -343,18 +346,10 @@ const pluginEvent = (type: PluginEvent['type'], a: { id: string; name: string; w
   agentName: a.name,
   data
 })
-const agents = new AgentService(ptys, workspaces, board, browser, settings, activity, artifacts, adapters, external, secrets, oauth, approvals, skills, memory, vaultIndexer)
+const agents = new AgentService(ptys, workspaces, board, browser, settings, activity, onTouched, adapters, external, secrets, oauth, approvals, skills, memory, vaultIndexer)
 /** Dev server của dự án: Tab mới của browser + tool preview_* của agent. */
 const devServers = new DevServerService(workspaces, agents, browser)
 agents.attachDevServers(devServers)
-/** Sản phẩm agent nộp (tab Sản phẩm): artifact_publish / artifact_reply + góp ý gửi vào phiên agent. */
-const products = new ArtifactStore(
-  (workspaceId) => send(IPC.productsChanged, workspaceId),
-  (agentId) => agents.kickComments(agentId),
-  // Việc của chủ sản phẩm còn mở → agent khác không được nộp đè (artifactStore.ts, publish).
-  async (ws, taskId) => (await board.snapshot(ws)).tasks.some((t) => t.id === taskId && t.status === 'open')
-)
-agents.attachProducts(products)
 /** Chế độ Soi của ô Browser: bình luận ghim lên phần tử trang → agent sửa (tool inspect_reply). */
 const inspect = new InspectService(browser, (id) => workspaces.get(id), {
   changed: (workspaceId) => send(IPC.inspectChanged, workspaceId),
@@ -676,10 +671,11 @@ app.whenReady().then(async () => {
   theme.start()
   registerThemeIpc(theme)
   browser.themeToggle = () => void theme.toggle()
-  browser.shortcut = (key) => {
+  browser.hotkeys = () => settings.get().app.hotkeys
+  browser.shortcut = (id) => {
     // Trả con trỏ về cửa sổ app: khung sắp đổi sang tab khác hoặc đóng.
     mainWindow()?.webContents.focus()
-    send(IPC.browserShortcut, key)
+    send(IPC.browserShortcut, id)
   }
   await step('app.startup.step.adapters', () => external.load())
   await step('app.startup.step.secrets', () => secrets.load())
@@ -707,7 +703,7 @@ app.whenReady().then(async () => {
     if (media) {
       const ws = workspaces.get(media[1])
       if (!ws || !plugins.canServeFiles(id, ws.id)) return new Response('Not found', { status: 404, headers })
-      return serveArtifact(ws, media[2], req.headers.get('range'))
+      return serveProjectFile(ws, media[2], req.headers.get('range'))
     }
     const file = await plugins.uiFile(id, rel)
     if (!file) return new Response('Not found', { status: 404, headers })
@@ -755,9 +751,7 @@ app.whenReady().then(async () => {
       }))
   })
   ipcMain.on(IPC.winQuit, () => void requestQuit())
-  registerIpc(ptys, workspaces, agents, board, browser, settings, activity, artifacts, notifier, adapters, external, secrets, oauth, approvals, skills, plugins, vaultIndexer, devServers, products)
-  // Góp ý còn trong hàng chờ từ lần chạy trước: nạp sẵn để được gửi khi agent rảnh, kể cả khi chưa mở tab.
-  for (const w of workspaces.list()) void products.warm(w).catch(() => {})
+  registerIpc(ptys, workspaces, agents, board, browser, settings, activity, notifier, adapters, external, secrets, oauth, approvals, skills, plugins, vaultIndexer, devServers)
   inspect.register()
   credentials.register()
   credentials.registerUi()
@@ -785,6 +779,7 @@ app.whenReady().then(async () => {
   registerVoiceIpc(voice, new VocabCache(), workspaces, voiceCloud, cloudUsage)
   registerClaudeUsageIpc(claudeUsage)
   registerCliUsageIpc(cliUsage)
+  registerCliLoginIpc(cliLogin, (id) => agents.pluginView().filter((v) => v.running && agentKind(v.agent) === id).length)
   registerComputerIpc(computer, agents)
   claudeUsage.sync()
   for (const id of CLI_USAGE_IDS) cliUsage[id].sync()
@@ -799,7 +794,7 @@ app.whenReady().then(async () => {
       for (const w of BrowserWindow.getAllWindows()) w.webContents.setBackgroundThrottling(!on)
     }
   })
-  // Menu (ẩn) như mặc định của Electron nhưng bỏ "Close" (Ctrl+W): Ctrl+W là phím xoá từ của CLI trong ô terminal, và mục
+  // Menu (ẩn) như mặc định của Electron nhưng bỏ "Close" (Ctrl+W): Ctrl+W là phím đóng ô của app (App.tsx), còn mục
   // Close của menu mặc định đóng luôn cửa sổ app — cả khi con trỏ ở pane Trình duyệt hay trong khung widget / plugin, nơi
   // trang chính không bắt được phím.
   Menu.setApplicationMenu(
@@ -845,6 +840,7 @@ function stopEverything(): void {
   voiceCloud.shutdown()
   claudeUsage.shutdown()
   for (const id of CLI_USAGE_IDS) cliUsage[id].shutdown()
+  cliLogin.shutdown()
   globalVoice.dispose()
   keySender.dispose()
   overlay.dispose()
@@ -855,11 +851,11 @@ function stopEverything(): void {
   hub.stop()
 }
 
-/** Thoát: ghi nốt Sản phẩm / artifact, chờ plugin dừng (tối đa QUIT_FLUSH_MS), rồi mới thoát thật. */
+/** Thoát: chờ plugin dừng (tối đa QUIT_FLUSH_MS), rồi mới thoát thật. */
 async function cleanUp(): Promise<void> {
   for (const w of BrowserWindow.getAllWindows()) w.hide()
   const hadSessions = agents.runningCount() > 0
-  const work = Promise.allSettled([artifacts.flush(), products.flush(), plugins.shutdown()])
+  const work = Promise.allSettled([plugins.shutdown()])
   stopEverything()
   // node-pty dừng cả cây tiến trình của terminal bất đồng bộ (dò danh sách tiến trình của console): chờ một chút.
   const settle = hadSessions ? new Promise((r) => setTimeout(r, 1200)) : Promise.resolve()
@@ -878,18 +874,13 @@ app.on('before-quit', (e) => {
 })
 
 /**
- * Windows đăng xuất / tắt máy: không có before-quit, tiến trình bị tắt ngay sau sự kiện → ghi đồng bộ những gì còn
- * hẹn giờ (danh sách artifact), dừng phiên / terminal. Sản phẩm ghi ngay mỗi lần đổi nên không còn gì treo.
+ * Windows đăng xuất / tắt máy: không có before-quit, tiến trình bị tắt ngay sau sự kiện → chỉ kịp dừng phiên /
+ * terminal.
  */
 function onSessionEnd(): void {
   quitting = true
   if (cleanedUp) return
   cleanedUp = true
-  try {
-    artifacts.flushSync()
-  } catch (err) {
-    console.error('[session-end]', err)
-  }
   stopEverything()
 }
 

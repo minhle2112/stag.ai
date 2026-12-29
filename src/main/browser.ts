@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, nativeImage, session as electronSession, WebContentsView, type Session, type WebContents } from 'electron'
+import { bindings, chordOf, type HotkeyId, type HotkeySettings } from '@shared/hotkeys'
 import { browserPartition, originDecision, toUrl } from '@shared/browser'
 import { DEFAULT_BROWSER, type Agent, type BrowserPermissionAsk, type BrowserSettings, type BrowserState, type BrowserTab, type BrowserTabDev, type BrowserTabOwner, type ViewRect } from '@shared/types'
 import { VIEWPORT_WIDTH, type Rect, type ViewportKind } from '@shared/inspect'
@@ -108,6 +109,9 @@ const delay = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 const PARTITIONS_DIR = 'Partitions'
 const PARTITION_PREFIX = 'stag-browser-'
 
+/** Phím tắt chuyển sang cửa sổ app khi con trỏ đang ở trong trang web. */
+const PAGE_HOTKEYS: ReadonlySet<HotkeyId> = new Set<HotkeyId>(['nextWorkspace', 'prevWorkspace', 'changes', 'web', 'files', 'terminal'])
+
 /**
  * Browser trong app: mỗi workspace một bộ tab (WebContentsView) với session riêng. Mặc định session chỉ trong bộ nhớ
  * (cookie mất khi tắt app); bật "Giữ cookie" (Cài đặt → Trình duyệt) thì tab mở sau đó dùng partition `persist:`.
@@ -134,7 +138,9 @@ export class BrowserService {
   /** Ctrl+Shift+L khi trang đang giữ bàn phím: đổi nhanh sáng / tối như ở trang app. */
   themeToggle: (() => void) | null = null
   /** Phím tắt khung bên bấm trong trang ('d' | 'b' | 'f' | '`') → cửa sổ app. */
-  shortcut: ((key: string) => void) | null = null
+  shortcut: ((id: HotkeyId) => void) | null = null
+  /** Phím tắt người dùng đã đổi. */
+  hotkeys: () => HotkeySettings = () => ({})
 
   /** `pagePreload` = script chế độ Soi chạy trong thế giới cô lập của mỗi trang (trang không đọc được nó). */
   constructor(
@@ -251,7 +257,7 @@ export class BrowserService {
 
   /**
    * Cookie của ô Browser (session của workspace) cho một tên miền và mọi tên miền con, dạng file cookies.txt của
-   * Netscape (yt-dlp `--cookies`). Plugin có quyền browser.cookies dùng để tải video cần đăng nhập (vd. Stag Clip).
+   * Netscape (yt-dlp `--cookies`). Plugin có quyền browser.cookies dùng để tải video cần đăng nhập.
    */
   async cookieFile(wsId: string, domain: string): Promise<{ text: string; count: number }> {
     const list = await this.sessionFor(wsId).cookies.get({ domain })
@@ -341,28 +347,19 @@ export class BrowserService {
     wc.on('devtools-closed', changed)
     // Ctrl + cuộn trong trang (Electron chỉ báo, không tự phóng).
     wc.on('zoom-changed', (_e, dir) => this.zoomPage(tab.wsId, tab.id, dir === 'in' ? 1 : -1))
-    // Ctrl+Shift+C khi trang đang giữ bàn phím (ô Browser đang chọn): bật / tắt Soi. Ô khác (terminal) không nhận
-    // phím này nên không đụng tới phím chép của terminal.
+    // Trang đang giữ con trỏ nên cửa sổ app không nhận được phím: bắt ở đây những phím tắt của khung bên, workspace, giao diện
+    // và Soi. Phím tắt khác để cho trang dùng.
     wc.on('before-input-event', (e, input) => {
-      if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return
-      // Phím tắt của khung bên: trang đang giữ con trỏ nên cửa sổ app không nhận được phím.
-      const pane = input.code === 'Backquote' && !input.shift ? '`' : input.shift && /^[dbf]$/i.test(input.key) ? input.key.toLowerCase() : null
-      if (pane && this.shortcut) {
-        e.preventDefault()
-        return this.shortcut(pane)
-      }
-      if (!input.shift && (input.code === 'Digit0' || input.code === 'Numpad0')) {
-        e.preventDefault()
-        return this.zoomPage(tab.wsId, tab.id, 0)
-      }
-      if (!input.shift) return
-      if (input.key.toLowerCase() === 'l' && this.themeToggle) {
-        e.preventDefault()
-        return this.themeToggle()
-      }
-      if (input.key.toLowerCase() !== 'c' || !this.inspectHooks) return
+      if (input.type !== 'keyDown' || input.modifiers?.includes('altgr')) return
+      const chord = chordOf({ key: input.key, code: input.code, ctrlKey: input.control, altKey: input.alt, shiftKey: input.shift, metaKey: input.meta })
+      const id = chord ? bindings(this.hotkeys()).ids.get(chord) : undefined
+      if (!id) return
+      if (PAGE_HOTKEYS.has(id) && this.shortcut) this.shortcut(id)
+      else if (id === 'zoomReset') this.zoomPage(tab.wsId, tab.id, 0)
+      else if (id === 'theme' && this.themeToggle) this.themeToggle()
+      else if (id === 'inspect' && this.inspectHooks) this.inspectHooks.toggle(tab.wsId, tab.id)
+      else return
       e.preventDefault()
-      this.inspectHooks.toggle(tab.wsId, tab.id)
     })
 
     wc.on('console-message', (e) => {

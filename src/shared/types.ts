@@ -1,6 +1,7 @@
 // Kiểu dữ liệu nghiệp vụ dùng chung giữa main và renderer.
 import type { Locale } from './i18n/types'
 import { DEFAULT_COMPUTER, type ComputerSettings } from './computer'
+import type { HotkeyId, HotkeySettings } from './hotkeys'
 
 export interface Workspace {
   id: string
@@ -19,6 +20,8 @@ export interface Workspace {
   projectHintOff?: boolean
   /** Cặp project đã chọn "Luôn cho" gửi việc qua lại (`<id nhỏ>|<id lớn>`, xem projectPair). */
   projectLinks?: string[]
+  /** Người dùng đã bấm "Tin cậy thư mục này" trong app (hỏi một lần): các CLI không hỏi lại ở từng ô. */
+  trusted?: boolean
 }
 
 /** Một project trong workspace: thư mục code riêng + đội agent riêng (Agent.projectId). */
@@ -186,32 +189,15 @@ export interface VaultActivity {
   at: string
 }
 
-/**
- * Một lần agent tạo / sửa / xoá file trong dự án (output của agent, suy ra từ hook PostToolUse).
- * Lưu ở `<dự án>/.stag/artifacts.json`.
- */
-export interface ArtifactEvent {
-  agentId: string
-  agentName: string
-  /** Đường dẫn tương đối so với thư mục dự án, '/' (đúng hoa thường của đường dẫn agent dùng). */
-  rel: string
-  /** 'write' = tạo hoặc ghi đè cả file; 'edit' = sửa một phần; 'delete' = xoá. */
-  kind: 'write' | 'edit' | 'delete'
-  /** Tool đã dùng (Write, Edit, apply_patch, Bash…). */
-  tool: string
-  /** ISO. */
-  at: string
-}
-
-/** Thông tin file của một artifact trên đĩa (null = không còn file). */
-export interface ArtifactStat {
+/** Thông tin một file của dự án trên đĩa (null = không còn file). */
+export interface FileStat {
   size: number
   /** ISO. */
   mtime: string
 }
 
-/** Nội dung xem trước dạng chữ của một artifact. */
-export type ArtifactText = { status: 'ok'; text: string; truncated: boolean } | { status: 'binary' } | { status: 'missing' }
+/** Nội dung xem trước dạng chữ của một file. */
+export type FileText = { status: 'ok'; text: string; truncated: boolean } | { status: 'binary' } | { status: 'missing' }
 
 /**
  * Mức tự quyền của agent ('default' = theo cài đặt CLI của người dùng). 'fullAccess' = không sandbox, không hỏi: Claude Code
@@ -245,14 +231,9 @@ export interface Agent {
   lastSessionId?: string
   /** kind = 'external': id adapter ngoài (stagAdapter.id). */
   adapterId?: string
-  /** Giao diện ô: 'cli' = terminal (mặc định), 'chat' = ô chat (Claude Code, Codex, Antigravity; xem shared/chat.ts). */
-  cell?: AgentCell
   /** Project của agent (mở phiên trong thư mục project); thiếu = "Chung" (thư mục gốc của workspace). Không đổi được. */
   projectId?: string
 }
-
-/** Giao diện của ô agent. */
-export type AgentCell = 'cli' | 'chat'
 
 /**
  * Nội dung một ô: ô agent (`leaf`) hoặc ô widget của plugin (`widget` = "<id plugin>/<id slot dashboardWidget>", mỗi
@@ -282,8 +263,8 @@ export interface AgentRun {
   /** Ô chat: `chat:<sessionId>` (không có pty thật). */
   ptyId: string
   startedAt: string
-  /** Thiếu = 'cli'. */
-  mode?: AgentCell
+  /** Thiếu = chạy trong terminal (pty). */
+  mode?: 'chat'
   /** `Agent.lastSessionId` ở main lúc trả về (Codex: thread id, khác `sessionId` của app; có thể chưa biết). */
   lastSessionId?: string
 }
@@ -305,13 +286,9 @@ export interface CreateAgentRequest {
   name: string
   role: string
   permissionMode: PermissionMode
-  /** Giao diện ô (mặc định 'cli'); 'chat' chỉ cho Claude Code. */
-  cell?: AgentCell
   /** Model / mức suy nghĩ riêng của agent (ghi đè cấp agent ở Cài đặt → Adapter); bỏ trống = theo cài đặt. */
   model?: string
   effort?: string
-  /** Tự nén ở chừng này token (ghi đè cấp agent); bỏ trống = theo cài đặt. */
-  compactTokens?: number
   /** Việc đầu tiên: thành lời mở của phiên đầu tiên (thay lời chào). */
   firstTask?: string
   /** Phạm vi làm việc dự kiến (thư mục / glob), kèm vào lời mở để agent dùng khi task_start. */
@@ -338,7 +315,7 @@ export interface BroadcastResult {
 
 export interface StartAgentRequest {
   agentId: string
-  /** true = tiếp tục phiên trước (lastSessionId), false = phiên mới. */
+  /** true = tiếp tục phiên trước nếu còn (lastSessionId), không thì phiên mới; false = luôn phiên mới. */
   resume: boolean
   /** Phiên mới: việc người dùng gõ ở ô đang dừng, thành tin đầu tiên của phiên (bỏ qua khi resume). */
   task?: string
@@ -675,6 +652,8 @@ export interface AppSettings {
   memory: MemorySettings
   /** Computer use: agent điều khiển chuột / bàn phím (Cài đặt → Máy tính). */
   computer: ComputerSettings
+  /** Phím tắt người dùng đã đổi (Cài đặt → Phím tắt); vắng = mặc định. */
+  hotkeys: HotkeySettings
 }
 
 export interface PluginsSettings {
@@ -721,6 +700,8 @@ export interface Settings {
   scopeRev: 1
   /** 1 = đã đổi quyền chọn sẵn cho agent mới từ "theo cài đặt CLI" sang toàn quyền; người dùng chọn lại mức khác thì giữ. */
   permRev: 1
+  /** 1 = đã đổi mức tự nén mặc định từ "theo CLI" (0) sang 400k; người dùng chọn lại 0 thì giữ. */
+  compactRev: 1
   app: AppSettings
   workspaces: Record<string, SettingsOverrides>
   agents: Record<string, SettingsOverrides>
@@ -748,11 +729,14 @@ export interface AppSettingsPatch {
   voice?: Partial<VoiceSettings>
   memory?: Partial<MemorySettings>
   computer?: Partial<ComputerSettings>
+  /** null = về phím mặc định. */
+  hotkeys?: Partial<Record<HotkeyId, string | null>>
 }
 
 export type OverrideLevel = 'workspace' | 'agent'
 
-export const DEFAULT_COMPACT: CompactSettings = { tokens: 0 }
+/** Chỉ Claude Code (Codex, Antigravity tự nén theo mặc định của chúng). */
+export const DEFAULT_COMPACT: CompactSettings = { tokens: 400_000 }
 export const DEFAULT_SCOPE: ScopeLockSettings = { mode: 'warn', guessShell: true, exempt: [] }
 export const DEFAULT_AGENT_API: AgentApiSettings = { manage: true, message: true, confirmCreate: true, read: true }
 export const DEFAULT_MEMORY: MemorySettings = {
@@ -798,7 +782,8 @@ export const DEFAULT_SETTINGS: Settings = {
   version: 2,
   scopeRev: 1,
   permRev: 1,
-  app: { general: DEFAULT_GENERAL, compact: DEFAULT_COMPACT, adapters: DEFAULT_ADAPTERS, connectors: { items: [], inherited: {} }, skills: { toggles: {} }, plugins: { toggles: {} }, scope: DEFAULT_SCOPE, agentApi: DEFAULT_AGENT_API, browser: DEFAULT_BROWSER, voice: DEFAULT_VOICE, memory: DEFAULT_MEMORY, computer: DEFAULT_COMPUTER },
+  compactRev: 1,
+  app: { general: DEFAULT_GENERAL, compact: DEFAULT_COMPACT, adapters: DEFAULT_ADAPTERS, connectors: { items: [], inherited: {} }, skills: { toggles: {} }, plugins: { toggles: {} }, scope: DEFAULT_SCOPE, agentApi: DEFAULT_AGENT_API, browser: DEFAULT_BROWSER, voice: DEFAULT_VOICE, memory: DEFAULT_MEMORY, computer: DEFAULT_COMPUTER, hotkeys: {} },
   workspaces: {},
   agents: {}
 }
@@ -847,7 +832,7 @@ export interface Task {
    * workspace (agent ở Chung). `files` luôn tính từ gốc workspace.
    */
   base?: string
-  /** Project của agent lúc nhận việc (lọc Sản phẩm / Nhật ký theo project). Thiếu = Chung. */
+  /** Project của agent lúc nhận việc (lọc Nhật ký theo project). Thiếu = Chung. */
   projectId?: string
 }
 

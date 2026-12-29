@@ -46,42 +46,11 @@ export function codexHookCommand(hookUrl: string, reply = false): string {
 const CODEX_REPLY_EVENTS = new Set(['PreToolUse'])
 const CODEX_REPLY_SECONDS = 300
 
-/** Mức quyền của app → cờ của Codex. 'default' = theo ~/.codex/config.toml của người dùng. */
-export function codexPermissionArgs(mode: PermissionMode): string[] {
-  switch (mode) {
-    case 'acceptEdits':
-      return ['-s', 'workspace-write', '-a', 'on-request']
-    case 'auto':
-      // Codex ≥ 0.175 từ chối `-s` đi cùng `--approve-for-me` (cờ này tự dùng sandbox workspace-write).
-      return ['--approve-for-me']
-    case 'plan':
-      return ['-s', 'read-only', '-a', 'on-request']
-    case 'fullAccess':
-      return ['-s', 'danger-full-access', '-a', 'never']
-    default:
-      return []
-  }
-}
-
-export interface CodexLaunch {
-  /** Luật phiên của agent (agent/rules.md đã điền biến). */
-  rules: string
-  mcpUrl: string
-  hookUrl: string
-  permissionMode: PermissionMode
-  /** Thread id Codex của phiên trước (tiếp tục phiên), hoặc undefined = phiên mới. */
-  resumeId?: string
-  /** Lời mở cho phiên mới. */
-  prompt?: string
-  /** Model, mức suy nghĩ, tham số thêm người dùng chọn (Cài đặt → Adapter → Codex). */
-  userArgs?: string[]
-}
-
 /**
- * Cấu hình `-c` chung của phiên agent Codex (ô CLI và ô chat): file luật dự án, máy chủ MCP stag, hook về StatusHub.
- * Không gồm luật phiên (`developer_instructions`): ô CLI truyền qua `-c`, ô chat qua tham số `thread/start`.
+ * Cấu hình `-c` của phiên agent Codex: file luật dự án, máy chủ MCP stag, hook về StatusHub. Luật phiên
+ * (`developer_instructions`) đi qua tham số `thread/start`.
  */
-export function codexConfigArgs(o: Pick<CodexLaunch, 'mcpUrl' | 'hookUrl'>): string[] {
+export function codexConfigArgs(o: { mcpUrl: string; hookUrl: string }): string[] {
   return [
     // Dự án tạo bởi stag.ai có CLAUDE.md (luật dùng vault), không có AGENTS.md.
     '-c',
@@ -110,23 +79,6 @@ export function codexHookArgs(hookUrl: string): string[] {
     const hook = codexHookCommand(hookUrl, reply)
     args.push('-c', `hooks.${ev}=[{hooks=[{type="command",command=${tomlString(hook)},timeout=${reply ? CODEX_REPLY_SECONDS + 10 : ev === 'Interrupt' ? 3 : 10}}]}]`)
   }
-  return args
-}
-
-/** Tham số cho codex.exe (truyền thẳng qua CreateProcess, không qua cmd.exe: luật phiên dài, nhiều dòng). */
-export function codexArgs(o: CodexLaunch): string[] {
-  const args = o.resumeId ? ['resume', o.resumeId] : []
-  args.push(
-    // Không gắn vào daemon app-server dùng chung: daemon không mang biến môi trường / cấu hình của phiên này.
-    '--no-daemon',
-    '--dangerously-bypass-hook-trust',
-    '-c',
-    `developer_instructions=${tomlString(o.rules)}`,
-    ...codexConfigArgs(o)
-  )
-  args.push(...codexPermissionArgs(o.permissionMode), ...(o.userArgs ?? []))
-  // `--`: việc người dùng gõ có thể bắt đầu bằng "-" hoặc trùng tên lệnh con ("review").
-  if (!o.resumeId && o.prompt) args.push('--', o.prompt)
   return args
 }
 

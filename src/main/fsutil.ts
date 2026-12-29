@@ -127,3 +127,16 @@ export function mentionsPath(text: string, p: string): boolean {
   }
   return false
 }
+
+/** Đổi (hoặc xoá khi `value` null) một khoá cấp đầu của file JSON, giữ thứ tự khoá, thụt lề và dòng trống cuối file. */
+export function setJsonKey(text: string, key: string, value: unknown): string {
+  const obj = JSON.parse(text) as Record<string, unknown>
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('not an object')
+  if (value === null) delete obj[key]
+  else obj[key] = value
+  const indent = /^\{\r?\n([ \t]+)"/.exec(text)?.[1] ?? (/^\{\r?\n/.test(text) ? '  ' : '')
+  const eol = text.includes('\r\n') ? '\r\n' : '\n'
+  let out = JSON.stringify(obj, null, indent || undefined)
+  if (eol === '\r\n') out = out.replace(/\n/g, '\r\n')
+  return /\r?\n$/.test(text) ? out + eol : out
+}

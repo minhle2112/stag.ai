@@ -2,15 +2,15 @@
 
 A Windows desktop app for running a team of AI coding agents side by side. Each project is a **workspace**, and each workspace has its own markdown **vault** that the agents use as long-term memory.
 
-Agents are the CLI tools you already have installed and signed in to: Claude Code, Codex, or a plain terminal. stag.ai does not call any model API itself and does not need an API key to run agents.
+Agents are the CLI tools you already have installed and signed in to: Claude Code, Codex or Google Antigravity. stag.ai does not call any model API itself and does not need an API key to run agents.
 
 > The interface is available in English and Vietnamese. Switch it any time in Settings → Appearance → Language. A new install starts in Vietnamese on a Vietnamese Windows and in English otherwise.
 
 ## Features
 
-- **Free canvas of cells**
-  - Each agent runs in its own cell: a Claude Code or Codex CLI, or a chat-style cell for Claude and Codex.
-  - Drag, resize and zoom cells, or maximize one to fill the window.
+- **Grid of chat cells**
+  - Each agent has its own chat cell. Opening it continues its last session; `/new` starts a fresh one.
+  - Drag a cell onto another to swap them, drag the gaps to resize, or maximize one cell.
   - Send one message to several agents at once.
 - **Vault memory per workspace**
   - Creating a workspace sets up a structured vault, plus `CLAUDE.md` rules telling agents to read it first.
@@ -27,9 +27,10 @@ Agents are the CLI tools you already have installed and signed in to: Claude Cod
   - A new tab detects the project's dev server, runs it in a terminal tab and opens the page.
   - The choice is saved to `.stag/launch.json`.
   - Agents can do the same with `preview_list`, `preview_start`, `preview_logs` and `preview_stop`.
-- **Artifacts tab**: every file the agents created or edited, with in-app previews for PDF, Word, Excel/CSV, PowerPoint, HTML, images, zip and fonts.
+- **File previews**: click a file link in a chat to open it in the side panel. PDF, Word, Excel/CSV, PowerPoint, HTML, images, video, zip and fonts are shown in the app.
 - **Settings**
-  - Adapters (Claude Code, Codex, terminal, external adapters).
+  - Adapters (Claude Code, Codex, Antigravity, terminal, external adapters).
+  - Keyboard shortcuts: change, turn off or reset any of them.
   - MCP connectors with a catalog, OAuth sign-in and a secret store.
   - Skills and plugins (pages, jobs, webhooks, widgets).
   - Settings apply per app, per workspace and per agent.
@@ -48,6 +49,9 @@ To use agent cells, install and sign in to at least one agent CLI:
 
 - [Claude Code](https://docs.claude.com/en/docs/claude-code): `npm install -g @anthropic-ai/claude-code`, then `claude`
 - [Codex CLI](https://github.com/openai/codex): `npm install -g @openai/codex`, then `codex`
+- Google Antigravity CLI (`agy`)
+
+You can also sign in and out from the usage popover in the status bar.
 
 ## Development
 

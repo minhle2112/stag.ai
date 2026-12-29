@@ -41,7 +41,7 @@ vi.mock('../terminals', () => ({
   terminalText: () => ''
 }))
 vi.mock('./dock', () => ({ dockNow: () => ({ keys: [], active: null }), openPane: () => {}, paneType: () => 'term' }))
-vi.mock('./drafts', () => ({ drafts: new Map(), draftText: () => '', focusStopped: () => {}, setDraftImages: () => {}, setDraftText: () => {} }))
+vi.mock('./drafts', () => ({ drafts: new Map(), draftText: () => '', focusBox: () => {}, setDraftText: () => {} }))
 vi.mock('./ui', () => ({ useUi: { getState: () => ({ maxCell: {}, setMaxCell: () => {}, dockOpen: () => false }) } }))
 // Người dùng đang xem workspace khác (hoặc chưa mở workspace nào kể từ lúc bật app).
 vi.mock('./workspaces', () => ({ useWorkspaces: { getState: () => ({ activeId: 'other', items: [{ id: 'w', projects: [{ id: 'p1', name: 'P1', folder: 'p1' }] }] }), subscribe: () => {} } }))

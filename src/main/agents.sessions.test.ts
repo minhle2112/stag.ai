@@ -20,6 +20,45 @@ vi.mock('electron', () => ({
   shell: { trashItem: async () => {} }
 }))
 
+/** Phiên chat giả (Claude, Codex) gần nhất: tham số mở, tin đã gửi, lịch sử nạp. */
+interface FakeChat {
+  opts: { args: string[]; thread?: { developerInstructions: string }; resumeId?: string; onExit: (e: unknown) => void }
+  sent: Array<[string, { origin: string }]>
+  resumed: boolean
+}
+const chat = vi.hoisted(() => ({ last: null as unknown, fail: false }))
+const fakeChat = vi.hoisted(
+  () => () =>
+    class {
+      sent: unknown[] = []
+      resumed = false
+      alive = true
+      model = { state: { phase: 'idle' }, items: [] }
+      constructor(readonly opts: { onExit: (e: unknown) => void }) {
+        chat.last = this
+      }
+      start(_h: unknown, _id: string, resumed: boolean): void {
+        if (chat.fail) throw new Error('spawn lỗi')
+        this.resumed = resumed
+      }
+      send(...a: unknown[]): void {
+        this.sent.push(a)
+      }
+      snapshot(): unknown {
+        return { items: [], state: this.model.state }
+      }
+      kill(): void {
+        this.opts.onExit({ code: 0, stderr: '' })
+      }
+    }
+)
+vi.mock('./chat/session', async (orig) => ({ ...(await orig<object>()), ChatSession: fakeChat() }))
+vi.mock('./chat/codexSession', async (orig) => ({ ...(await orig<object>()), CodexChatSession: fakeChat() }))
+const last = (): FakeChat => chat.last as FakeChat
+/** Luật phiên đã đưa vào CLI. */
+const rulesOf = (c: FakeChat): string => c.opts.thread?.developerInstructions ?? c.opts.args.join(' ')
+const exit = (): void => last().opts.onExit({ code: 0, stderr: '' })
+
 /** Đối tượng giả: hàm nào không khai thì là hàm rỗng trả undefined. */
 const stub = <T>(over: Record<string, unknown> = {}): T =>
   new Proxy(over, { get: (t, k) => (k in t ? t[k as string] : k === 'then' ? undefined : () => undefined) }) as T
@@ -51,10 +90,10 @@ function service(): AgentService {
     stub({ get: (id: string) => (id === ws.id ? ws : undefined), list: () => [ws] }),
     stub({ openTask: async () => openTask, dropAgentTasks: async () => {} }),
     stub(),
-    stub({ get: () => DEFAULT_SETTINGS }),
+    stub({ get: () => DEFAULT_SETTINGS, modelFor: () => ({ model: '', effort: '' }) }),
     stub(),
     stub(),
-    stub({ exe: async () => ({ path: 'cli-exe' }), env: () => ({}), launchArgs: () => [] }),
+    stub({ exe: async () => ({ path: 'cli-exe' }), env: () => ({ CLAUDE_CONFIG_DIR: join(root, 'claude') }), launchArgs: () => [], supportsFlag: async () => false }),
     stub({ get: () => external, exe: async () => 'ext.exe' }),
     stub(),
     stub({ fresh: async () => new Map() }),
@@ -82,11 +121,12 @@ beforeEach(async () => {
   root = await fs.mkdtemp(join(tmpdir(), 'stag-agents-'))
   paths.userData = join(root, 'userData')
   await fs.mkdir(paths.userData, { recursive: true })
-  ws = { id: 'w1', name: 'shop', path: join(root, 'shop'), vaultPath: join(root, 'shop', 'mem'), createdAt: '' }
+  ws = { id: 'w1', name: 'shop', path: join(root, 'shop'), vaultPath: join(root, 'shop', 'mem'), createdAt: '', trusted: true }
   await fs.mkdir(ws.vaultPath, { recursive: true })
   skills = new SkillLibrary(join(paths.userData, 'skills'), resolve('resources/skill-catalog'), join(paths.userData, 'skill-sessions'))
   external = undefined
   openTask = undefined
+  chat.fail = false
   pty = { fail: false, onExit: null, args: [] }
 })
 afterEach(async () => {
@@ -119,8 +159,9 @@ describe('việc đầu của agent chưa chạy (firstTasks)', () => {
     await svc.load()
     const a = await svc.create({ workspaceId: ws.id, kind: 'codex', name: 'Dev', role: '', permissionMode: 'default', firstTask: 'Sửa trang chủ' })
     await svc.start(owner, { agentId: a.id, resume: false, cols: 80, rows: 24 })
+    expect(last().sent).toHaveLength(1)
     expect((await readStore()).firstTasks?.[a.id]).toBeUndefined()
-    pty.onExit?.()
+    exit()
   })
 
   it('mở app: bỏ việc đầu của agent không còn', async () => {
@@ -139,37 +180,39 @@ describe('việc người dùng gõ ở ô đang dừng (StartAgentRequest.task)
     for (const kind of ['claude', 'codex'] as const) {
       const a = await svc.create({ workspaceId: ws.id, kind, name: kind, role: '', permissionMode: 'default' })
       await open(svc, a.id, { task: '  -- sửa "giỏ hàng"\ndòng 2 ' })
-      expect(pty.args.slice(-2)).toEqual(['--', '-- sửa "giỏ hàng"\ndòng 2'])
-      expect(pty.args.join(' ')).toContain('first message in this session is already their task')
-      pty.onExit?.()
+      expect(last().sent).toEqual([['-- sửa "giỏ hàng"\ndòng 2', { origin: 'user' }]])
+      expect(rulesOf(last())).toContain('first message in this session is already their task')
+      exit()
     }
     const claude = (await readStore()).agents.find((x) => x.name === 'claude')!
+    await fs.mkdir(join(root, 'claude', 'projects', 'p'), { recursive: true })
+    await fs.writeFile(join(root, 'claude', 'projects', 'p', `${claude.lastSessionId}.jsonl`), '')
     await open(svc, claude.id, { task: 'việc khác', resume: true })
-    expect(pty.args.join(' ')).not.toContain('việc khác')
-    pty.onExit?.()
+    expect(last()).toMatchObject({ resumed: true, sent: [] })
+    exit()
   })
 
-  it('chỉ có khoảng trắng: phiên mới như thường', async () => {
+  it('chưa có việc: phiên đứng chờ tin đầu, không gửi gì; việc còn dở nằm trong luật phiên', async () => {
     const svc = service()
     await svc.load()
     const a = await svc.create({ workspaceId: ws.id, kind: 'claude', name: 'Dev', role: '', permissionMode: 'default' })
+    openTask = { title: 'Checkout', scope: 'src/', status: 'open' }
     await open(svc, a.id, { task: ' \n ' })
-    expect(pty.args.at(-1)).toBe('Start a new session.')
-    pty.onExit?.()
+    expect(last()).toMatchObject({ resumed: false, sent: [] })
+    expect(rulesOf(last())).toContain('unfinished task: "Checkout"')
+    exit()
   })
 
-  it('việc quá dài đi qua file cạnh file phiên, phiên đóng thì xoá', async () => {
+  it('phiên trước chưa có lượt nào (không có hội thoại trên đĩa): mở phiên mới thay vì --resume', async () => {
     const svc = service()
     await svc.load()
     const a = await svc.create({ workspaceId: ws.id, kind: 'claude', name: 'Dev', role: '', permissionMode: 'default' })
-    const long = 'dòng log\n'.repeat(3000).trim()
-    await open(svc, a.id, { task: long })
-    expect(pty.args.at(-1)!.length).toBeLessThan(500)
-    const file = (await sessionFiles()).find((f) => f.endsWith('.task.md'))!
-    expect(pty.args.at(-1)).toContain(file)
-    expect(await fs.readFile(join(ws.path, '.sessions', file), 'utf8')).toBe(long)
-    pty.onExit?.()
-    expect(await sessionFiles()).toEqual([])
+    const first = await open(svc, a.id, {})
+    exit()
+    await open(svc, a.id, { resume: true })
+    expect(last().opts.args).not.toContain('--resume')
+    expect(last().opts.args[last().opts.args.indexOf('--session-id') + 1]).not.toBe(first.sessionId)
+    exit()
   })
 
   it('thay việc điền lúc tạo agent (giữ phạm vi); việc agent khác giao thì để dành cho phiên sau', async () => {
@@ -177,18 +220,18 @@ describe('việc người dùng gõ ở ô đang dừng (StartAgentRequest.task)
     await svc.load()
     const a = await svc.create({ workspaceId: ws.id, kind: 'claude', name: 'Dev', role: '', permissionMode: 'default', firstTask: 'Việc cũ', scope: 'src/cart/' })
     await open(svc, a.id, { task: 'Việc mới' })
-    expect(pty.args.join(' ')).toContain('src/cart/')
-    expect(pty.args.join(' ')).not.toContain('Việc cũ')
+    expect(rulesOf(last())).toContain('src/cart/')
+    expect(JSON.stringify([rulesOf(last()), last().sent])).not.toContain('Việc cũ')
     expect((await readStore()).firstTasks?.[a.id]).toBeUndefined()
-    pty.onExit?.()
+    exit()
 
     openTask = { title: 'Checkout', scope: 'src/', status: 'open' }
     const handed = { from: 'Lead', task: 'Bàn giao', created: false, handoff: true }
     await (svc as unknown as { setFirstTask: (id: string, t: unknown) => Promise<void> }).setFirstTask(a.id, handed)
     await open(svc, a.id, { task: 'Việc gấp' })
-    expect(pty.args.join(' ')).toContain('agent "Lead" handed it over and it has not been started')
+    expect(rulesOf(last())).toContain('agent "Lead" handed it over and it has not been started')
     expect((await readStore()).firstTasks?.[a.id]).toMatchObject(handed)
-    pty.onExit?.()
+    exit()
   })
 })
 
@@ -201,6 +244,16 @@ describe('việc gõ sẵn với adapter ngoài', () => {
     const a = await svc.create({ workspaceId: ws.id, kind: 'external', adapterId: 'x', name: `Ext${Math.random()}`.replace(".", ""), role: '', permissionMode: 'default' })
     await svc.start(owner, { agentId: a.id, resume: false, cols: 80, rows: 24, task })
   }
+  it('việc quá dài đi qua file cạnh file phiên, phiên đóng thì xoá', async () => {
+    const long = 'dòng log\n'.repeat(3000).trim()
+    await run({ prompt: { positional: true } }, long)
+    expect(pty.args.at(-1)!.length).toBeLessThan(500)
+    const file = (await sessionFiles()).find((f) => f.endsWith('.task.md'))!
+    expect(pty.args.at(-1)).toContain(file)
+    expect(await fs.readFile(join(ws.path, '.sessions', file), 'utf8')).toBe(long)
+    pty.onExit?.()
+    expect(await sessionFiles()).toEqual([])
+  })
   it('có luật: việc nằm trong file luật', async () => {
     await run({ rules: { flag: '--rules' }, prompt: { positional: true } }, 'Sửa\nlỗi')
     expect(await fs.readFile(join(ws.path, '.sessions', (await sessionFiles()).find((f) => f.endsWith('.rules.md'))!), 'utf8')).toContain('Sửa\nlỗi')
@@ -223,7 +276,7 @@ describe('file phiên trong .sessions/', () => {
     const svc = service()
     await svc.load()
     const a = await svc.create({ workspaceId: ws.id, kind: 'claude', name: 'Dev', role: '', permissionMode: 'default' })
-    pty.fail = true
+    chat.fail = true
     await expect(svc.start(owner, { agentId: a.id, resume: false, cols: 80, rows: 24 })).rejects.toThrow(/spawn lỗi/)
     // Dọn chạy nền: chờ tới khi xong, không chờ một khoảng cố định (máy bận thì không kịp).
     await vi.waitFor(async () => {
@@ -239,7 +292,7 @@ describe('file phiên trong .sessions/', () => {
     const a = await svc.create({ workspaceId: ws.id, kind: 'codex', name: 'Dev', role: '', permissionMode: 'default' })
     await svc.start(owner, { agentId: a.id, resume: false, cols: 80, rows: 24 })
     expect((await sessionFiles()).length).toBeGreaterThan(0)
-    pty.onExit?.()
+    exit()
     expect(await sessionFiles()).toEqual([])
     await vi.waitFor(async () => expect((await readStore()).openSessions ?? []).toEqual([]))
 
@@ -278,8 +331,11 @@ describe('tiếp tục đúng hội thoại mới nhất (lastSessionId)', () =>
     // App tắt đột ngột rồi mở lại.
     svc = service()
     await svc.load()
+    await fs.mkdir(join(root, 'claude', 'projects', 'p'), { recursive: true })
+    await fs.writeFile(join(root, 'claude', 'projects', 'p', 'after-clear.jsonl'), '')
     await svc.start(owner, { agentId: a.id, resume: true, cols: 80, rows: 24 })
-    expect(pty.args.slice(0, 2)).toEqual(['--resume', 'after-clear'])
+    const { args } = last().opts
+    expect(args[args.indexOf('--resume') + 1]).toBe('after-clear')
   })
 })
 

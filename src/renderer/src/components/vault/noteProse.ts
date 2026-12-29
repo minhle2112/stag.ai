@@ -1,7 +1,7 @@
 // Kiểu chữ của note đã hiện (HTML từ markdown.ts) trong Vault, theo bản thiết kế "Xưởng": 13px / 1.7, tiêu đề
 // 20 / 15px không gạch chân, `code` nền panel-3, wikilink teal gạch chấm, link tới note chưa có mờ đi.
 //
-// Nền là `.md-body` trong styles.css (dùng chung với Artifacts, Skills) — không sửa file đó. Các quy tắc `.md-body`
+// Nền là `.md-body` trong styles.css (dùng chung với Files, Skills) — không sửa file đó. Các quy tắc `.md-body`
 // nằm ngoài @layer nên thắng mọi tiện ích Tailwind thường; chỗ nào ghi đè thuộc tính mà `.md-body` đã đặt thì phải
 // thêm `!` (important). Mỗi lớp viết trọn chuỗi để Tailwind quét được.
 export const NOTE_PROSE = [

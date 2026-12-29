@@ -32,6 +32,8 @@ export default {
 
   // TasksBar
   'tasks.label': 'Tác vụ nền',
+  'tasks.sec.running': 'Đang chạy',
+  'tasks.sec.finished': 'Đã xong',
   'tasks.running': '{count} tác vụ đang chạy',
   'tasks.finished': '{count} tác vụ đã xong',
   'tasks.failed': '{count} lỗi',
@@ -44,6 +46,7 @@ export default {
   'tasks.tools': '{count} lần dùng tool',
   'tasks.kind.agent': 'Agent con',
   'tasks.kind.shell': 'Lệnh nền',
+  'tasks.kind.workflow': 'Workflow',
   'tasks.kind.other': 'Tác vụ',
   'tasks.status.running': 'đang chạy',
   'tasks.status.completed': 'xong',

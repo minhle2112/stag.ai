@@ -24,7 +24,8 @@ import { ChangesPane } from './ChangesPane'
 import { PANE_MIN, reserved } from './dockWidth'
 import { FilesPane } from './FilesPane'
 import { SidePane } from './SidePane'
-import { PANE_TYPES, useKeyLabel } from './paneTypes'
+import { useKeyLabel } from '../../store/hotkeys'
+import { PANE_TYPES } from './paneTypes'
 import { startTabDrag } from './tabDrag'
 import { TerminalPane } from './TerminalPane'
 
@@ -442,7 +443,7 @@ function AddMenu({ wsId, onPick }: { wsId: string; onPick: (type: PaneType) => v
         >
           <Icon name={p.icon} />
           <span className="flex-1">{t(p.label)}</span>
-          <span className="text-[12px] text-dim">{label(p.keys)}</span>
+          <span className="text-[12px] text-dim">{p.hotkey && label(p.hotkey)}</span>
         </button>
       ))}
     </div>
@@ -461,7 +462,7 @@ function Launcher({ wsId }: { wsId: string }): React.JSX.Element {
           <button key={p.type} type="button" onClick={() => void openType(wsId, p.type)} className="flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[14px] text-fg hover:bg-panel-2">
             <Icon name={p.icon} />
             <span className="flex-1">{t(p.label)}</span>
-            <span className="text-[12px] text-dim">{label(p.keys)}</span>
+            <span className="text-[12px] text-dim">{p.hotkey && label(p.hotkey)}</span>
           </button>
         ))}
       </div>

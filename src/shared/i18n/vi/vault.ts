@@ -1,17 +1,17 @@
 // Chuỗi giao diện tiếng Việt (nguồn), namespace `vault`. Tham số dạng {tên}.
 export default {
   // VaultView: thanh trên
-  back: 'Lùi · Alt+←',
-  forward: 'Tiến · Alt+→',
+  back: 'Lùi',
+  forward: 'Tiến',
   noteView: 'Note',
-  graphView: 'Đồ thị liên kết · Ctrl+G',
+  graphView: 'Đồ thị liên kết',
   searchPlaceholder: 'Tìm trong vault',
   clearSearch: 'Xoá · Esc',
   newNote: 'Note mới',
   refresh: 'Làm mới cây note và chỉ mục',
   openFolder: 'Mở thư mục vault',
-  editDone: 'Xong sửa · Ctrl+E',
-  edit: 'Sửa · Ctrl+E',
+  editDone: 'Xong sửa',
+  edit: 'Sửa',
   hideTree: 'Ẩn cột note',
   showTree: 'Hiện cột note',
   hideLinks: 'Ẩn liên kết ngược / ra',
@@ -44,7 +44,7 @@ export default {
   'save.saved': 'Đã lưu',
   'save.saving': 'Đang lưu…',
   'save.dirty': 'Chưa lưu',
-  'save.tip': 'Ctrl+S lưu · Ctrl+E xong · gõ [[ để chèn link',
+  'save.tip': 'Ctrl+S lưu · gõ [[ để chèn link',
   // Agent đọc / ghi
   'kind.write': 'ghi',
   'kind.read': 'đọc',

@@ -233,7 +233,7 @@ type Tab = 'config' | 'status' | 'about' | `page:${string}`
 function PluginDetail({ p, lv, onBack }: { p: InstalledPlugin; lv: Level; onBack: () => void }): React.JSX.Element {
   const t = useT()
   const m = p.manifest
-  // Plugin có trang cài đặt riêng mà không có cấu hình chung (vd. Stag Clip): mở thẳng trang đó.
+  // Plugin có trang cài đặt riêng mà không có cấu hình chung: mở thẳng trang đó.
   const firstPage = m.ui.slots.find((x) => x.type === 'settingsPage')
   const [tab, setTab] = useState<Tab>(m.instanceConfigSchema ? 'config' : firstPage ? `page:${firstPage.id}` : 'status')
   const [error, setError] = useState('')

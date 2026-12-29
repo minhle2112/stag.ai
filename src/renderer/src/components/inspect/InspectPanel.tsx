@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { agentColor, elementLabel, firstUserText, isOpen, pageKey, sortForList, type InspectPin, type PinPlace } from '@shared/inspect'
-import { initials } from '@shared/artifacts'
+import { initials } from '@shared/text'
 import type { BrowserTab } from '@shared/types'
 import { useAgents } from '../../store/agents'
 import { useInspect } from '../../store/inspect'

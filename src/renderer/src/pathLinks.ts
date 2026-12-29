@@ -277,7 +277,7 @@ export function existing(wsId: string, rels: string[]): Set<string> | Promise<Se
   const pick = (): Set<string> => new Set(rels.filter((r) => known(r)?.ok))
   const ask = rels.filter((r) => now - (known(r)?.at ?? 0) > STAT_TTL_MS)
   if (!ask.length) return pick()
-  return window.stag.artifacts.stat(wsId, ask).then(
+  return window.stag.files.stat(wsId, ask).then(
     (st) => {
       const out = new Set(rels.filter((r) => (r in st ? !!st[r] : known(r)?.ok)))
       if (statCache.size > 500) statCache.clear()
@@ -304,7 +304,7 @@ async function openFirst(wsId: string, agentId: string | null, wanted: (root: st
   if (!home) return false
   const targets = wanted(home.root).flatMap((p) => resolvePath(p.path, home.root, home.folder).map((rel) => ({ rel, line: p.line })))
   if (!targets.length) return false
-  const st = await window.stag.artifacts.stat(wsId, [...new Set(targets.map((x) => x.rel))]).catch((): Record<string, null> => ({}))
+  const st = await window.stag.files.stat(wsId, [...new Set(targets.map((x) => x.rel))]).catch((): Record<string, null> => ({}))
   const hit = targets.find((x) => st[x.rel])
   if (!hit) return false
   if (seq === openSeq) s.dock.openFile(wsId, hit.rel, hit.line)

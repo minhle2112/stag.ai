@@ -5,16 +5,16 @@ import { Prec, RangeSetBuilder, type Extension } from '@codemirror/state'
 import type { FileEdit } from '@shared/files'
 import type { Workspace } from '@shared/types'
 import { t as tNow, useT } from '../../i18n'
-import { codeSpans, type CodeSpan } from '../artifacts/code'
-import { Note } from '../artifacts/previewers'
-import { previewKind } from '../artifacts/stacks'
+import { codeSpans, type CodeSpan } from '../preview/code'
+import { Note } from '../preview/previewers'
+import { previewKind } from '../preview/stacks'
 import { markdownSource } from '../vault/NoteEditor'
 import { SourceEditor, type EditorStatus } from '../vault/SourceEditor'
 
 /** File dài hơn thì thôi tô màu: phải quét lại cả file mỗi lần gõ. */
 const COLOR_MAX = 300_000
 
-/** Tô màu code như khi xem (artifacts/code.ts), chỉ dựng phần đang nhìn thấy. */
+/** Tô màu code như khi xem (preview/code.ts), chỉ dựng phần đang nhìn thấy. */
 function codeColor(rel: string): Extension {
   return ViewPlugin.fromClass(
     class {

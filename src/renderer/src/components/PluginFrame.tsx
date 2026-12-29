@@ -103,7 +103,7 @@ export function PluginFrame({
             // Chỉ file trong dự án của workspace đang xem (main kiểm đường dẫn nằm trong dự án).
             const ws = ctxRef.current.workspace?.id
             if (!ws) throw new Error('No workspace')
-            await window.stag.artifacts.reveal(ws, String(p.path ?? ''))
+            await window.stag.files.reveal(ws, String(p.path ?? ''))
             reply({ result: null })
             return
           }
@@ -140,7 +140,7 @@ export function PluginFrame({
       title={`${name} — ${slot.displayName}`}
       src={`stag-plugin://${id}/${slot.path ?? 'index.html'}`}
       sandbox="allow-scripts allow-forms allow-downloads"
-      // Trình phát video trong trang plugin (vd. Stag Clip) được phóng toàn màn hình.
+      // Trình phát video trong trang plugin được phóng toàn màn hình.
       allow="fullscreen"
       referrerPolicy="no-referrer"
       className={`block w-full border-0 bg-bg ${fit ? '' : 'h-full'} ${className ?? ''}`}

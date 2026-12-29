@@ -20,10 +20,12 @@ import {
   mentionFiles,
   mentionText,
   modelLabel,
+  newSessionOf,
   relativeTo,
   shownEffort,
   slashQuery,
-  stepIndex
+  stepIndex,
+  withAppCommands
 } from './composerLogic'
 
 const cmd = (name: string, description = '', more: Partial<ChatCommand> = {}): ChatCommand => ({ name, description, ...more })
@@ -221,5 +223,20 @@ describe('/btw', () => {
     expect(sideQuestionOf('/btw')).toBe('')
     expect(sideQuestionOf(' /BTW  vì sao\nlại thế? ')).toBe('vì sao\nlại thế?')
     for (const x of ['/btwx hỏi', 'btw hỏi', 'hỏi /btw này', '/compact']) expect(sideQuestionOf(x)).toBeNull()
+  })
+})
+
+describe('lệnh do app làm', () => {
+  it('/new, /clear, /reset: phần sau là việc cho phiên mới', () => {
+    expect(newSessionOf('/new')).toBe('')
+    expect(newSessionOf(' /clear  ')).toBe('')
+    expect(newSessionOf('/new sửa lỗi\nđăng nhập')).toBe('sửa lỗi\nđăng nhập')
+    for (const x of ['/newer', '/new-skill a', 'nói /new', '/news']) expect(newSessionOf(x)).toBeNull()
+  })
+  it('đứng đầu và thay lệnh trùng tên hoặc tên phụ của CLI', () => {
+    const all = withAppCommands([cmd('new', '', { aliases: ['clear', 'reset'] })], COMMANDS)
+    expect(all[0].name).toBe('new')
+    expect(all.filter((c) => c.name === 'clear')).toEqual([])
+    expect(all).toHaveLength(COMMANDS.length)
   })
 })

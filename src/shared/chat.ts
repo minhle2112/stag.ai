@@ -27,6 +27,8 @@ export type ChatBlock =
       children?: ChatBlock[]
       /** Tác vụ (agent con / lệnh nền) do tool này mở: khoá trong ChatState.tasks. */
       taskId?: string
+      /** Tool Workflow của Claude Code: tiến độ sống của workflow nó mở. */
+      workflow?: ChatWorkflow
     }
 
 export type ChatItem =
@@ -141,11 +143,42 @@ export interface ChatState {
   tasks?: ChatTask[]
 }
 
+/** Một dynamic workflow (tool Workflow của Claude Code): các giai đoạn và agent của nó. */
+export interface ChatWorkflow {
+  name: string
+  description?: string
+  status: ChatTask['status']
+  /** epoch ms. */
+  startedAt: number
+  endedAt?: number
+  tokens?: number
+  phases: string[]
+  agents: ChatWorkflowAgent[]
+  /** Agent không giữ lại vì quá nhiều. */
+  more?: number
+}
+
+export interface ChatWorkflowAgent {
+  /** Số thứ tự trong workflow (từ 1). */
+  id: number
+  label: string
+  /** Giai đoạn (vị trí trong `phases`, -1 = không thuộc giai đoạn nào). */
+  phase: number
+  state: 'queued' | 'running' | 'done' | 'failed' | 'stopped'
+  model?: string
+  tokens?: number
+  tools?: number
+  startedAt?: number
+  ms?: number
+  /** Đầu câu trả lời của agent, hoặc lý do lỗi. */
+  result?: string
+}
+
 /** Một agent con / lệnh chạy nền của phiên. */
 export interface ChatTask {
   id: string
   toolUseId?: string
-  kind: 'agent' | 'shell' | 'other'
+  kind: 'agent' | 'shell' | 'workflow' | 'other'
   description: string
   /** Kiểu agent con (general-purpose…). */
   agentType?: string
@@ -195,6 +228,8 @@ export interface ChatCatalog {
   canStopTask?: boolean
   /** Hỏi được bảng chi tiết context. */
   canContext?: boolean
+  /** Gõ "ultracode" trong tin thì lượt đó được chạy dynamic workflow (Claude Code, model có hỗ trợ). */
+  canUltracode?: boolean
   /** Thêm được thư mục làm việc giữa phiên. */
   canAddFolder?: boolean
 }

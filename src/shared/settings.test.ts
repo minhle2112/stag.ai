@@ -3,9 +3,9 @@ import { browserToolsOn, normalizeAdapters, normalizeBrowser, normalizeOrigin, n
 import { DEFAULT_ADAPTERS, DEFAULT_GENERAL, DEFAULT_SETTINGS, DEFAULT_VOICE, type Settings } from './types'
 
 describe('normalizeCompact', () => {
-  it('thiếu / sai kiểu → 0 (theo CLI); số kẹp trong khoảng, 0 giữ nguyên', () => {
-    expect(normalizeCompact(undefined)).toEqual({ tokens: 0 })
-    expect(normalizeCompact({ tokens: '200000' })).toEqual({ tokens: 0 })
+  it('thiếu / sai kiểu → 400k; số kẹp trong khoảng, 0 giữ nguyên', () => {
+    expect(normalizeCompact(undefined)).toEqual({ tokens: 400_000 })
+    expect(normalizeCompact({ tokens: '200000' })).toEqual({ tokens: 400_000 })
     expect(normalizeCompact({ tokens: 0 })).toEqual({ tokens: 0 })
     expect(normalizeCompact({ tokens: 200_000 })).toEqual({ tokens: 200_000 })
     expect(normalizeCompact({ tokens: 5000 })).toEqual({ tokens: 100_000 })
@@ -54,7 +54,7 @@ describe('normalizeSettings', () => {
   it('file bản 1 (chỉ có bàn giao phiên, đã bỏ) → mặc định bản 2', () => {
     const s = normalizeSettings({ autoHandoff: false, handoffPercent: 70 })
     expect(s.version).toBe(2)
-    expect(s.app.compact).toEqual({ tokens: 0 })
+    expect(s.app.compact).toEqual({ tokens: 400_000 })
     expect(s.app).not.toHaveProperty('handoff')
     expect(s.app.general).toEqual(DEFAULT_GENERAL)
     expect(s.workspaces).toEqual({})
@@ -100,6 +100,18 @@ describe('patchApp', () => {
     const app = patchApp(DEFAULT_SETTINGS.app, { general: { zoom: 10 }, compact: { tokens: 200_000 } })
     expect(app.general).toEqual({ ...DEFAULT_GENERAL, zoom: 70 })
     expect(app.compact).toEqual({ tokens: 200_000 })
+  })
+})
+
+describe('tự nén mặc định 400k', () => {
+  const file = (compact: unknown, rev?: number): unknown => ({ version: 2, scopeRev: 1, permRev: 1, ...(rev ? { compactRev: rev } : {}), app: { compact }, agents: { a: { compact: { tokens: 0 } }, b: { compact: { tokens: 600_000 } } } })
+  it('0 của bản trước chuyển một lần; số đã chọn, ghi đè từng agent và 0 chọn lại sau đó thì giữ', () => {
+    const s = normalizeSettings(file({ tokens: 0 }))
+    expect(s.app.compact.tokens).toBe(400_000)
+    expect(s.compactRev).toBe(1)
+    expect([s.agents.a.compact?.tokens, s.agents.b.compact?.tokens]).toEqual([0, 600_000])
+    expect(normalizeSettings(file({ tokens: 250_000 })).app.compact.tokens).toBe(250_000)
+    expect(normalizeSettings(file({ tokens: 0 }, 1)).app.compact.tokens).toBe(0)
   })
 })
 

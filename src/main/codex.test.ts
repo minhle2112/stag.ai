@@ -5,11 +5,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   CODEX_HOOK_EVENTS,
   codexAppServerUserArgs,
-  codexArgs,
   codexConfigArgs,
   codexHookTrustArgs,
   codexHookCommand,
-  codexPermissionArgs,
   codexThreadPermission,
   findCodexRollout,
   isCodexSessionVar,
@@ -17,35 +15,20 @@ import {
   tomlString
 } from './codex'
 
-const base = { rules: 'R', hookUrl: 'http://127.0.0.1:9/hook', mcpUrl: 'http://127.0.0.1:9/mcp', permissionMode: 'default' as const }
+const base = { hookUrl: 'http://127.0.0.1:9/hook', mcpUrl: 'http://127.0.0.1:9/mcp' }
 /** Giá trị các cặp `-c key=value`. */
 const configs = (args: string[]): string[] => args.flatMap((a, i) => (args[i - 1] === '-c' ? [a] : []))
 
-describe('codexArgs', () => {
-  it('phiên mới: lời mở ở cuối, luật phiên + MCP + hook qua -c', () => {
-    const args = codexArgs({ ...base, prompt: 'Start a new session.' })
-    expect(args[0]).toBe('--no-daemon')
-    expect(args.slice(-2)).toEqual(['--', 'Start a new session.'])
-    expect(args).toContain('--dangerously-bypass-hook-trust')
+describe('codexConfigArgs', () => {
+  it('MCP của app + hook + file luật dự án, chỉ có cặp -c, không có luật phiên', () => {
+    const args = codexConfigArgs(base)
     const c = configs(args)
-    expect(c).toContain('developer_instructions="R"')
+    expect(args.filter((a) => a !== '-c')).toEqual(c)
     expect(c).toContain('project_doc_fallback_filenames=["CLAUDE.md"]')
     expect(c).toContain('mcp_servers.stag.url="http://127.0.0.1:9/mcp"')
     expect(c).toContain('mcp_servers.stag.default_tools_approval_mode="approve"')
     expect(c.filter((x) => x.startsWith('hooks.'))).toHaveLength(CODEX_HOOK_EVENTS.length)
-  })
-
-  it('tiếp tục phiên: `resume <id>` đứng đầu, không có lời mở', () => {
-    const args = codexArgs({ ...base, resumeId: 'th-1', prompt: 'Start a new session.' })
-    expect(args.slice(0, 2)).toEqual(['resume', 'th-1'])
-    expect(args).not.toContain('Start a new session.')
-  })
-
-  it('luật phiên nhiều dòng, có dấu nháy / dấu \\ → chuỗi TOML hợp lệ', () => {
-    const rules = 'a "b"\nc:\\d\ttiếng Việt'
-    const c = configs(codexArgs({ ...base, rules }))
-    expect(c).toContain(`developer_instructions=${tomlString(rules)}`)
-    expect(JSON.parse(tomlString(rules))).toBe(rules)
+    expect(c.some((x) => x.startsWith('developer_instructions='))).toBe(false)
   })
 
   it('hook: lệnh curl gửi stdin, token lấy từ biến môi trường của phiên', () => {
@@ -56,7 +39,7 @@ describe('codexArgs', () => {
     expect(cmd).toContain('"Authorization: Bearer {{STAG_TOKEN}}"')
     expect(cmd).toContain('--data-binary "@-"')
     expect(cmd).toContain('-o NUL')
-    const hook = configs(codexArgs(base)).find((x) => x.startsWith('hooks.Stop='))!
+    const hook = configs(codexConfigArgs(base)).find((x) => x.startsWith('hooks.Stop='))!
     expect(hook).toBe(`hooks.Stop=[{hooks=[{type="command",command=${tomlString(cmd)},timeout=10}]}]`)
   })
 
@@ -64,17 +47,8 @@ describe('codexArgs', () => {
     const cmd = codexHookCommand('http://127.0.0.1:9/hook', true)
     expect(cmd).not.toContain('-o NUL')
     expect(cmd).toContain('-m 300')
-    const hook = configs(codexArgs(base)).find((x) => x.startsWith('hooks.PreToolUse='))!
+    const hook = configs(codexConfigArgs(base)).find((x) => x.startsWith('hooks.PreToolUse='))!
     expect(hook).toBe(`hooks.PreToolUse=[{hooks=[{type="command",command=${tomlString(cmd)},timeout=310}]}]`)
-  })
-
-  it('mức quyền', () => {
-    expect(codexPermissionArgs('default')).toEqual([])
-    expect(codexPermissionArgs('plan')).toEqual(['-s', 'read-only', '-a', 'on-request'])
-    expect(codexPermissionArgs('fullAccess')).toEqual(['-s', 'danger-full-access', '-a', 'never'])
-    // Codex ≥ 0.175: `-s` không đi cùng `--approve-for-me`.
-    expect(codexPermissionArgs('auto')).toEqual(['--approve-for-me'])
-    expect(codexArgs({ ...base, permissionMode: 'auto' })).not.toContain('-s')
   })
 })
 
@@ -137,15 +111,6 @@ describe('isCodexSessionVar', () => {
 })
 
 describe('ô chat (app-server)', () => {
-  it('cấu hình chung: MCP stag + hook, không có luật phiên / cờ TUI', () => {
-    const args = codexConfigArgs(base)
-    expect(args.filter((a) => a !== '-c')).toEqual(configs(args))
-    expect(configs(args).some((x) => x.startsWith('developer_instructions='))).toBe(false)
-    expect(configs(args).filter((x) => x.startsWith('hooks.')).length).toBe(CODEX_HOOK_EVENTS.length)
-    // Ô CLI dùng đúng phần cấu hình đó.
-    expect(codexArgs(base).join('\n')).toContain(args.join('\n'))
-  })
-
   it('tin cậy hook: bảng inline, khoá có dấu chấm / dấu \\ được đặt trong nháy', () => {
     expect(codexHookTrustArgs([])).toEqual([])
     const [flag, value] = codexHookTrustArgs([

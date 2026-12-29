@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { resolveCompact } from '@shared/settings'
-import { DEFAULT_SETTINGS, type AppSettingsPatch, type OverrideLevel, type Settings, type SettingsOverridesPatch } from '@shared/types'
+import { agentKind, DEFAULT_SETTINGS, type AppSettingsPatch, type OverrideLevel, type Settings, type SettingsOverridesPatch } from '@shared/types'
 import { useAgents } from './agents'
 import { fetchThenListen } from './sync'
 import { getLocale, onLocaleChange, setLocale } from '@shared/i18n'
@@ -39,13 +39,16 @@ onLocaleChange(() => {
   document.documentElement.lang = getLocale()
 })
 
-/** Ngưỡng tự nén thực tế của một agent (token, 0 = theo CLI; app → workspace → agent). */
+/** Ngưỡng tự nén thực tế của một agent (token, 0 = theo CLI; app → workspace → agent). Chỉ Claude Code; loại khác luôn 0. */
 export function useCompactFor(agentId: string | undefined): number {
   const settings = useSettings((s) => s.value)
   const wsId = useAgents((s) => {
     if (!agentId) return undefined
-    for (const [id, w] of Object.entries(s.byWs)) if (w.agents.some((a) => a.id === agentId)) return id
+    for (const [id, w] of Object.entries(s.byWs)) {
+      const a = w.agents.find((x) => x.id === agentId)
+      if (a) return agentKind(a) === 'claude' ? id : undefined
+    }
     return undefined
   })
-  return resolveCompact(settings, wsId, agentId)
+  return wsId ? resolveCompact(settings, wsId, agentId) : 0
 }

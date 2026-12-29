@@ -31,7 +31,7 @@ export function SlashMenu({
         <span className="shrink-0 font-semibold text-muted">{t('composer.slash.title')}</span>
         <span className="ml-auto min-w-0 truncate">{t('composer.menu.keys')}</span>
       </div>
-      {loading ? (
+      {loading && !matches.length ? (
         <div className="px-3 py-2 text-[12px] text-dim">{t('composer.slash.loading')}</div>
       ) : !matches.length ? (
         <div className="px-3 py-2 text-[12px] text-dim">{t('composer.slash.empty')}</div>

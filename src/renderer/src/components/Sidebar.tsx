@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react'
 import { CHUNG, monorepoCandidates, placeOf } from '@shared/projects'
 import { agentKind, type Agent, type Project, type Workspace } from '@shared/types'
+import { isCliKind } from '@shared/agentApi'
+import { CLI_LABEL } from '../kinds'
 import { leaves } from '../layout'
 import { agentPlace, openAgent, useAgents } from '../store/agents'
 import { groupDropAt, moveIndex } from '../store/agentOrder'
 import { useBoard } from '../store/board'
+import { useExternalAdapters } from '../store/externalAdapters'
+import { useKeyTip } from '../store/hotkeys'
 import { useUi } from '../store/ui'
 import { useWorkspaces } from '../store/workspaces'
 import { startNewWorkspace } from '../store/workspaceFlow'
@@ -15,6 +19,7 @@ import { Icon } from './Icon'
 import { SidebarPluginLinks } from './PluginSlots'
 import { RenameAgentDialog } from './RenameAgentDialog'
 import { SideFoot, SideNav } from './shell/SideNav'
+import { KindLogo } from './ui/KindLogo'
 import { t, useT } from '../i18n'
 
 const COLLAPSED_KEY = 'stag.sideCollapsed'
@@ -28,7 +33,7 @@ function readCollapsed(): string[] {
 }
 
 /**
- * Cột trái (độ rộng, cỡ chữ, font theo Claude Desktop, cao hết cửa sổ): Mới / Tìm kiếm / Sản phẩm / Vault,
+ * Cột trái (độ rộng, cỡ chữ, font theo Claude Desktop, cao hết cửa sổ): Mới / Tìm kiếm,
  * rồi project và agent của workspace đang xem (chọn workspace ở thanh trên cùng), đáy là hàng icon Cài đặt / plugin / Nhật ký. Mỗi agent chỉ có tên + chấm trạng thái ở mép phải; % context và "⋯" hiện khi rê chuột.
  */
 export function Sidebar(): React.JSX.Element {
@@ -161,11 +166,12 @@ function WorkspaceBody({ ws }: { ws: Workspace }): React.JSX.Element | null {
 /** Dòng mờ "+ Project" ở cuối danh sách. */
 function AddProjectRow({ wsId }: { wsId: string }): React.JSX.Element {
   useT()
+  const keyTip = useKeyTip()
   return (
     <button
       type="button"
       onClick={() => useUi.getState().setNewProject({ wsId })}
-      data-tip={`${t('shell.side.newProject')} · Ctrl+Shift+P`}
+      data-tip={keyTip(t('shell.side.newProject'), 'newProject')}
       data-tip-side="right"
       className="mt-[18px] flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-dim hover:bg-panel-2 hover:text-fg"
     >
@@ -210,13 +216,14 @@ function AgentRow({
   const place = agentPlace(ws.id, agent)
   const shown = leaves(place === state.place ? state.layout : (state.layouts[place] ?? state.layout)).includes(agent.id)
   const task = useBoard((s) => s.byWs[ws.id]?.tasks.find((t) => t.agentId === agent.id && t.status === 'open'))
-  const terminal = agentKind(agent) === 'terminal'
-  const view = statusView(running, starting, status, agentKind(agent))
-  const ctx = running && !terminal ? contextView(status, compact) : null
+  const kind = agentKind(agent)
+  const extLabel = useExternalAdapters((s) => (kind === 'external' ? s.items.find((x) => x.manifest.id === agent.adapterId)?.manifest.label : undefined))
+  const view = statusView(running, starting, status, kind)
+  const ctx = running ? contextView(status, compact) : null
 
   const tip =
-    `${agent.name}${agent.role ? ` · ${agent.role}` : ''}\n${view.label}${ctx ? ` · ctx ${ctx.text}` : ''}` +
-    (terminal ? '' : task ? `\n${t('shell.side.working', { title: task.title })}${task.scope ? `\n${t('shell.side.lockedScope', { scope: task.scope })}` : ''}` : `\n${t('shell.side.noTask')}`) +
+    `${agent.name}${agent.role ? ` · ${agent.role}` : ''}\n${isCliKind(kind) ? `${CLI_LABEL[kind]} · ` : extLabel ? `${extLabel} · ` : ''}${view.label}${ctx ? ` · ctx ${ctx.text}` : ''}` +
+    (task ? `\n${t('shell.side.working', { title: task.title })}${task.scope ? `\n${t('shell.side.lockedScope', { scope: task.scope })}` : ''}` : `\n${t('shell.side.noTask')}`) +
     `${shown ? '' : `\n${t('shell.side.cellClosed')}`}\n${t('shell.side.dragHint')}`
 
   return (
@@ -259,6 +266,9 @@ function AgentRow({
           selected ? 'bg-panel-3' : ''
         }`}
       >
+        <span className={`flex shrink-0 ${shown || running ? '' : 'opacity-45'}`}>
+          <KindLogo kind={kind} label={extLabel} />
+        </span>
         <span className={`min-w-0 flex-1 truncate ${shown || running ? '' : 'text-dim'}`}>{agent.name}</span>
         {ctx && (
           // % context: bình thường chỉ hiện khi rê chuột; gần / quá ngưỡng tự nén thì luôn hiện.

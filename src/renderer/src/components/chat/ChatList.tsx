@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { sideParent, type ChatItem, type ChatTask } from '@shared/chat'
 import { PathScope } from '../../pathLinks'
 import { useChatUi } from '../../store/chatUi'
+import { useChat } from '../../store/chat'
 import { Icon } from '../Icon'
 import { ChatRow, type RowCtx } from './ChatItems'
 import { buildRows, lastUserId, nearBottom, showWorking } from './chatLogic'
@@ -61,7 +62,8 @@ export function ChatList({
   const [away, setAway] = useState(false)
   // Tool + suy nghĩ liên tiếp gom thành khối "Đã làm N bước", cuối lượt có thẻ file + dòng số liệu.
   const rows = useMemo(() => buildRows(items, phase, { splitThinking: mode === 'thinking' }), [items, phase, mode])
-  const ctx = useMemo<RowCtx>(() => ({ agentId, agentName, wsId, root, onUse }), [agentId, agentName, wsId, root, onUse])
+  const ultra = useChat((s) => !!s.byAgent[agentId]?.catalog?.canUltracode) && !sideParent(agentId)
+  const ctx = useMemo<RowCtx>(() => ({ agentId, agentName, wsId, root, onUse, ultra }), [agentId, agentName, wsId, root, onUse, ultra])
   const scope = useMemo(() => ({ wsId, agentId: sideParent(agentId) ?? agentId }), [wsId, agentId])
 
   const follow = (): void => {
@@ -157,7 +159,7 @@ export function ChatList({
               </div>
             </div>
             {/* Ô agent: nhường góc ngoài cùng cho nút đổi CLI / Chat (side chat không có nút đó). */}
-            <ViewModeMenu mode={mode} className={sideParent(agentId) ? 'right-3' : 'right-10'} />
+            <ViewModeMenu mode={mode} className="right-3" />
             <SelectionBar
               host={host}
               body={inner}

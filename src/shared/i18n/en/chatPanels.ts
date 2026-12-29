@@ -34,6 +34,8 @@ const en: EnNamespace<typeof vi> = {
 
   // TasksBar
   'tasks.label': 'Background tasks',
+  'tasks.sec.running': 'Running',
+  'tasks.sec.finished': 'Finished',
   'tasks.running': { one: '{count} task running', other: '{count} tasks running' },
   'tasks.finished': { one: '{count} task finished', other: '{count} tasks finished' },
   'tasks.failed': '{count} failed',
@@ -46,6 +48,7 @@ const en: EnNamespace<typeof vi> = {
   'tasks.tools': { one: '{count} tool use', other: '{count} tool uses' },
   'tasks.kind.agent': 'Subagent',
   'tasks.kind.shell': 'Background command',
+  'tasks.kind.workflow': 'Workflow',
   'tasks.kind.other': 'Task',
   'tasks.status.running': 'running',
   'tasks.status.completed': 'done',

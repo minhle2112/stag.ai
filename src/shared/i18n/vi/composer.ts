@@ -10,6 +10,7 @@ export default {
   'slash.allCommands': 'Tất cả lệnh',
   'slash.plugins': 'Plugin',
   'slash.compact': 'Nén phiên',
+  'slash.newTip': 'Xoá chat này và mở phiên mới · /new <việc> thì giao luôn việc đó',
   'slash.btw': 'Side chat',
   'slash.btwTip': 'Hỏi thêm ở khung bên, không ngắt việc agent đang làm',
   'slash.btwHint': '[câu hỏi]',

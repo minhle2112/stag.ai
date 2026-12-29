@@ -1,16 +1,14 @@
 import { create } from 'zustand'
-import type { ChatDoc } from '@shared/chat'
 import { emptyGrid } from '@shared/grid'
 import { CHUNG, placeOf } from '@shared/projects'
-import { agentKind, type Agent, type AgentCell, type AgentRun, type CreateAgentRequest, type GridLayout, type GridMode } from '@shared/types'
-import { composeBody } from '../components/chat/composerLogic'
-import { quoteImages } from '../components/chat/quotes'
+import { agentKind, type Agent, type AgentRun, type CreateAgentRequest, type GridLayout, type GridMode } from '@shared/types'
+import { chatKind } from '../kinds'
 import { addCell, cells, findCell, leaves, reconcile, removeCell, setMode, swapCells, widgetKey } from '../layout'
 import { bindPty, disposeTerminal, focusTerminal, onAgentExit, startTerminalBus, terminalSize, terminalText } from '../terminals'
-import { NO_QUOTES, useChatUi, type ChatQuote } from './chatUi'
 import { dockNow, openPane, paneType } from './dock'
-import { drafts, draftText, focusStopped, setDraftDocs, setDraftImages, setDraftText, type Attached } from './drafts'
+import { draftText, focusBox, setDraftText } from './drafts'
 import { coalesce } from './sync'
+import { useTrust } from './trust'
 import { useUi } from './ui'
 import { useWorkspaces } from './workspaces'
 
@@ -94,8 +92,15 @@ interface AgentsState {
   createTerminal: (wsId: string) => Promise<string>
   /** Agent mới do main tạo (tạo project, nhân bản): thêm vào danh sách và mở ô ở chỗ của nó; `show` = chuyển sang chỗ đó. */
   adopt: (wsId: string, agents: Agent[], opts?: { open?: boolean; show?: boolean }) => void
-  /** `task`: việc người dùng gõ ở ô đang dừng, thành tin đầu tiên của phiên mới. */
+  /** `resume`: tiếp tục hội thoại trước nếu còn. `task`: việc gõ ở ô giao việc (chỉ adapter ngoài; ô chat gửi tin sau khi mở). */
   start: (wsId: string, agentId: string, resume: boolean, task?: string) => Promise<void>
+  /**
+   * Người dùng vừa đụng vào ô chat đang nghỉ (bấm, gõ, mở từ thanh bên): nối lại hội thoại trước. Không làm gì khi phiên đã
+   * chạy, vừa mở lỗi, hay người dùng tự dừng nó (lúc đó gửi tin mới chạy lại).
+   */
+  wake: (wsId: string, agentId: string) => void
+  /** `/new`: đóng phiên (nếu có) và quên hội thoại của ô ở main. false = không đóng được phiên cũ. */
+  forgetSession: (wsId: string, agentId: string) => Promise<boolean>
   stop: (agentId: string) => Promise<void>
   remove: (wsId: string, agentId: string) => Promise<void>
   /** Project vừa bị xoá ở main: bỏ agent của nó khỏi danh sách (main đã dừng phiên) và lưới ô của nó. */
@@ -119,10 +124,6 @@ interface AgentsState {
   closeWidget: (wsId: string, widget: string) => void
   /** Đổi tên agent (main đổi tên luôn note bộ nhớ trong vault). Lỗi thì ném ra để hộp thoại hiện. */
   rename: (wsId: string, agentId: string, name: string) => Promise<void>
-  /** Đổi giao diện ô của agent (CLI ↔ chat); main từ chối nếu agent đang có phiên chạy. */
-  setCell: (wsId: string, agentId: string, cell: AgentCell) => Promise<void>
-  /** Như setCell nhưng phiên đang chạy cũng được: app đóng nó và mở lại hội thoại đó ở giao diện mới. */
-  switchCell: (wsId: string, agentId: string, cell: AgentCell) => Promise<void>
   /** Chuyển agent tới vị trí `index` trong danh sách của workspace (thanh bên). */
   moveAgent: (wsId: string, agentId: string, index: number) => void
 }
@@ -130,8 +131,11 @@ interface AgentsState {
 /** Phiên thoát trong chừng này sau khi mở coi như mở không thành: trả lại việc đã gõ, hiện lời CLI in ra. */
 const EARLY_EXIT_MS = 15_000
 
-/** Lần mở phiên gần nhất của agent (việc + ảnh, PDF, trích dẫn đã gửi); `stopped` = người dùng tự dừng. */
-const launches = new Map<string, { at: number; task?: string; images: Attached[]; docs: ChatDoc[]; quotes: readonly ChatQuote[]; stopped?: boolean }>()
+/** Lần mở phiên gần nhất của agent (kèm việc đã gửi); `stopped` = người dùng tự dừng. */
+const launches = new Map<string, { at: number; task?: string; stopped?: boolean }>()
+
+/** Ô chat không tự nối lại phiên khi bấm vào: người dùng đã dừng nó, hoặc lần mở trước thoát ngay. */
+const parked = new Set<string>()
 
 /** Chờ ô mới kịp gắn terminal tối đa chừng này rồi mở phiên. */
 const PAINT_WAIT_MS = 300
@@ -156,9 +160,6 @@ function giveBack(agentId: string): void {
   const l = launches.get(agentId)
   if (!l?.task || draftText(agentId)) return
   setDraftText(agentId, l.task)
-  if (l.images.length) setDraftImages(agentId, l.images)
-  if (l.docs.length) setDraftDocs(agentId, l.docs)
-  for (const q of l.quotes) useChatUi.getState().addQuote(agentId, q)
 }
 
 function errMsg(e: unknown): string {
@@ -213,7 +214,8 @@ export const useAgents = create<AgentsState>((set, get) => {
    */
   const autoStartSoon = (wsId: string, agentId: string): void =>
     soon(() => {
-      if (get().byWs[wsId]?.autoStart[agentId]) void get().start(wsId, agentId, false)
+      // Ô chat: có việc đang chờ thì main mở phiên mới cho việc đó, không thì nối lại hội thoại trước.
+      if (get().byWs[wsId]?.autoStart[agentId]) void get().start(wsId, agentId, true)
     })
 
   startTerminalBus()
@@ -280,7 +282,7 @@ export const useAgents = create<AgentsState>((set, get) => {
   // Ô chat không có pty nên không có sự kiện thoát của pty: tiến trình thoát thì main báo phase 'off'.
   window.stag.chat.onEvent((e) => {
     if (e.type !== 'state' || e.state.phase !== 'off') return
-    earlyExit(e.agentId)
+    if (earlyExit(e.agentId)) parked.add(e.agentId)
     for (const [wsId, w] of Object.entries(get().byWs)) {
       if (w.running[e.agentId]?.mode === 'chat') {
         patch(wsId, (cur) => {
@@ -381,6 +383,7 @@ export const useAgents = create<AgentsState>((set, get) => {
     }),
 
     async create(req) {
+      if (req.kind === 'terminal') throw new Error('Terminals open in the side panel (createTerminal).')
       const wsId = req.workspaceId
       const cur = get().byWs[wsId]
       // Agent mới thuộc tab đang xem (trừ khi hộp thoại nói rõ project).
@@ -437,21 +440,13 @@ export const useAgents = create<AgentsState>((set, get) => {
         delete errors[agentId]
         return { starting: { ...cur.starting, [agentId]: true }, autoStart, errors }
       })
-      // Việc (và ảnh, PDF, trích dẫn, ở ô chat) đã gửi đi thì bỏ khỏi bản nháp; phiên không mở được thì trả lại trước khi ô hiện lại.
-      const chat = w.agents.find((a) => a.id === agentId)?.cell === 'chat'
-      const images = task && chat ? (drafts.get(agentId)?.images ?? []) : []
-      const docs = task && chat ? (drafts.get(agentId)?.docs ?? []) : []
-      const quotes = task && chat ? (useChatUi.getState().quotes[agentId] ?? NO_QUOTES) : NO_QUOTES
-      launches.set(agentId, { at: Date.now(), task, images, docs, quotes })
+      const chat = !!chatKind(agentKind(w.agents.find((a) => a.id === agentId) ?? {}))
+      parked.delete(agentId)
+      // Việc đã gửi đi thì bỏ khỏi bản nháp; phiên không mở được thì trả lại trước khi ô hiện lại.
+      launches.set(agentId, { at: Date.now(), task })
       if (task) setDraftText(agentId, '')
-      if (images.length) setDraftImages(agentId, [])
-      if (docs.length) setDraftDocs(agentId, [])
-      if (quotes.length) useChatUi.getState().clearQuotes(agentId)
-      // Việc là một lệnh `/` thì lệnh phải đứng đầu tin, như ở ô soạn.
-      const said = task && quotes.length ? composeBody({ typed: task, quotes, context: '', command: /^\/[\w:.-]+(\s|$)/.test(task) }) : task
-      const pics = [...quoteImages(quotes), ...images.map((i) => i.image)]
       try {
-        const run = await window.stag.agent.start({ agentId, resume, ...(said ? { task: said } : {}), ...(pics.length ? { images: pics } : {}), ...(docs.length ? { docs } : {}), ...terminalSize(agentId) })
+        const run = await window.stag.agent.start({ agentId, resume, ...(task ? { task } : {}), ...terminalSize(agentId) })
         const agent = get().byWs[wsId]?.agents.find((a) => a.id === agentId)
         // Phiên thoát ngay (adapter sai, CLI lỗi lúc mở) trước khi nhận được kết quả mở: không để ô kẹt "đang chạy".
         const alive = run.mode === 'chat' || bindPty(agentId, run.ptyId, agent ? agentKind(agent) : 'terminal')
@@ -463,6 +458,8 @@ export const useAgents = create<AgentsState>((set, get) => {
       } catch (e) {
         giveBack(agentId)
         launches.delete(agentId)
+        // Thư mục chưa tin: hỏi lại dù trước đó đã bấm "Để sau".
+        if (chat && !wsOf(wsId)?.trusted) useTrust.getState().setLater(wsId, false)
         patch(wsId, (cur) => ({ errors: { ...cur.errors, [agentId]: errMsg(e) } }))
       } finally {
         patch(wsId, (cur) => {
@@ -473,50 +470,53 @@ export const useAgents = create<AgentsState>((set, get) => {
       }
     },
 
-    async setCell(wsId, agentId, cell) {
-      const agent = await window.stag.agent.setCell(agentId, cell)
-      patch(wsId, (cur) => ({ agents: cur.agents.map((a) => (a.id === agentId ? agent : a)) }))
+    wake(wsId, agentId) {
+      const w = get().byWs[wsId]
+      const agent = w?.agents.find((a) => a.id === agentId)
+      if (!w || !agent || !chatKind(agentKind(agent))) return
+      if (w.running[agentId] || w.starting[agentId] || w.autoStart[agentId] || w.errors[agentId] || parked.has(agentId)) return
+      void get().start(wsId, agentId, true)
     },
 
-    async switchCell(wsId, agentId, cell) {
+    async forgetSession(wsId, agentId) {
       const w = get().byWs[wsId]
-      if (!w || w.starting[agentId]) return
-      const live = !!w.running[agentId]
+      if (!w) return false
       const hold = (on: boolean): void =>
         patch(wsId, (cur) => {
           const starting = { ...cur.starting }
-          if (on) starting[agentId] = true
-          else delete starting[agentId]
+          const running = { ...cur.running }
           const errors = { ...cur.errors }
-          if (on) delete errors[agentId]
-          return { starting, errors }
+          delete errors[agentId]
+          if (on) starting[agentId] = true
+          else {
+            delete starting[agentId]
+            // Sự kiện thoát có thể tới sau câu trả lời: gỡ phiên cũ trước, không thì start() tưởng còn chạy.
+            delete running[agentId]
+          }
+          return { starting, running, errors }
         })
       try {
-        // "Đang mở" suốt lúc đổi: màn hình "đã dừng" không hiện lên giữa chừng.
-        if (live) hold(true)
-        // Phiên cũ thoát là do mình, không phải mở hỏng: không trả việc đã gõ về bản nháp.
+        // "Đang mở" suốt lúc đổi: ô không nháy sang "đã dừng" giữa chừng.
+        hold(true)
+        // Phiên cũ thoát là do mình, không phải mở hỏng.
         launches.delete(agentId)
-        const { resume } = live ? await window.stag.agent.release(agentId, cell) : { resume: false }
-        await get().setCell(wsId, agentId, cell)
-        if (!live) return
-        // Sự kiện thoát có thể tới sau câu trả lời: gỡ phiên cũ trước, không thì start() tưởng còn chạy.
-        patch(wsId, (cur) => {
-          const running = { ...cur.running }
-          delete running[agentId]
-          return { running }
-        })
+        await window.stag.agent.newSession(agentId)
         hold(false)
-        await get().start(wsId, agentId, resume)
-        if (cell === 'cli' && get().byWs[wsId]?.focused === agentId) focusTerminal(agentId)
+        return true
       } catch (e) {
-        hold(false)
-        window.alert(errMsg(e))
+        patch(wsId, (cur) => {
+          const starting = { ...cur.starting }
+          delete starting[agentId]
+          return { starting, errors: { ...cur.errors, [agentId]: errMsg(e) } }
+        })
+        return false
       }
     },
 
     async stop(agentId) {
       const l = launches.get(agentId)
       if (l) l.stopped = true
+      parked.add(agentId)
       await window.stag.agent.stop(agentId)
     },
 
@@ -655,10 +655,11 @@ export const useAgents = create<AgentsState>((set, get) => {
   }
 })
 
-/** Mở agent cho người dùng xem: chuyển workspace + tab Agents (+ tab project của agent), hiện ô và đặt con trỏ vào terminal (đang dừng: vào ô giao việc). */
+/** Mở agent cho người dùng xem: chuyển workspace + tab Agents (+ tab project của agent), hiện ô, đặt con trỏ vào ô nhập và nối lại hội thoại trước. */
 export function openAgent(wsId: string, agentId: string): void {
   useWorkspaces.getState().setActive(wsId)
   useUi.getState().setTab('agents')
   useAgents.getState().show(wsId, agentId)
-  setTimeout(() => focusStopped(agentId) || focusTerminal(agentId), 0)
+  useAgents.getState().wake(wsId, agentId)
+  setTimeout(() => focusBox(agentId) || focusTerminal(agentId), 0)
 }

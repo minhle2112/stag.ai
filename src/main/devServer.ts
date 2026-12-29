@@ -201,7 +201,7 @@ export class DevServerService {
       for (;;) {
         if (cancelled) throw new DevStartError('Cancelled.', t('browser.dev.cancelled'))
         if (await portOpen(cfg.port)) return url
-        if (!this.agents.has(agentId)) throw new DevStartError('The dev server terminal cell was deleted.', t('browser.dev.cellDeleted'))
+        if (!this.agents.has(agentId)) throw new DevStartError('The dev server terminal was deleted.', t('browser.dev.cellDeleted'))
         const running = this.agents.isRunning(agentId)
         if (running) ran = true
         else if (ran) {
@@ -212,7 +212,7 @@ export class DevServerService {
           )
         }
         else if (Date.now() - t0 > OPEN_TIMEOUT)
-          throw new DevStartError("The terminal cell couldn't be opened (the user should open this workspace's Agents tab once, then retry).", t('browser.dev.noCell'))
+          throw new DevStartError("The terminal couldn't be opened (the user should open this workspace's Agents tab once, then retry).", t('browser.dev.noCell'))
         if (running) {
           const bad = startupFailure(terminalLines(this.agents.terminalOutput(agentId).slice(skip)).slice(-200))
           if (bad) throw new DevStartError(`Command failed: ${bad}`, t('browser.dev.failed', { error: bad }))
@@ -303,7 +303,7 @@ export class DevServerService {
         if (!saved.length && !detected.length)
           return `No dev server found (no ${LAUNCH_FILE}, nothing runnable in package.json). Call preview_start with name, command and port to add one.`
         const line = (e: DevServerEntry, how: string): string =>
-          `- ${e.name}: "${e.command}" → ${launchUrl(e)} (${how}${e.running ? ', RUNNING now' : ''}${this.cellOf(wsId, e.name) ? `, terminal cell "${devCellName(e.name)}"` : ''})`
+          `- ${e.name}: "${e.command}" → ${launchUrl(e)} (${how}${e.running ? ', RUNNING now' : ''}${this.cellOf(wsId, e.name) ? `, terminal "${devCellName(e.name)}"` : ''})`
         return [...saved.map((e) => line(e, `saved in ${LAUNCH_FILE}`)), ...detected.map((e) => line(e, 'guessed from the project, not saved yet'))].join('\n')
       },
       start: async (input) => {
@@ -331,11 +331,11 @@ export class DevServerService {
           throw new Error(`Dev server "${cfg.name}" did not start: ${e instanceof DevStartError ? e.en : e.message} Read preview_logs for details.`)
         })
         const cell = this.cellOf(wsId, cfg.name)
-        return `Dev server "${cfg.name}" is up at ${url}${cell ? ` (running in the terminal cell "${devCellName(cfg.name)}"; config saved in ${LAUNCH_FILE})` : ' (its port was already open)'}. Open it with browser_navigate; read its output with preview_logs.`
+        return `Dev server "${cfg.name}" is up at ${url}${cell ? ` (running in the terminal "${devCellName(cfg.name)}"; config saved in ${LAUNCH_FILE})` : ' (its port was already open)'}. Open it with browser_navigate; read its output with preview_logs.`
       },
       logs: async (input) => this.logs(wsId, input.name, input),
       stop: async ({ name }) =>
-        this.stop(wsId, name) ? `Stopped dev server "${name}" (its terminal cell stays; the user can restart it).` : `Dev server "${name}" is not running from stag.ai.`
+        this.stop(wsId, name) ? `Stopped dev server "${name}" (its terminal stays; the user can restart it).` : `Dev server "${name}" is not running from stag.ai.`
     }
   }
 

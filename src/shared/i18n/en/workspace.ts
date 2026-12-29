@@ -53,7 +53,13 @@ const en: EnNamespace<typeof vi> = {
   'report.claudeMdAppended': 'Existing CLAUDE.md: added a Memory section at the end',
   'report.memoryCreated': 'Created the auto memory cache pointing to the vault',
   'report.memoryKept': 'The auto memory cache already points to the vault, unchanged',
-  'report.memoryAppended': 'Existing auto memory cache: added a line pointing to the vault'
+  'report.memoryAppended': 'Existing auto memory cache: added a line pointing to the vault',
+
+  'trust.title': 'Trust this folder?',
+  'trust.body': 'Agents can read, edit and run the files in this folder, and the folder can bring its own hooks and settings that run code. Only trust folders whose contents you know.',
+  'trust.once': 'Asked once per workspace. Claude Code, Codex and Antigravity cells then open without asking again.',
+  'trust.ok': 'Trust folder',
+  'trust.later': 'Not now'
 }
 
 export default en

@@ -1,5 +1,6 @@
 // Tóm tắt tool (tên theo quy ước Claude Code; tool của agy qua agyTools.ts) cho thẻ tool và thẻ xin quyền: tên thân thiện, một dòng tóm tắt tham số, và dữ liệu
 // có cấu trúc để vẽ phần mở rộng (lệnh, diff, checklist…). Thuần logic → test được trong Node.
+import { workflowMeta } from './workflow'
 import type { IconName } from '../icons'
 import { t as tr, type PlainKey } from '@shared/i18n'
 import { agyLead, agyMeta, agyText, canonName, canonTool } from './agyTools'
@@ -286,6 +287,7 @@ const LABEL: Record<string, { icon: IconName; label: PlainKey }> = {
   Task: { icon: 'bot', label: 'chat.tool.label.subagent' },
   Agent: { icon: 'bot', label: 'chat.tool.label.subagent' },
   TodoWrite: { icon: 'kanban', label: 'chat.tool.label.todo' },
+  Workflow: { icon: 'kanban', label: 'chatView.workflow.title' },
   ExitPlanMode: { icon: 'kanban', label: 'chat.tool.label.plan' }
 }
 
@@ -500,6 +502,16 @@ export function describeTool(rawName: string, rawInput: unknown, opts: DescribeO
         summary: clip(description || firstLine(prompt), SUMMARY_MAX),
         stats: null,
         detail: { kind: 'agent', description, prompt, subagent: str(i.subagent_type) }
+      }
+    }
+    case 'Workflow': {
+      const m = workflowMeta(i)
+      return {
+        icon: 'kanban',
+        label: lbl('Workflow'),
+        summary: clip([m.name, m.description].filter(Boolean).join(' · '), SUMMARY_MAX),
+        stats: null,
+        detail: m.script ? { kind: 'text', text: m.script } : { kind: 'json', json: jsonOf(input) }
       }
     }
     case 'AskUserQuestion': {
