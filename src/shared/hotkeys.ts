@@ -36,6 +36,8 @@ const DEFS = {
   changes: { group: 'panel', key: 'Ctrl+Shift+D' },
   web: { group: 'panel', key: 'Ctrl+Shift+B' },
   files: { group: 'panel', key: 'Ctrl+Shift+F' },
+  fileTree: { group: 'panel', key: 'Ctrl+Shift+Y' },
+  expandPane: { group: 'panel', key: 'Ctrl+Shift+Backslash' },
   terminal: { group: 'panel', key: 'Ctrl+Backquote' },
   inspect: { group: 'panel', key: 'Ctrl+Shift+C' },
   ask: { group: 'panel', key: 'Ctrl+L' },

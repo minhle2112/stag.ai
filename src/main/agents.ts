@@ -56,6 +56,7 @@ import {
   type Task,
   type Workspace
 } from '@shared/types'
+import { toApp, toOthers } from './appWindows'
 import type { Board, HookPayload } from './board'
 import type { BrowserService } from './browser'
 import type { DevServerService } from './devServer'
@@ -551,6 +552,8 @@ export class AgentService {
         throw e
       })
       .then((run) => {
+        const wsId = this.data.agents.find((a) => a.id === id)?.workspaceId
+        if (wsId) toOthers(owner, IPC.agentApiEvent, { type: 'started', workspaceId: wsId, run } satisfies AgentApiEvent)
         if (this.stopAfterStart.delete(id)) this.stop(id)
         return run
       })
@@ -988,7 +991,7 @@ export class AgentService {
         this.apiEvent({ type: 'updated', agent: { ...agent } })
       },
       emit: (e) => {
-        if (!owner.isDestroyed()) owner.send(IPC.chatEvent, { ...e, agentId })
+        toApp(owner, IPC.chatEvent, { ...e, agentId })
       },
       onExit: () => this.finish(agentId, ptyId),
       onContext: (used, size) => {
@@ -1061,7 +1064,7 @@ export class AgentService {
     context: (agentId) => this.sideContext(agentId),
     busy: (agentId) => this.board.statusOf(agentId)?.activity === 'working',
     emit: (owner, agentId, e) => {
-      if (!owner.isDestroyed()) owner.send(IPC.chatEvent, { ...e, agentId: sideId(agentId) })
+      toApp(owner, IPC.chatEvent, { ...e, agentId: sideId(agentId) })
     },
     agyHome: async (id, owner, rules) => {
       const hub = this.hub
@@ -1656,7 +1659,7 @@ export class AgentService {
     }
     if (draft.task) await this.setFirstTask(agent.id, { from: caller.name, task: draft.task, created: true })
     const event: AgentCreatedEvent = { agent, nearAgentId: caller.id, open: draft.open }
-    if (!run.owner.isDestroyed()) run.owner.send(IPC.agentCreated, event)
+    toApp(run.owner, IPC.agentCreated, event)
 
     const m = isCliKind(draft.kind) ? this.settings.modelFor(draft.kind, agent) : null
     const what = `${draft.kindLabel}${m ? `, model ${m.model || 'default (CLI config)'}${m.effort ? `, effort ${m.effort}` : ''}` : ''}, permission ${agent.permissionMode}`
@@ -1728,7 +1731,7 @@ export class AgentService {
     const res = await this.projects.create({ ...req, folder: plan.created ? { mode: 'new', name: plan.folder } : { mode: 'existing', path: plan.folder } })
     for (const agent of res.agents) {
       const event: AgentCreatedEvent = { agent, nearAgentId: null, open: false }
-      if (!run.owner.isDestroyed()) run.owner.send(IPC.agentCreated, event)
+      toApp(run.owner, IPC.agentCreated, event)
     }
     const p = res.project
     const where = `code folder ${joinRoot(res.workspace.path, p.folder)} (${res.createdFolder ? 'new folder' : 'existing folder'})`

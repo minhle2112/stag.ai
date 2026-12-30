@@ -2,7 +2,7 @@ import { ipcMain } from 'electron'
 import type { AppUpdater } from 'electron-updater'
 import { t } from '@shared/i18n'
 import { IPC } from '@shared/ipc'
-import { NO_UPDATE, type UpdateState } from '@shared/update'
+import { compareVersions, NO_UPDATE, releaseNotes, type ReleaseNotes, type UpdateState } from '@shared/update'
 
 /** Phần của electron-updater mà app dùng (test đưa bản giả vào). */
 export type UpdateSource = Pick<AppUpdater, 'checkForUpdates' | 'downloadUpdate' | 'quitAndInstall'> & {
@@ -14,6 +14,10 @@ export type UpdateSource = Pick<AppUpdater, 'checkForUpdates' | 'downloadUpdate'
 }
 
 export interface UpdaterDeps {
+  /** Bản đang chạy. */
+  current: () => string
+  /** Danh sách bản phát hành của GitHub (JSON thô). */
+  releases: () => Promise<unknown>
   /** Lấy khi cần: chỉ chạm tới electron-updater lúc người dùng bấm nút. */
   source: () => UpdateSource
   changed: (s: UpdateState) => void
@@ -72,6 +76,21 @@ export class Updater {
     }
   }
 
+  /**
+   * "Có gì mới": gộp mọi bản từ sau bản đang chạy tới bản tìm thấy (người dùng có thể bỏ qua vài bản);
+   * chưa có bản mới thì lấy của bản đang chạy. null = không hỏi được GitHub (không ảnh hưởng việc tải / cài).
+   */
+  async notes(): Promise<ReleaseNotes[] | null> {
+    const now = this.deps.current()
+    const next = 'version' in this.state ? this.state.version : undefined
+    try {
+      return releaseNotes(await this.deps.releases(), (v) => (next ? compareVersions(v, now) > 0 && compareVersions(v, next) <= 0 : v === now))
+    } catch (e) {
+      console.error('[update]', updateError(e))
+      return null
+    }
+  }
+
   async install(): Promise<void> {
     if (this.state.phase !== 'ready') return
     // Cài im lặng rồi mở lại app.
@@ -108,5 +127,6 @@ export function registerUpdaterIpc(u: Updater): void {
   ipcMain.handle(IPC.updateGet, () => u.get())
   ipcMain.handle(IPC.updateCheck, () => u.check())
   ipcMain.handle(IPC.updateDownload, () => u.download())
+  ipcMain.handle(IPC.updateNotes, () => u.notes())
   ipcMain.handle(IPC.updateInstall, () => u.install())
 }

@@ -11,6 +11,7 @@ import { coalesce } from './sync'
 import { useTrust } from './trust'
 import { useUi } from './ui'
 import { useWorkspaces } from './workspaces'
+import { askMain, PANE } from '../paneWindow'
 
 export interface WorkspaceAgents {
   /** Mọi agent của workspace (mọi project), theo thứ tự ở thanh bên. */
@@ -80,6 +81,8 @@ function userReveal(wsId: string, key: string): void {
 
 /** Lưu lưới ô của một chỗ ở main. */
 function persist(wsId: string, place: string, layout: GridLayout): void {
+  // Lưới ô là của cửa sổ chính.
+  if (PANE) return
   void window.stag.agent.saveLayout(wsId, layout, place === CHUNG ? null : place)
 }
 
@@ -223,12 +226,15 @@ export const useAgents = create<AgentsState>((set, get) => {
   // mở phiên (như tạo từ hộp thoại). Workspace chưa tải thì tải trước (snapshot đã có agent mới).
   window.stag.agent.onCreated(async ({ agent, open }) => {
     const wsId = agent.workspaceId
-    if (!get().byWs[wsId]) await get().load(wsId)
+    if (!get().byWs[wsId]) {
+      if (PANE) return
+      await get().load(wsId)
+    }
     const w = get().byWs[wsId]
     if (!w) return
     const agents = w.agents.some((a) => a.id === agent.id) ? w.agents : [...w.agents, agent]
     patch(wsId, () => ({ agents }))
-    if (!open) return
+    if (!open || PANE) return
     if (agentKind(agent) === 'terminal') return openTerminalFor(wsId, agent.id)
     placeCell(wsId, agent)
     patch(wsId, (cur) => ({ autoStart: { ...cur.autoStart, [agent.id]: true } }))
@@ -242,9 +248,21 @@ export const useAgents = create<AgentsState>((set, get) => {
       if (get().byWs[wsId]) patch(wsId, (cur) => ({ agents: cur.agents.map((a) => (a.id === e.agent.id ? e.agent : a)) }))
       return
     }
-    if (!get().byWs[e.workspaceId]) await get().load(e.workspaceId)
+    if (!get().byWs[e.workspaceId]) {
+      if (PANE || e.type === 'started') return
+      await get().load(e.workspaceId)
+    }
     const w = get().byWs[e.workspaceId]
     if (!w) return
+    if (e.type === 'started') {
+      const { agentId, ptyId, mode } = e.run
+      if (w.running[agentId]?.ptyId === ptyId) return
+      const agent = w.agents.find((a) => a.id === agentId)
+      if (mode === 'chat' || bindPty(agentId, ptyId, agent ? agentKind(agent) : 'terminal', true)) patch(e.workspaceId, (cur) => ({ running: { ...cur.running, [agentId]: e.run } }))
+      return
+    }
+    // Mở ô và phiên là việc của cửa sổ chính.
+    if (e.type === 'open' && PANE) return
     if (e.type === 'open') {
       const agent = w.agents.find((a) => a.id === e.agentId)
       if (!agent) return
@@ -364,7 +382,7 @@ export const useAgents = create<AgentsState>((set, get) => {
       for (const r of snap.running) {
         const agent = snap.agents.find((a) => a.id === r.agentId)
         // Tiến trình vừa thoát trong lúc nạp: không coi là đang chạy.
-        if (r.mode !== 'chat' && !bindPty(r.agentId, r.ptyId, agent ? agentKind(agent) : 'terminal')) continue
+        if (r.mode !== 'chat' && !bindPty(r.agentId, r.ptyId, agent ? agentKind(agent) : 'terminal', true)) continue
         running[r.agentId] = r
       }
       const ws = wsOf(wsId)
@@ -657,6 +675,7 @@ export const useAgents = create<AgentsState>((set, get) => {
 
 /** Mở agent cho người dùng xem: chuyển workspace + tab Agents (+ tab project của agent), hiện ô, đặt con trỏ vào ô nhập và nối lại hội thoại trước. */
 export function openAgent(wsId: string, agentId: string): void {
+  if (PANE) return void askMain({ type: 'agent', wsId, agentId })
   useWorkspaces.getState().setActive(wsId)
   useUi.getState().setTab('agents')
   useAgents.getState().show(wsId, agentId)

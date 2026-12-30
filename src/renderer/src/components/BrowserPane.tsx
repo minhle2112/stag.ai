@@ -5,6 +5,7 @@ import { useUi } from '../store/ui'
 import { Button, Modal } from './Modal'
 import { Icon } from './Icon'
 import { IconButton } from './shell/IconButton'
+import { isMoving } from './shell/useSlide'
 import { isBlankTab, NewTabPanel } from './NewTabPanel'
 import { MenuItem } from './AgentMenu'
 import { Popover } from './canvas/frame'
@@ -18,10 +19,10 @@ import { useCredentials } from '../store/credentials'
 import { tx, useT } from '../i18n'
 
 /**
- * Pane browser của một workspace. Trang thật là WebContentsView do main vẽ đè lên vùng `viewport`;
+ * Một tab web ở khung bên. Trang thật là WebContentsView do main vẽ đè lên vùng `viewport`;
  * pane chỉ báo vị trí vùng đó và vẽ thanh địa chỉ (tab của trang nằm ở dải tab chung, xem dock/Dock.tsx).
  */
-export function BrowserPane({ workspace }: { workspace: Workspace }): React.JSX.Element {
+export function BrowserPane({ workspace, tabId }: { workspace: Workspace; tabId: string }): React.JSX.Element {
   const t = useT()
   const wsId = workspace.id
   const state = useBrowser((s) => s.byWs[wsId])
@@ -29,7 +30,7 @@ export function BrowserPane({ workspace }: { workspace: Workspace }): React.JSX.
   const modals = useUi((s) => s.modals)
   const resizing = useBrowser((s) => s.resizing)
   const viewport = useRef<HTMLDivElement>(null)
-  const active = state?.tabs.find((t) => t.id === state.activeTabId)
+  const active = state?.tabs.find((t) => t.id === tabId)
   // Tab trống của người dùng: ẩn view (trang trắng) để hiện trang Tab mới (gợi ý dev server) bằng HTML.
   const blank = isBlankTab(active)
   const b = window.stag.browser
@@ -74,25 +75,42 @@ export function BrowserPane({ workspace }: { workspace: Workspace }): React.JSX.
   }, [active?.id, openCount, narrow, web, sideSet, setSide, wsId])
 
   // Báo main vị trí vùng hiển thị; ẩn view khi có hộp thoại, đang kéo đổi độ rộng hoặc ngăn Bình luận phủ trang
-  // (view gốc luôn nằm trên HTML và nuốt sự kiện chuột).
+  // (view gốc luôn nằm trên HTML và nuốt sự kiện chuột). Có menu / hộp thoại thì để lại ảnh trang ở đúng chỗ đó.
+  const dialog = modals > 0
+  const [still, setStill] = useState<{ src: string; width: number } | null>(null)
   useEffect(() => {
     const el = viewport.current
     if (!el) return
+    if (dialog && !resizing && !blank && !covered && !isMoving()) {
+      let alive = true
+      void b.still(wsId, tabId).then((src) => {
+        if (!alive) return
+        // Ảnh tải xong mới ẩn trang (onLoad bên dưới), không thì nháy trắng.
+        if (src) setStill({ src, width: el.clientWidth })
+        else b.setBounds(tabId, null)
+      })
+      return () => {
+        alive = false
+      }
+    }
     const report = (): void => {
-      if (modals > 0 || resizing || blank || covered) return b.setBounds(null, null)
+      if (dialog || resizing || blank || covered) return b.setBounds(tabId, null)
       const r = el.getBoundingClientRect()
-      b.setBounds(wsId, { x: r.left, y: r.top, width: r.width, height: r.height })
+      b.setBounds(tabId, { x: r.left, y: r.top, width: r.width, height: r.height })
     }
     report()
+    const drop = setTimeout(() => setStill(null), 120)
     const ro = new ResizeObserver(report)
     ro.observe(el)
     window.addEventListener('resize', report)
     return () => {
       ro.disconnect()
       window.removeEventListener('resize', report)
-      b.setBounds(null, null)
+      clearTimeout(drop)
     }
-  }, [wsId, modals, resizing, blank, covered, b])
+  }, [wsId, tabId, dialog, resizing, blank, covered, b])
+  // Chỉ ẩn trang khi rời tab: ẩn ở mỗi lần đổi trạng thái thì lúc menu mở không còn gì để chụp.
+  useEffect(() => () => b.setBounds(tabId, null), [tabId, b])
 
   const driver = active?.owner.kind === 'agent' ? active.owner.agentName : null
   const [menu, setMenu] = useState(false)
@@ -141,6 +159,7 @@ export function BrowserPane({ workspace }: { workspace: Workspace }): React.JSX.
 
       <div className="flex min-h-0 flex-1">
         <div ref={viewport} className={`relative min-h-0 min-w-0 flex-1 bg-bg ${side && !narrow ? 'rounded-bl-[11px]' : 'rounded-b-[11px]'}`}>
+          {still && !resizing && !blank && <img src={still.src} alt="" onLoad={() => b.setBounds(tabId, null)} className="pointer-events-none absolute top-0 left-0 max-w-none" style={{ width: still.width }} />}
           {blank && !resizing && <NewTabPanel wsId={wsId} tab={active} />}
           {active && resizing && (
             <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-[12px] text-dim">{t('browser.pane.releaseToKeep')}</div>

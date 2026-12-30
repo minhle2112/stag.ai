@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { AppMeta } from '@shared/types'
-import { NO_UPDATE, releaseUrl, RELEASES_URL, type UpdateState } from '@shared/update'
+import { NO_UPDATE, releaseUrl, RELEASES_URL, type ReleaseNotes, type UpdateState } from '@shared/update'
 import { useT } from '../../i18n'
-import { Row, SmallButton } from './controls'
+import { Markdown } from '../chat/Markdown'
+import { Row, RowBlock, SmallButton } from './controls'
 
 /** Cài đặt → Giới thiệu: hỏi bản mới → tải về → khởi động lại để cài, mỗi bước một nút ở cùng một chỗ. */
 export function UpdateRow({ meta }: { meta: AppMeta | null }): React.JSX.Element {
@@ -36,7 +37,7 @@ export function UpdateRow({ meta }: { meta: AppMeta | null }): React.JSX.Element
     }
   })()
 
-  return (
+  const row = (
     <Row
       label={t('settings.about.update.check')}
       sub={
@@ -48,11 +49,6 @@ export function UpdateRow({ meta }: { meta: AppMeta | null }): React.JSX.Element
       {s.phase === 'failed' && (
         <SmallButton variant="ghost" onClick={() => window.open(RELEASES_URL)}>
           {t('settings.about.update.openPage')}
-        </SmallButton>
-      )}
-      {version && s.phase !== 'failed' && (
-        <SmallButton variant="ghost" onClick={() => window.open(releaseUrl(version))}>
-          {t('settings.about.update.whatsNew')}
         </SmallButton>
       )}
       {s.phase === 'ready' ? (
@@ -69,5 +65,61 @@ export function UpdateRow({ meta }: { meta: AppMeta | null }): React.JSX.Element
         </SmallButton>
       )}
     </Row>
+  )
+  return (
+    <>
+      {row}
+      {/* Đổi bản thì dựng lại: hỏi lại ghi chú của đúng bản đó. */}
+      {meta && <WhatsNew key={version ?? 'current'} current={meta.version} next={version} />}
+    </>
+  )
+}
+
+/** "Có gì mới": có bản mới (`next`) thì hiện sẵn, không thì là ghi chú của bản đang chạy, bấm mới tải. */
+function WhatsNew({ current, next }: { current: string; next?: string }): React.JSX.Element {
+  const t = useT()
+  const [open, setOpen] = useState(!!next)
+  /** undefined = đang tải, null = không tải được. */
+  const [notes, setNotes] = useState<ReleaseNotes[] | null | undefined>(undefined)
+  useEffect(() => {
+    if (!open) return
+    let alive = true
+    setNotes(undefined)
+    void window.stag.update.notes().then((n) => alive && setNotes(n))
+    return () => {
+      alive = false
+    }
+  }, [open])
+
+  const many = !!notes && notes.length > 1
+  const label = many ? t('settings.about.update.whatsNewMany', { version: current }) : t('settings.about.update.whatsNew', { version: next ?? current })
+  const toggle = (
+    <SmallButton variant="ghost" onClick={() => setOpen(!open)}>
+      {t(open ? 'settings.about.update.hideNotes' : 'settings.about.update.showNotes')}
+    </SmallButton>
+  )
+  if (!open) return <Row label={label}>{toggle}</Row>
+  return (
+    <RowBlock label={label} action={toggle}>
+      {notes === undefined ? (
+        <p className="text-[12px] text-dim">{t('settings.about.update.notesLoading')}</p>
+      ) : notes?.length ? (
+        <div className="flex flex-col gap-4 select-text">
+          {notes.map((n) => (
+            <div key={n.version}>
+              {many && <h6 className="mb-1 font-mono text-[12px] text-muted">{n.version}</h6>}
+              <Markdown text={n.text} />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="flex items-center gap-2 text-[12px] text-dim">
+          {t(notes ? 'settings.about.update.notesNone' : 'settings.about.update.notesFailed')}
+          <SmallButton variant="ghost" onClick={() => window.open(releaseUrl(next ?? current))}>
+            {t('settings.about.update.notesOpen')}
+          </SmallButton>
+        </div>
+      )}
+    </RowBlock>
   )
 }

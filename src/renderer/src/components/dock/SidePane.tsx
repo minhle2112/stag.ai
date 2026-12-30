@@ -3,15 +3,27 @@ import { sideId } from '@shared/chat'
 import type { Agent, Workspace } from '@shared/types'
 import { useT } from '../../i18n'
 import { useChat } from '../../store/chat'
+import { carry } from '../../store/carry'
+import { NO_QUOTES, useChatUi, type ChatQuote } from '../../store/chatUi'
+import { draftText, setDraftText } from '../../store/drafts'
 import { useSettings } from '../../store/settings'
 import { deliver } from '../ask/deliver'
 import { ChatList } from '../chat/ChatList'
+import { QuoteChip } from '../chat/QuoteChip'
+import { withQuotes } from '../chat/quotes'
 import { chatZoom, EMPTY_ITEMS, firstPendingAsk, isImeKey, OFF_STATE, shouldSubmit } from '../chat/chatLogic'
 import { Icon } from '../Icon'
 import { IconButton } from '../shell/IconButton'
 
-/** Chữ đang gõ dở của từng side chat (đổi tab rồi quay lại vẫn còn). */
-const drafts = new Map<string, string>()
+// Tab sang cửa sổ khác: mang theo chữ đang gõ dở và đoạn trích chưa gửi.
+carry('side', {
+  take: (_ws, key) => (key.startsWith('side:') ? { key, text: draftText(key), quotes: useChatUi.getState().quotes[key] ?? [] } : undefined),
+  put: (v) => {
+    const { key, text, quotes } = v as { key: string; text: string; quotes: ChatQuote[] }
+    setDraftText(key, text)
+    useChatUi.setState((s) => ({ quotes: { ...s.quotes, [key]: quotes } }))
+  }
+})
 
 /**
  * Side chat (/btw) của một agent: hội thoại chỉ đọc tách từ hội thoại chính, chạy riêng nên không ngắt việc agent đang làm.
@@ -22,7 +34,7 @@ export function SidePane({ ws, agent }: { ws: Workspace; agent: Agent }): React.
   const id = sideId(agent.id)
   const slice = useChat((s) => s.byAgent[id])
   const zoom = chatZoom(useSettings((s) => s.value.app.general.terminalFontSize))
-  const [text, setTextState] = useState(() => drafts.get(id) ?? '')
+  const [text, setTextState] = useState(() => draftText(id))
   const [note, setNote] = useState<string | null>(null)
   const box = useRef<HTMLTextAreaElement>(null)
   const items = slice?.items ?? EMPTY_ITEMS
@@ -32,8 +44,7 @@ export function SidePane({ ws, agent }: { ws: Workspace; agent: Agent }): React.
   const name = agent.name
 
   const setText = (v: string): void => {
-    if (v) drafts.set(id, v)
-    else drafts.delete(id)
+    setDraftText(id, v)
     setTextState(v)
   }
 
@@ -41,6 +52,13 @@ export function SidePane({ ws, agent }: { ws: Workspace; agent: Agent }): React.
     useChat.getState().ensure(id)
     box.current?.focus()
   }, [id])
+
+  // "Hỏi trong side chat" ở một câu trả lời khi tab đang mở sẵn: đưa con trỏ vào ô gõ.
+  const quotes = useChatUi((s) => s.quotes[id]) ?? NO_QUOTES
+  const lastQuote = quotes.at(-1)?.id
+  useEffect(() => {
+    if (lastQuote) box.current?.focus()
+  }, [lastQuote])
 
   useEffect(() => {
     if (!note) return
@@ -50,8 +68,9 @@ export function SidePane({ ws, agent }: { ws: Workspace; agent: Agent }): React.
 
   const send = (): void => {
     if (!text.trim()) return
-    void useChat.getState().send(id, text)
+    void useChat.getState().send(id, withQuotes(quotes, text))
     setText('')
+    useChatUi.getState().clearQuotes(id)
   }
 
   // Đọc agent mới nhất qua ref: hàm phải cố định để các dòng hội thoại không vẽ lại mỗi lần stream.
@@ -87,6 +106,7 @@ export function SidePane({ ws, agent }: { ws: Workspace; agent: Agent }): React.
         <ChatList
           items={items}
           phase={state.phase}
+          turnStartedAt={state.turnStartedAt}
           tasks={state.tasks}
           compacting={state.compacting}
           agentId={id}
@@ -119,6 +139,13 @@ export function SidePane({ ws, agent }: { ws: Workspace; agent: Agent }): React.
           {note && (
             <div role="status" className="mb-1.5 px-1 text-[12px] text-muted">
               {note}
+            </div>
+          )}
+          {quotes.length > 0 && (
+            <div className="mb-1.5 flex flex-col gap-1">
+              {quotes.map((q) => (
+                <QuoteChip key={q.id} quote={q} onRemove={() => useChatUi.getState().removeQuote(id, q.id)} />
+              ))}
             </div>
           )}
           <div className="flex items-end gap-1 rounded-[14px] border border-line-2 bg-panel-2 p-1.5 focus-within:border-line-3">

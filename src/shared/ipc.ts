@@ -18,6 +18,24 @@ export const IPC = {
   ptyData: 'pty:data',
   ptyExit: 'pty:exit',
   ptyClipboard: 'pty:clipboard',
+  /** Xin lại chữ của một terminal; trả lời qua ptyReplayed để đúng thứ tự với ptyData. */
+  ptyReplay: 'pty:replay',
+  ptyReplayed: 'pty:replayed',
+  /** Cửa sổ riêng của tab khung bên (main/paneWindows.ts). */
+  paneOpen: 'pane:open',
+  paneFocus: 'pane:focus',
+  paneClose: 'pane:close',
+  /** Đang kéo một tab khỏi hàng tab / vừa thả nó. */
+  paneDrag: 'pane:drag',
+  paneDrop: 'pane:drop',
+  /** main → cửa sổ sẽ nhận tab đang kéo: phủ màu lên / bỏ. */
+  paneDropHint: 'pane:dropHint',
+  /** Cửa sổ riêng dời tới chỗ vừa thả tab duy nhất của nó. */
+  paneMove: 'pane:move',
+  /** main → cửa sổ riêng: người dùng bấm ×, đóng hết tab rồi tự đóng. */
+  paneClosing: 'pane:closing',
+  /** main → cửa sổ chính: một cửa sổ riêng đã đóng. */
+  paneClosed: 'pane:closed',
   wsList: 'workspace:list',
   wsPick: 'workspace:pick',
   wsInspect: 'workspace:inspect',
@@ -64,6 +82,7 @@ export const IPC = {
   browserReload: 'browser:reload',
   browserZoomReset: 'browser:zoom-reset',
   browserBounds: 'browser:bounds',
+  browserStill: 'browser:still',
   browserAsk: 'browser:ask',
   browserAnswer: 'browser:answer',
   agentRename: 'agent:rename',
@@ -317,6 +336,8 @@ export const IPC = {
   updateCheck: 'update:check',
   updateDownload: 'update:download',
   updateInstall: 'update:install',
+  /** "Có gì mới": từ bản đang chạy tới bản vừa tìm thấy, hoặc của chính bản đang chạy. */
+  updateNotes: 'update:notes',
   updateChanged: 'update:changed',
   /** Màu app (shared/theme.ts): lấy trạng thái (themeGetSync cho script đầu trang), đổi nhanh sáng / tối; main → renderer: themeChanged. */
   themeGet: 'theme:get',
@@ -341,6 +362,35 @@ export interface PtySpawnOptions {
   cwd: string
   cols: number
   rows: number
+}
+
+/** Chữ terminal đã xuất (phần cuối) và cỡ của nó; tiến trình đã thoát thì không có cỡ. */
+export interface PtyReplay {
+  data: string
+  cols?: number
+  rows?: number
+}
+
+/** Mở một cửa sổ riêng cho khung `id`; `rect` = chỗ khung bên đang đứng (px CSS trong cửa sổ chính). */
+export interface PaneOpen {
+  wsId: string
+  id: string
+  rect: { x: number; y: number; width: number; height: number }
+  /** Chỗ con trỏ lúc thả tab (toạ độ màn hình): cửa sổ mở ngay đó thay vì cạnh `rect`. */
+  at?: { x: number; y: number }
+}
+
+/** Tab đang kéo khỏi hàng. `home`: con trỏ còn trong khung của chính nó, thả ra là thôi. */
+export interface PaneDrag {
+  wsId: string
+  label: string
+  home: boolean
+}
+
+export interface PaneDrop {
+  /** null = về chỗ cũ, 'new' = cửa sổ mới, còn lại là khung nhận tab ('side' = khung bên của cửa sổ chính). */
+  to: null | 'new' | { panel: string }
+  at: { x: number; y: number }
 }
 
 export interface PtyExit {

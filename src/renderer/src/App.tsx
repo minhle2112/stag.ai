@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AgentGrid } from './components/AgentGrid'
 import { BrowserAskDialog } from './components/BrowserPane'
-import { Dock } from './components/dock/Dock'
+import { Stage } from './components/dock/Stage'
 import { useInfoColumn } from './components/dock/dockWidth'
 import { InfoPanel } from './components/dock/InfoPanel'
 import { chordOf, type HotkeyId } from '@shared/hotkeys'
@@ -22,7 +22,8 @@ import { VaultView } from './components/VaultView'
 import { VoiceHotkeys } from './components/VoicePanel'
 import { CommandPalette } from './components/shell/CommandPalette'
 import { StatusBar } from './components/shell/StatusBar'
-import { TitleBar } from './components/shell/TitleBar'
+import { WindowCorner } from './components/shell/TitleBar'
+import { DropHint } from './components/dock/DropHint'
 import { TopControls } from './components/shell/TopControls'
 import { useSlide } from './components/shell/useSlide'
 import { Tooltips } from './components/shell/Tooltips'
@@ -39,13 +40,14 @@ import { setTerminalFontSize } from './terminals'
 import { startThemeBus } from './store/theme'
 import { startComputerBus } from './store/computer'
 import { CliWindowPicker } from './components/computer/WindowPicker'
-import { closePane, dockNow, paneType, toggleType, type PaneType } from './store/dock'
-import { useDockOpen, useSidebarOpen, useUi, type MainTab } from './store/ui'
+import { closePane, dockNow, paneType, popIn, toggleExpand, toggleType, useDock, wantFocus, type PaneType } from './store/dock'
+import { onMainAsk } from './paneWindow'
+import { deliver, type Picked } from './components/ask/deliver'
+import { useSidebarOpen, useUi, type MainTab, type SettingsFocus, type SettingsSection } from './store/ui'
 import { useActiveWorkspace, useWorkspaces } from './store/workspaces'
 import { useT } from './i18n'
 import { startZoom } from './zoom'
 import { NewSessionDialog } from './components/NewSessionDialog'
-import { AppMark } from './components/shell/AppMark'
 import { ZoomHud } from './components/shell/ZoomHud'
 
 /** Phím tắt mở màn hình. */
@@ -71,7 +73,6 @@ export function App(): React.JSX.Element {
   const [visited, setVisited] = useState<string[]>([])
   const settingsOpen = useUi((s) => s.settings !== null)
   const sidebarOpen = useSidebarOpen()
-  const dockOpen = useDockOpen()
   const info = useInfoColumn().on
   const terminalFontSize = useSettings((s) => s.value.app.general.terminalFontSize)
   const settingsValue = useSettings((s) => s.value)
@@ -126,11 +127,31 @@ export function App(): React.JSX.Element {
     []
   )
 
+  // Việc các cửa sổ riêng nhờ làm, và cửa sổ riêng vừa đóng (kể cả khi nó hỏng giữa chừng): tab của nó về khung bên.
+  useEffect(() => {
+    onMainAsk((ask) => {
+      const ui = useUi.getState()
+      if (ask.type === 'settings') return ui.openSettings(ask.section as SettingsSection, ask.focus as SettingsFocus)
+      ui.closeSettings()
+      if (ask.type === 'agent') return openAgent(ask.wsId, ask.agentId)
+      if (ask.type === 'dock') {
+        useWorkspaces.getState().setActive(ask.wsId)
+        ui.setDockOpen(true)
+        return wantFocus(ask.key)
+      }
+      const ws = useWorkspaces.getState().items.find((w) => w.id === ask.wsId)
+      const agent = useAgents.getState().byWs[ask.wsId]?.agents.find((a) => a.id === ask.agentId)
+      return ws && agent ? deliver(ws, agent, ...(ask.args as [Picked, string, boolean])) : 'failed'
+    })
+    return window.stag.pane.onClosed((wsId, id) => popIn(wsId, id))
+  }, [])
+
   // Phím tắt bấm lúc con trỏ ở trong trang của Browser (view riêng, không tới cửa sổ này): main chuyển sang.
   useEffect(
     () =>
       window.stag.browser.onShortcut((id) => {
         if (id === 'nextWorkspace' || id === 'prevWorkspace') return stepWorkspace(id === 'nextWorkspace' ? 1 : -1)
+        if (id === 'expandPane') return toggleExpand()
         const type = PANES[id]
         if (type) toggleType(type)
       }),
@@ -153,9 +174,13 @@ export function App(): React.JSX.Element {
       let handled = true
       if (view) ui.setTab(view)
       else if (pane) toggleType(pane)
+      else if (id === 'expandPane') toggleExpand()
       else if (id === 'nextWorkspace' || id === 'prevWorkspace') stepWorkspace(id === 'nextWorkspace' ? 1 : -1)
-      else if (id === 'workspaceMenu') ui.setWsMenu(!ui.wsMenu)
-      else if (id === 'palette') ui.setPalette(!ui.palette)
+      else if (id === 'workspaceMenu') {
+        // Khung bên phóng to đang che nút của menu này.
+        useDock.getState().setExpanded(false)
+        ui.setWsMenu(!ui.wsMenu)
+      } else if (id === 'palette') ui.setPalette(!ui.palette)
       else if (id === 'sidebar') ui.toggleSidebar()
       else if (id === 'theme') void window.stag.theme.toggle()
       else if (id === 'settings') {
@@ -219,11 +244,9 @@ export function App(): React.JSX.Element {
     if (active && !visited.includes(active.id)) setVisited([...visited, active.id])
   }, [active, visited])
 
-  // Khung bên bật / tắt riêng theo màn hình: chuyển màn hình hay workspace thì hiện / ẩn ngay.
-  const scene = `${tab}|${active?.id}`
+  // Cột thông tin chỉ có ở lưới agent: chuyển màn hình hay workspace thì hiện / ẩn ngay.
   const left = useSlide(sidebarOpen)
-  const infoCol = useSlide(info && !!active, scene)
-  const dock = useSlide(dockOpen && !!active, scene)
+  const infoCol = useSlide(info && !!active, `${tab}|${active?.id}`)
 
   return (
     <div className="relative flex h-full flex-col">
@@ -234,55 +257,51 @@ export function App(): React.JSX.Element {
             <Sidebar />
           </div>
         )}
-        <div className="flex min-w-0 flex-1 flex-col">
-          <TitleBar />
-          <div className="relative flex min-h-0 flex-1">
-            <main className="relative min-w-0 flex-1 bg-bg">
-              {loaded && !active && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center text-muted">
-                  <div>{t('shell.app.noWorkspace')}</div>
-                  <button
-                    onClick={() => void startNewWorkspace()}
-                    className="rounded-md bg-accent px-3 py-1.5 font-medium text-accent-on hover:brightness-110"
-                  >
-                    {t('shell.app.newWorkspace')}
-                  </button>
-                </div>
-              )}
-
-              {items
-                .filter((w) => visited.includes(w.id))
-                .map((w) => (
-                  <div key={w.id} className={`absolute inset-0 ${tab === 'agents' && w.id === active?.id ? '' : 'view-hidden'}`}>
-                    <AgentGrid workspace={w} />
-                  </div>
-                ))}
-
-              {active && tab === 'vault' && (
-                <div className="absolute inset-0">
-                  <VaultView key={active.id} workspace={active} />
-                </div>
-              )}
-              {active && tab === 'log' && <LogView key={active.id} workspace={active} />}
-              {active && tab.startsWith('plugin:') && (
-                <div className="absolute inset-0">
-                  {page ? (
-                    <PluginFrame plugin={page.plugin} slot={page.slot} workspace={active} />
-                  ) : (
-                    <Placeholder text={t('shell.app.pluginPageGone')} />
-                  )}
-                </div>
-              )}
-            </main>
-
-            {infoCol.mounted && active && (
-              <div ref={infoCol.outer as React.RefObject<HTMLDivElement>} className="flex shrink-0">
-                <InfoPanel ws={active} />
+        <Stage ws={active} info={info}>
+          <main className="relative min-w-0 flex-1 bg-bg">
+            {loaded && !active && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center text-muted">
+                <div>{t('shell.app.noWorkspace')}</div>
+                <button
+                  onClick={() => void startNewWorkspace()}
+                  className="rounded-md bg-accent px-3 py-1.5 font-medium text-accent-on hover:brightness-110"
+                >
+                  {t('shell.app.newWorkspace')}
+                </button>
               </div>
             )}
-            {dock.mounted && active && <Dock workspace={active} info={info} slide={dock} />}
-          </div>
-        </div>
+
+            {items
+              .filter((w) => visited.includes(w.id))
+              .map((w) => (
+                <div key={w.id} className={`absolute inset-0 ${tab === 'agents' && w.id === active?.id ? '' : 'view-hidden'}`}>
+                  <AgentGrid workspace={w} />
+                </div>
+              ))}
+
+            {active && tab === 'vault' && (
+              <div className="absolute inset-0">
+                <VaultView key={active.id} workspace={active} />
+              </div>
+            )}
+            {active && tab === 'log' && <LogView key={active.id} workspace={active} />}
+            {active && tab.startsWith('plugin:') && (
+              <div className="absolute inset-0">
+                {page ? (
+                  <PluginFrame plugin={page.plugin} slot={page.slot} workspace={active} />
+                ) : (
+                  <Placeholder text={t('shell.app.pluginPageGone')} />
+                )}
+              </div>
+            )}
+          </main>
+
+          {infoCol.mounted && active && (
+            <div ref={infoCol.outer as React.RefObject<HTMLDivElement>} className="flex shrink-0">
+              <InfoPanel ws={active} />
+            </div>
+          )}
+        </Stage>
       </div>
 
       <StatusBar />
@@ -291,10 +310,8 @@ export function App(): React.JSX.Element {
       <div className="absolute top-2 left-3 z-20">
         <TopControls />
       </div>
-      {/* Giữa cửa sổ, không theo cột trái; chuột đi xuyên qua để vẫn kéo được cửa sổ ở đây. */}
-      <div data-app-mark className="pointer-events-none absolute top-0 left-1/2 grid h-11 -translate-x-1/2 place-items-center">
-        <AppMark size={22} />
-      </div>
+      <WindowCorner />
+      <DropHint label={t('dock.dropSide')} />
       <ZoomHud />
 
       {/* Trước các hộp thoại khác: agent hỏi lúc đang mở Cài đặt thì hộp hỏi nằm trên. */}

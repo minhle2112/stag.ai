@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, protocol, safeStorage, screen, session, shell, Tray, utilityProcess } from 'electron'
-import { IPC } from '@shared/ipc'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, powerMonitor, protocol, safeStorage, screen, session, shell, Tray, utilityProcess } from 'electron'
+import { IPC, type PaneDrag, type PaneOpen } from '@shared/ipc'
 import { AdapterService } from './adapters'
 import { AgentService } from './agents'
 import { ExternalAdapterStore } from './externalAdapters'
@@ -56,9 +56,12 @@ import { CLI_USAGE_IDS, type CliUsageId } from '@shared/cliUsage'
 import { CliLoginService, registerCliLoginIpc } from './cliLogin'
 import { autoUpdater } from 'electron-updater'
 import { registerUpdaterIpc, Updater } from './updater'
+import { RELEASES_API } from '@shared/update'
 import { registerThemeIpc, ThemeService } from './theme'
 import { WINDOW_BG } from '@shared/theme'
 import { homedir } from 'node:os'
+import { GRAB, TabDrag } from './tabDrag'
+import { addPaneWindow, mainWindow, paneKey, paneWindow, paneWindows, setMainWindow } from './appWindows'
 import { AppContents, guardAppSession, guardIpc, guardOtherSession, isAppFrame, type AppPage } from './appSecurity'
 import { getLocale, localeFromSystem, setLocale, t, type Locale, type PlainKey } from '@shared/i18n'
 
@@ -190,6 +193,12 @@ const cliLogin = new CliLoginService({
   changed: (id, s) => send(IPC.cliLoginChanged, id, s)
 })
 const updater = new Updater({
+  current: () => app.getVersion(),
+  releases: async () => {
+    const r = await net.fetch(RELEASES_API, { headers: { accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(15_000) })
+    if (!r.ok) throw new Error(`GitHub ${r.status}`)
+    return r.json()
+  },
   source: () => autoUpdater,
   changed: (s) => send(IPC.updateChanged, s),
   quit: (install) => requestQuit(install)
@@ -444,10 +453,6 @@ function trayIconPath(): string {
   return app.isPackaged ? join(process.resourcesPath, 'icons', 'tray.png') : join(app.getAppPath(), 'resources', 'icons', 'tray.png')
 }
 
-function mainWindow(): BrowserWindow | undefined {
-  return BrowserWindow.getAllWindows()[0]
-}
-
 function showWindow(): void {
   const win = mainWindow()
   // Mở app lần nữa trong lúc đang khởi động: cửa sổ sẽ được tạo khi xong (tạo sớm thì IPC chưa đăng ký).
@@ -456,6 +461,8 @@ function showWindow(): void {
     return
   }
   if (win.isMinimized()) win.restore()
+  // Cửa sổ riêng ẩn cùng cửa sổ chính khi thu xuống khay.
+  for (const w of paneWindows()) if (!w.isVisible()) w.showInactive()
   win.show()
   win.focus()
 }
@@ -563,12 +570,10 @@ async function requestQuit(install?: () => void): Promise<void> {
   app.quit()
 }
 
-function createWindow(): void {
+/** Cài đặt chung của cửa sổ chính và cửa sổ riêng. */
+function appWindow(size: Electron.BrowserWindowConstructorOptions, hash = ''): BrowserWindow {
   const win = new BrowserWindow({
-    width: 1440,
-    height: 900,
-    minWidth: 960,
-    minHeight: 600,
+    ...size,
     show: false,
     backgroundColor: WINDOW_BG[theme.get().theme],
     title: 'stag.ai',
@@ -586,21 +591,7 @@ function createWindow(): void {
 
   appContents.add(win.webContents)
   win.once('ready-to-show', () => win.show())
-  browser.attachWindow(win)
-  // Renderer tải lại / chết giữa lúc đang nói: không còn ai báo "xong" → gỡ Esc toàn hệ thống, ẩn ô nổi, bỏ chạy nền.
-  const resetVoice = (): void => {
-    globalVoice.setActive(false)
-    void overlay.update({ phase: 'idle' })
-    for (const w of BrowserWindow.getAllWindows()) w.webContents.setBackgroundThrottling(true)
-  }
-  win.webContents.on('did-start-loading', resetVoice)
-  win.webContents.on('render-process-gone', resetVoice)
-  win.webContents.on('did-finish-load', () => {
-    const factor = settings.general().zoom / 100
-    win.webContents.setZoomFactor(factor)
-  })
-  // Người dùng vừa đổi sáng / tối trong Cài đặt của Windows rồi quay lại app.
-  win.on('focus', () => theme.refreshWindows())
+  win.webContents.on('did-finish-load', () => win.webContents.setZoomFactor(settings.general().zoom / 100))
   // Ctrl + cuộn khi con trỏ ở trên iframe: trang app không nhận được sự kiện, chỉ có báo hiệu này.
   // Kèm chỗ con trỏ: trang app cũng không biết chuột đang ở đâu trong iframe.
   win.webContents.on('zoom-changed', (_e, dir) => {
@@ -611,23 +602,6 @@ function createWindow(): void {
   // Nút phóng to / thu về ở thanh tiêu đề đổi biểu tượng theo trạng thái cửa sổ.
   win.on('maximize', () => win.webContents.send(IPC.winMaximized, true))
   win.on('unmaximize', () => win.webContents.send(IPC.winMaximized, false))
-
-  // Bấm ×: thu xuống khay (agent vẫn chạy) hoặc thoát hẳn (hỏi lại nếu còn phiên chạy).
-  win.on('close', (e) => {
-    if (quitting) return
-    e.preventDefault()
-    if (settings.general().closeAction === 'tray' && tray) {
-      win.hide()
-      if (!toldTray) {
-        toldTray = true
-        notifier.info(t('app.notify.trayTitle'), t('app.notify.trayBody'))
-      }
-      return
-    }
-    void requestQuit()
-  })
-  // Windows đăng xuất / tắt máy: không chặn đóng cửa sổ; ghi nốt dữ liệu, dừng phiên.
-  win.on('session-end', onSessionEnd)
 
   // Link ngoài mở bằng trình duyệt hệ thống, không mở cửa sổ Electron mới.
   // Chỉ http(s)/mailto: link trong note của vault có thể là `file:` hay giao thức lạ.
@@ -650,10 +624,131 @@ function createWindow(): void {
     if (!/^(stag-plugin:|about:(srcdoc|blank))/i.test(e.url)) e.preventDefault()
   })
   if (process.env.ELECTRON_RENDERER_URL) {
-    win.loadURL(process.env.ELECTRON_RENDERER_URL)
+    win.loadURL(`${process.env.ELECTRON_RENDERER_URL}${hash && `#${hash}`}`)
   } else {
-    win.loadFile(join(__dirname, '../renderer/index.html'))
+    win.loadFile(join(__dirname, '../renderer/index.html'), hash ? { hash } : undefined)
   }
+  return win
+}
+
+function createWindow(): void {
+  const win = appWindow({ width: 1440, height: 900, minWidth: 960, minHeight: 600 })
+  setMainWindow(win)
+  browser.attachWindow(win)
+  // Renderer tải lại / chết giữa lúc đang nói: không còn ai báo "xong" → gỡ Esc toàn hệ thống, ẩn ô nổi, bỏ chạy nền.
+  const resetVoice = (): void => {
+    globalVoice.setActive(false)
+    void overlay.update({ phase: 'idle' })
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.setBackgroundThrottling(true)
+  }
+  win.webContents.on('did-start-loading', resetVoice)
+  win.webContents.on('render-process-gone', resetVoice)
+  // Người dùng vừa đổi sáng / tối trong Cài đặt của Windows rồi quay lại app.
+  win.on('focus', () => theme.refreshWindows())
+
+  // Bấm ×: thu xuống khay (agent vẫn chạy) hoặc thoát hẳn (hỏi lại nếu còn phiên chạy).
+  win.on('close', (e) => {
+    if (quitting) return
+    e.preventDefault()
+    if (settings.general().closeAction === 'tray' && tray) {
+      win.hide()
+      for (const w of paneWindows()) w.hide()
+      if (!toldTray) {
+        toldTray = true
+        notifier.info(t('app.notify.trayTitle'), t('app.notify.trayBody'))
+      }
+      return
+    }
+    void requestQuit()
+  })
+  // Windows đăng xuất / tắt máy: không chặn đóng cửa sổ; ghi nốt dữ liệu, dừng phiên.
+  win.on('session-end', onSessionEnd)
+}
+
+/** Cỡ nhỏ nhất của cửa sổ riêng. */
+const PANE_MIN = { width: 420, height: 320 }
+/** Cửa sổ riêng treo thì đóng luôn sau chừng này kể từ lúc bấm ×. */
+const PANE_CLOSE_MS = 2000
+
+/** Góc cửa sổ riêng sao cho tab nằm dưới con trỏ `at`, không ra khỏi màn hình đó. */
+function paneAt(at: { x: number; y: number }, width: number, height: number): { x: number; y: number } {
+  const area = screen.getDisplayNearestPoint(at).workArea
+  const near = (v: number, lo: number, room: number): number => Math.round(Math.max(lo, Math.min(v, lo + Math.max(0, room))))
+  return { x: near(at.x - GRAB.x, area.x, area.width - width), y: near(at.y - GRAB.y, area.y, area.height - height) }
+}
+
+/** Cửa sổ riêng cho tab khung bên, mở ngay cạnh chỗ tab vừa đứng, hoặc dưới con trỏ nếu tab được kéo ra. Đóng nó là đóng các tab trong đó. */
+function openPaneWindow({ wsId, id, rect, at: drop }: PaneOpen): void {
+  const main = mainWindow()
+  if (!main || !/^[\w-]+$/.test(wsId) || !/^[\w-]+$/.test(id) || paneWindow(paneKey(wsId, id))) return
+  const z = settings.general().zoom / 100
+  const at = main.getContentBounds()
+  const area = (drop ? screen.getDisplayNearestPoint(drop) : screen.getDisplayMatching(at)).workArea
+  const width = Math.min(area.width, Math.max(PANE_MIN.width, Math.round(rect.width * z)))
+  const height = Math.min(area.height, Math.max(PANE_MIN.height, Math.round(rect.height * z)))
+  const near = (v: number, lo: number, room: number): number => Math.round(Math.max(lo, Math.min(v, lo + room)))
+  const win = appWindow(
+    { width, height, minWidth: PANE_MIN.width, minHeight: PANE_MIN.height, ...(drop ? paneAt(drop, width, height) : { x: near(at.x + rect.x * z - 48, area.x, area.width - width), y: near(at.y + rect.y * z + 48, area.y, area.height - height) }) },
+    `pane=${wsId}|${id}`
+  )
+  addPaneWindow(paneKey(wsId, id), win)
+  browser.watchWindow(win)
+  const end = (): void => {
+    if (win.isDestroyed()) return
+    browser.leaveWindow(win)
+    win.destroy()
+  }
+  let closing = false
+  let force: NodeJS.Timeout | undefined
+  paneAnswers.set(win, (answer) => {
+    clearTimeout(force)
+    if (answer === 'stay') closing = false
+    else if (answer !== 'wait') end()
+  })
+  win.on('close', (e) => {
+    if (quitting) return
+    e.preventDefault()
+    if (closing) return
+    closing = true
+    // Giao diện của nó hỏi nếu còn terminal chạy, đóng các tab, lưu nốt chữ đang sửa rồi mới gọi paneClose.
+    win.webContents.send(IPC.paneClosing)
+    force = setTimeout(end, PANE_CLOSE_MS)
+  })
+  win.webContents.on('render-process-gone', end)
+  win.on('closed', () => {
+    if (!quitting) mainWindow()?.webContents.send(IPC.paneClosed, wsId, id)
+  })
+}
+
+const paneAnswers = new WeakMap<BrowserWindow, (answer?: 'wait' | 'stay') => void>()
+const tabDrag = new TabDrag(() => theme.get().theme)
+
+function registerPaneIpc(): void {
+  ipcMain.handle(IPC.paneOpen, (_e, p: PaneOpen) => openPaneWindow(p))
+  ipcMain.on(IPC.paneFocus, (_e, wsId: string, id: string | null) => {
+    const win = id === null ? mainWindow() : paneWindow(paneKey(wsId, id))
+    if (!win) return
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+  })
+  ipcMain.on(IPC.paneClose, (e, answer?: 'wait' | 'stay') => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    if (win) paneAnswers.get(win)?.(answer)
+  })
+  ipcMain.on(IPC.paneDrag, (e, d: PaneDrag | null) => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    if (win) tabDrag.move(win, d)
+  })
+  ipcMain.handle(IPC.paneDrop, () => tabDrag.drop())
+  ipcMain.on(IPC.paneMove, (e, at: { x: number; y: number }) => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    if (!win || win === mainWindow()) return
+    if (win.isMaximized()) win.unmaximize()
+    const { width, height } = win.getBounds()
+    const { x, y } = paneAt(at, width, height)
+    win.setBounds({ x, y, width, height })
+  })
 }
 
 app.whenReady().then(async () => {
@@ -686,10 +781,11 @@ app.whenReady().then(async () => {
   registerThemeIpc(theme)
   browser.themeToggle = () => void theme.toggle()
   browser.hotkeys = () => settings.get().app.hotkeys
-  browser.shortcut = (id) => {
+  browser.shortcut = (id, win) => {
     // Trả con trỏ về cửa sổ app: khung sắp đổi sang tab khác hoặc đóng.
-    mainWindow()?.webContents.focus()
-    send(IPC.browserShortcut, id)
+    const to = (win && !win.isDestroyed() ? win : mainWindow())?.webContents
+    to?.focus()
+    to?.send(IPC.browserShortcut, id)
   }
   await step('app.startup.step.adapters', () => external.load())
   await step('app.startup.step.secrets', () => secrets.load())
@@ -820,6 +916,7 @@ app.whenReady().then(async () => {
       { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }] }
     ])
   )
+  registerPaneIpc()
   initDone = true
   createWindow()
   warnRecoveredFiles()

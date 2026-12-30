@@ -96,7 +96,7 @@ export default {
   'moreLines': '+{count} dòng nữa…',
   'moreFiles': '+{count} file khác',
   'copyAnswer': 'Chép câu trả lời',
-  'answering': 'Đang trả lời…',
+  'askSide': 'Hỏi trong side chat',
 
   // Composer
   'composer.pasteFailed': 'Không đọc được ảnh vừa dán',

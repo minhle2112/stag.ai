@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { AdapterId, AgentKind } from '@shared/types'
+import { askMain, PANE } from '../paneWindow'
 
 /** Màn hình chính, chọn ở thanh icon bên trái. `plugin:<id>/<slot>` = trang riêng của plugin (slot page). */
 export type MainTab = 'agents' | 'vault' | 'log' | `plugin:${string}`
@@ -141,7 +142,7 @@ interface UiState {
 export const useUi = create<UiState>((set, get) => ({
   settings: null,
   settingsFocus: null,
-  openSettings: (section = 'general', focus) => set({ settings: section, settingsFocus: focus ?? null }),
+  openSettings: (section = 'general', focus) => (PANE ? void askMain({ type: 'settings', section, focus }) : set({ settings: section, settingsFocus: focus ?? null })),
   closeSettings: () => set({ settings: null, settingsFocus: null }),
   tab: 'agents',
   panes: readPanes(),

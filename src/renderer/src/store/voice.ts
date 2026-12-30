@@ -6,6 +6,7 @@ import { MicCapture } from '../voice/capture'
 import { pasteIntoTerminal, terminalText } from '../terminals'
 import { useAgents } from './agents'
 import { dockNow } from './dock'
+import { PANE } from '../paneWindow'
 import { useSettings } from './settings'
 import { fetchThenListen } from './sync'
 import { useWorkspaces } from './workspaces'
@@ -360,6 +361,8 @@ export function insertVoice(text = useVoice.getState().text, send = false): void
 // ---------- V4: gõ vào ứng dụng khác (phím tắt toàn hệ thống) ----------
 
 window.stag.voice.onGlobal((action) => {
+  // Mọi cửa sổ đều nhận phím này: chỉ cửa sổ chính thu âm.
+  if (PANE) return
   const v = useVoice.getState()
   const outside = v.target !== null && v.target.agentId === null
   if (action === 'cancel') return void (outside && cancelVoice())

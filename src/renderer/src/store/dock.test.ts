@@ -5,10 +5,11 @@ const st = vi.hoisted(() => {
   const mem = new Map<string, string>()
   const g = globalThis as Record<string, unknown>
   g.localStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) }
-  const s = { web: { tabs: [] as Array<{ id: string }>, activeTabId: null as string | null }, agents: [] as Array<{ id: string; kind: string }>, running: {} as Record<string, boolean>, open: false, calls: [] as string[] }
+  const s = { web: { tabs: [] as Array<{ id: string; opener?: string }>, activeTabId: null as string | null }, agents: [] as Array<{ id: string; kind: string }>, running: {} as Record<string, boolean>, open: false, calls: [] as string[], drop: { to: null, at: { x: 7, y: 8 } } as { to: null | 'new' | { panel: string }; at: object } }
   g.window = {
     stag: {
       chat: { sideClose: async (id: string) => void s.calls.push(`sideClose ${id}`) },
+      pane: { drop: async () => s.drop, open: async (p: { id: string; rect: object }) => void s.calls.push(`open ${p.id} ${Object.values(p.rect).join()}`), focus: (_w: string, id: string | null) => void s.calls.push(`focus ${id}`) },
       browser: {
         activate: (_w: string, id: string) => (s.calls.push(`activate ${id}`), (s.web.activeTabId = id)),
         closeTab: async (_w: string, id: string) => void (s.web.tabs = s.web.tabs.filter((t) => t.id !== id)),
@@ -30,9 +31,10 @@ vi.mock('./agents', () => ({
 vi.mock('./browser', () => ({ useBrowser: { getState: () => ({ byWs: { w: st.web }, load: async () => {} }) } }))
 vi.mock('./ui', () => ({ useUi: { getState: () => ({ setDockOpen: (o: boolean) => void (st.open = o), dockOpen: () => st.open }) } }))
 vi.mock('./chat', () => ({ useChat: { getState: () => ({ ensure: () => {}, clearError: () => {}, send: async (id: string, text: string) => void st.calls.push(`send ${id} ${text}`) }) } }))
+vi.mock('../terminals', () => ({ leaveTerminal: () => {}, focusTerminal: () => {} }))
 vi.mock('./workspaces', () => ({ useWorkspaces: { getState: () => ({ activeId: 'w' }) } }))
 
-import { closeHalf, closePane, dockNow, movePane, openFile, openPane, openSide, openType, setFile, setSplitRatio, sideOf, splitFiles, toggleType, useDock, wantsFocus } from './dock'
+import { closeHalf, closePane, closePanes, closeWindow, dockNow, dropTab, keepTab, movePane, openFile, openPane, openSide, openType, panelsNow, pickFile, popIn, popOut, readDock, setFile, setFileTree, setSplitRatio, sideOf, splitFiles, toggleType, useDock, wantsFocus } from './dock'
 
 const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 
@@ -43,6 +45,185 @@ beforeEach(() => {
   st.running = {}
   st.open = false
   st.calls = []
+})
+
+describe('cửa sổ riêng', () => {
+  const at = () => panelsNow('w').map((v) => `${v.id === 'side' ? 'side' : 'win'}: ${v.keys.join(' ')} [${v.active}]`)
+  const rect = { x: 1, y: 2, width: 3, height: 4 } as DOMRect
+  const win = (): string => panelsNow('w').at(-1)!.id
+
+  it('tách tab: khung bên sang tab cạnh; tách tab cuối thì khung bên đóng', () => {
+    openFile('w', 'a.ts')
+    openPane('w', 'changes')
+    popOut('w', 'changes', rect)
+    expect(at()).toEqual(['side: files:1 [files:1]', 'win: changes [changes]'])
+    expect(st.calls).toEqual([`open ${win()} 1,2,3,4`])
+    expect(st.open).toBe(true)
+    popOut('w', 'files:1', rect)
+    expect(at()[0]).toBe('side:  [null]')
+    expect(st.open).toBe(false)
+  })
+
+  it('mở tab đang ở cửa sổ riêng: đưa cửa sổ đó lên, không mở khung bên; máy tự mở thì chỉ chọn tab', () => {
+    openFile('w', 'a.ts')
+    popOut('w', 'files:1', rect)
+    openPane('w', 'changes')
+    st.open = false
+    st.calls = []
+    openFile('w', 'A.ts', 9)
+    expect([st.calls, st.open]).toEqual([[`focus ${win()}`], false])
+    st.calls = []
+    openPane('w', 'files:1', true)
+    expect(st.calls).toEqual([])
+    // Tab mới vẫn vào khung bên.
+    openPane('w', 'computer')
+    expect(at()).toEqual(['side: changes computer [computer]', 'win: files:1 [files:1]'])
+  })
+
+  it('bấm trong cây một file đang mở ở cửa sổ riêng: sang cửa sổ đó, không mở bản thứ hai', () => {
+    openFile('w', 'a.ts')
+    popOut('w', 'files:1', rect)
+    openType('w', 'files')
+    const mine = panelsNow('w')[0].active!
+    st.calls = []
+    pickFile('w', mine, 'A.ts')
+    expect(st.calls).toEqual([`focus ${win()}`])
+    expect(useDock.getState().byWs.w.files[mine].rel).toBeNull()
+  })
+
+  it('kéo tab ra: cửa sổ mới, sang cửa sổ riêng đang có, hoặc thả tại chỗ thì thôi', async () => {
+    openFile('w', 'a.ts')
+    openPane('w', 'changes')
+    openPane('w', 'computer')
+    st.drop.to = null
+    await dropTab('w', 'changes', rect)
+    expect(panelsNow('w')).toHaveLength(1)
+    st.drop.to = 'new'
+    await dropTab('w', 'changes', rect)
+    const id = win()
+    expect(st.calls.at(-1)).toMatch(/^open w/)
+    st.drop.to = { panel: id }
+    await dropTab('w', 'computer', rect)
+    expect(at()).toEqual(['side: files:1 [files:1]', 'win: changes computer [computer]'])
+    expect(st.calls.at(-1)).toBe(`focus ${id}`)
+  })
+
+  it('đóng cửa sổ riêng: đóng hết tab trong đó; terminal đang chạy thì hỏi một lần, thôi thì giữ nguyên', async () => {
+    st.agents.push({ id: 't1', kind: 'terminal' })
+    st.running = { t1: true }
+    openFile('w', 'a.ts')
+    openPane('w', 'changes')
+    popOut('w', 'changes', rect)
+    const id = win()
+    st.drop.to = { panel: id }
+    openPane('w', 'term:t1')
+    await dropTab('w', 'term:t1', rect)
+    const ask = vi.fn(() => false)
+    ;(globalThis as unknown as { window: { confirm: () => boolean } }).window.confirm = ask
+    expect(await closeWindow('w', id)).toBe(false)
+    expect(at()[1]).toBe('win: changes term:t1 [term:t1]')
+    ask.mockReturnValue(true)
+    expect(await closeWindow('w', id)).toBe(true)
+    expect(ask).toHaveBeenCalledTimes(2)
+    expect(st.agents.map((a) => a.id)).toEqual(['a1'])
+    popIn('w', id)
+    expect(at()).toEqual(['side: files:1 [files:1]'])
+  })
+
+  it('tab Files trống ở cửa sổ riêng không hứng file mở từ cửa sổ chính', () => {
+    openType('w', 'files')
+    popOut('w', panelsNow('w')[0].active!, rect)
+    openFile('w', 'b.ts')
+    expect(at()[0]).toMatch(/^side: files:\d \[/)
+    expect(Object.values(useDock.getState().byWs.w.files).map((f) => f.rel)).toEqual([null, 'b.ts'])
+  })
+
+  it('trả tab về: giữ tab đang xem ở khung bên, hoặc chuyển sang tab vừa về; gọi lại không sao', () => {
+    openPane('w', 'changes')
+    openPane('w', 'computer')
+    popOut('w', 'computer', rect)
+    const id = win()
+    popIn('w', id)
+    expect(at()).toEqual(['side: changes computer [changes]'])
+    popIn('w', id)
+    popOut('w', 'computer', rect)
+    popIn('w', win(), true)
+    expect(at()).toEqual(['side: changes computer [computer]'])
+  })
+
+  it('trang web: mở từ trang nào thì cùng khung với trang đó, trang agent mở vào khung bên', async () => {
+    st.web = { tabs: [{ id: '1' }, { id: '2' }], activeTabId: '1' }
+    openPane('w', 'web:1')
+    popOut('w', 'web:2', rect)
+    expect(st.web.activeTabId).toBe('2')
+    st.web.tabs.push({ id: '3', opener: '2' }, { id: '4' })
+    st.web.activeTabId = '3'
+    expect(at()).toEqual(['side: web:1 web:4 [web:1]', 'win: web:2 web:3 [web:3]'])
+    await closePane('w', 'web:2')
+    await closePane('w', 'web:3')
+    expect(at()).toEqual(['side: web:1 web:4 [web:1]'])
+  })
+
+  it('tab cửa sổ này chưa biết thì giữ lại, không ghi đè mất', () => {
+    openPane('w', 'changes')
+    useDock.setState((s) => ({ byWs: { w: { ...s.byWs.w, panels: [...s.byWs.w.panels, { id: 'w1', order: ['term:moi'], active: 'term:moi' }] } } }))
+    openPane('w', 'computer')
+    expect(useDock.getState().byWs.w.panels[1]).toEqual({ id: 'w1', order: ['term:moi'], active: 'term:moi' })
+    st.agents.push({ id: 'moi', kind: 'terminal' })
+    expect(at()[1]).toBe('win: term:moi [term:moi]')
+  })
+
+  it('đọc bản lưu: bản một khung, bản có cửa sổ riêng (tab về khung bên), bản hỏng', () => {
+    const files = { 'files:1': { rel: 'a' } }
+    expect(readDock(JSON.stringify({ w: { order: ['changes', 'side:a1', 'web:1'], active: 'side:a1', files } })).w).toEqual({ panels: [{ id: 'side', order: ['changes'], active: null }], files })
+    const two = { panels: [{ id: 'side', order: ['changes'], active: 'changes' }, { id: 'w1', order: ['files:1', 'web:1'], active: 'files:1' }], files }
+    expect(readDock(JSON.stringify({ w: two })).w.panels).toEqual([{ id: 'side', order: ['changes', 'files:1'], active: 'changes' }])
+    expect(readDock('{')).toEqual({})
+  })
+})
+
+describe('tab xem tạm', () => {
+  const files = () => useDock.getState().byWs.w.files
+
+  it('bấm file tiếp theo thì thay tại chỗ; giữ lại rồi thì mở tab tạm mới ngay cạnh', async () => {
+    await openType('w', 'files')
+    openPane('w', 'changes')
+    pickFile('w', 'files:1', 'a.ts')
+    pickFile('w', 'files:1', 'b.ts')
+    expect(files()['files:1']).toEqual({ rel: 'b.ts', preview: true })
+    keepTab('w', 'files:1')
+    pickFile('w', 'files:1', 'c.ts')
+    expect(dockNow('w')).toEqual({ keys: ['files:1', 'files:2', 'changes'], active: 'files:2' })
+    // Từ tab đã giữ: vào đúng tab tạm đang có.
+    pickFile('w', 'files:1', 'd.ts', 4)
+    expect([files()['files:2'].rel, files()['files:2'].goto?.line, files()['files:2'].preview]).toEqual(['d.ts', 4, true])
+    // File đang mở ở tab khác: sang tab đó.
+    pickFile('w', 'files:2', 'B.ts')
+    expect([dockNow('w').active, files()['files:2'].rel]).toEqual(['files:1', 'd.ts'])
+  })
+
+  it('mở từ hội thoại, chia đôi: không còn là tab tạm', async () => {
+    await openType('w', 'files')
+    pickFile('w', 'files:1', 'a.ts')
+    openFile('w', 'a.ts')
+    expect(files()['files:1'].preview).toBeUndefined()
+    pickFile('w', 'files:1', 'b.ts')
+    splitFiles('w', 'files:2')
+    expect(files()['files:2'].preview).toBeUndefined()
+    pickFile('w', 'files:2', 'c.ts')
+    expect([files()['files:2'].rel, files()['files:2'].split?.rel]).toEqual(['b.ts', 'c.ts'])
+  })
+
+  it('đóng nhiều tab: từ chối đóng terminal đang chạy thì dừng', async () => {
+    st.agents.push({ id: 't1', kind: 'terminal' })
+    st.running = { t1: true }
+    Object.assign(globalThis.window, { confirm: () => false })
+    openPane('w', 'changes')
+    openPane('w', 'computer')
+    movePane('w', 'computer', 9)
+    await closePanes('w', ['changes', 'term:t1', 'computer'])
+    expect(dockNow('w').keys).toEqual(['term:t1', 'computer'])
+  })
 })
 
 describe('khung bên', () => {
@@ -105,6 +286,15 @@ describe('khung bên', () => {
     splitFiles('w', 'files:1')
     closeHalf('w', 'files:1', 1)
     expect(tab()).toEqual({ rel: 'b.ts' })
+  })
+
+  it('cây file của tab mở trống: giữ nguyên khi chọn file, bỏ thì theo lựa chọn chung', () => {
+    openFile('w', 'a.ts')
+    setFileTree('w', 'files:1', true)
+    setFile('w', 'files:1', 'b.ts')
+    expect(useDock.getState().byWs.w.files['files:1']).toEqual({ rel: 'b.ts', tree: true })
+    setFileTree('w', 'files:1', undefined)
+    expect(useDock.getState().byWs.w.files['files:1']).toEqual({ rel: 'b.ts' })
   })
 
   it('kéo đổi thứ tự tab: tab đang xem không đổi, web và terminal kéo được như file', () => {

@@ -1,11 +1,11 @@
 // Sửa file chữ bằng tay ngay trong tab Files: cùng trình soạn với Vault (tự lưu, Ctrl+S, Ctrl+F, báo khi agent sửa chồng).
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Decoration, type DecorationSet, EditorView, lineNumbers, placeholder, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 import { Prec, RangeSetBuilder, type Extension } from '@codemirror/state'
 import type { FileEdit } from '@shared/files'
 import type { Workspace } from '@shared/types'
 import { t as tNow, useT } from '../../i18n'
-import { codeSpans, type CodeSpan } from '../preview/code'
+import { codeSpans, symbolsOf, type CodeSpan, type CodeSymbol } from '../preview/code'
 import { Note } from '../preview/previewers'
 import { previewKind } from '../preview/stacks'
 import { markdownSource } from '../vault/NoteEditor'
@@ -46,6 +46,25 @@ function codeColor(rel: string): Extension {
   )
 }
 
+/** Ngừng gõ chừng này thì tính lại cột cấu trúc. */
+const OUTLINE_MS = 250
+
+/** Báo cấu trúc file lúc mở và sau mỗi lần sửa. */
+const outlineOf = (rel: string, report: (symbols: CodeSymbol[], lines: number) => void): Extension =>
+  ViewPlugin.define((view) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const run = (): void => report(symbolsOf(view.state.doc.toString().split('\n'), rel), view.state.doc.lines)
+    run()
+    return {
+      update(u) {
+        if (!u.docChanged) return
+        clearTimeout(timer)
+        timer = setTimeout(run, OUTLINE_MS)
+      },
+      destroy: () => clearTimeout(timer)
+    }
+  })
+
 /** Code: cỡ chữ, số dòng, lề như khi xem, để bấm Sửa chữ không nhảy chỗ. */
 const codeLook = Prec.highest(
   EditorView.theme({
@@ -59,8 +78,24 @@ const codeLook = Prec.highest(
   })
 )
 
-export function FileEditor({ ws, rel, version, gone, onStatus, place, onPlace }: { ws: Workspace; rel: string; version: string; gone: boolean; onStatus: (s: EditorStatus | null) => void; place: EditorPlace | undefined; onPlace: (p: EditorPlace) => void }): React.JSX.Element | null {
+interface Props {
+  ws: Workspace
+  rel: string
+  version: string
+  gone: boolean
+  onStatus: (s: EditorStatus | null) => void
+  place: EditorPlace | undefined
+  onPlace: (p: EditorPlace) => void
+  seek: { line: number; at: number } | undefined
+  /** Đã nhảy tới `seek`. */
+  onSeen: () => void
+  onOutline: (symbols: CodeSymbol[], lines: number) => void
+}
+
+export function FileEditor({ ws, rel, version, gone, onStatus, place, onPlace, seek, onSeen, onOutline }: Props): React.JSX.Element | null {
   const t = useT()
+  const outline = useRef(onOutline)
+  outline.current = onOutline
   const [got, setGot] = useState<FileEdit | 'failed' | null>(null)
   useEffect(() => {
     let alive = true
@@ -79,6 +114,16 @@ export function FileEditor({ ws, rel, version, gone, onStatus, place, onPlace }:
   useEffect(() => {
     if (got !== 'failed' && got?.status === 'ok') setOpened(true)
   }, [got])
+  const ready = opened || (got !== null && got !== 'failed' && got.status === 'ok')
+  useEffect(() => {
+    if (ready && seek) onSeen()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, seek?.at])
+  // Không mở được để sửa: không có cấu trúc.
+  const shut = got !== null && !ready
+  useEffect(() => {
+    if (shut) outline.current([], 0)
+  }, [shut])
   if (got === null) return null
   const text = got !== 'failed' && got.status === 'ok' ? got.text : null
   if (text === null && !opened) return <Note>{got === 'failed' ? t('files.readFailed') : got.status === 'tooBig' ? t('files.tooBig') : got.status === 'missing' ? t('files.deleted') : t('files.notEditable')}</Note>
@@ -86,10 +131,11 @@ export function FileEditor({ ws, rel, version, gone, onStatus, place, onPlace }:
     <SourceEditor
       disk={text}
       write={(next, base) => window.stag.files.write(ws.id, rel, next, base)}
-      extensions={() => [...(previewKind(rel) === 'markdown' ? markdownSource() : [lineNumbers(), codeColor(rel), codeLook]), placeholder(tNow('files.emptyFile'))]}
+      extensions={() => [...(previewKind(rel) === 'markdown' ? markdownSource() : [lineNumbers(), codeColor(rel), codeLook]), outlineOf(rel, (s, n) => outline.current(s, n)), placeholder(tNow('files.emptyFile'))]}
       onStatus={onStatus}
       place={place}
       onPlace={onPlace}
+      seek={seek}
     />
   )
 }

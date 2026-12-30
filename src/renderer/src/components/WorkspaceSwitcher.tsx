@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { Workspace } from '@shared/types'
 import { useAgents } from '../store/agents'
 import { useBoard } from '../store/board'
@@ -138,6 +139,13 @@ function WorkspaceMenu({
     list.current?.querySelector('[data-act="1"]')?.scrollIntoView({ block: 'nearest' })
   }, [act])
 
+  // Trang web ở khung bên là view gốc nằm đè lên HTML, thay bằng ảnh trong lúc menu mở.
+  useLayoutEffect(() => {
+    const ui = useUi.getState()
+    ui.modalOpened()
+    return () => ui.modalClosed()
+  }, [])
+
   const close = (): void => {
     onClose()
     anchor.current?.focus()
@@ -158,7 +166,7 @@ function WorkspaceMenu({
     if (window.confirm(t('shell.side.removeAsk', { name: ws.name }))) void useWorkspaces.getState().remove(ws.id)
   }
 
-  return (
+  return createPortal(
     <>
       <div className="no-drag fixed inset-0 z-40" onClick={close} onContextMenu={(e) => (e.preventDefault(), close())} />
       <div
@@ -287,6 +295,7 @@ function WorkspaceMenu({
           </div>
         </div>
       </div>
-    </>
+    </>,
+    document.body
   )
 }

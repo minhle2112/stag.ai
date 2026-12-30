@@ -145,7 +145,8 @@ export function RowBlock({
   sub,
   htmlFor,
   children,
-  disabled
+  disabled,
+  action
 }: {
   label: ReactNode
   desc?: ReactNode
@@ -153,6 +154,8 @@ export function RowBlock({
   htmlFor?: string
   children: ReactNode
   disabled?: boolean
+  /** Nút ở cuối dòng nhãn. */
+  action?: ReactNode
 }): React.JSX.Element {
   const tip = typeof desc === 'string' ? desc : undefined
   return (
@@ -162,6 +165,7 @@ export function RowBlock({
           {label}
         </label>
         {tip && <InfoTip text={tip} />}
+        {action && <div className="ml-auto flex shrink-0 items-center">{action}</div>}
       </div>
       {desc && !tip && <div className="mt-0.5 text-[12px] leading-snug text-dim">{desc}</div>}
       {sub && <div className="mt-0.5 text-[12px] leading-snug text-dim">{sub}</div>}

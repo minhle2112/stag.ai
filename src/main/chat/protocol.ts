@@ -336,8 +336,8 @@ export class ChatModel {
   }
 
   /** Dòng tổng kết một lượt cũ (nạp lịch sử). */
-  addPastTurn(durationMs: number): ChatItem {
-    const item: ChatItem = { kind: 'turn', id: `t-${++this.seq}`, at: this.now(), durationMs, outcome: 'success' }
+  addPastTurn(durationMs: number, at = this.now()): ChatItem {
+    const item: ChatItem = { kind: 'turn', id: `t-${++this.seq}`, at, durationMs, outcome: 'success' }
     this.put(item)
     return item
   }
@@ -355,7 +355,12 @@ export class ChatModel {
 
   /** Có lượt đang chạy (không tính agent con / lệnh nền chạy tiếp sau khi hết lượt). */
   get inTurn(): boolean {
-    return this.turnStartedAt !== null
+    return this.turnStart !== null
+  }
+
+  /** Lúc lượt đang chạy bắt đầu (epoch ms), null = không có lượt. */
+  get turnStart(): number | null {
+    return this.turnStartedAt
   }
 
   /** Thẻ vừa được trả lời / huỷ: hết thẻ chờ thì về bận, hoặc rảnh nếu thẻ là của agent con chạy nền ngoài lượt. */
@@ -1026,7 +1031,8 @@ export class ChatModel {
     if (this.window && this.window.model === this.state.model) size = this.window.size
     const started = this.turnStartedAt
     this.turnStartedAt = null
-    const durationMs = num(ev.duration_ms) ?? (started ? Date.now() - started : 0)
+    // CLI không tính lúc nó khởi động: lấy số lớn hơn, để dòng cuối lượt không nhỏ hơn số giây vừa đếm trên màn hình.
+    const durationMs = Math.max(num(ev.duration_ms) ?? 0, started ? Date.now() - started : 0)
     const failed = ev.is_error === true || sub.startsWith('error')
     const interrupted = failed && (this.interruptAsked || /interrupt/i.test(str(ev.result) + str(ev.terminal_reason)))
     this.interruptAsked = false

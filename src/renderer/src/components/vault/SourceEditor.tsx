@@ -36,6 +36,8 @@ interface Props {
   /** Chỗ mở ra: dòng (từ 1, có phần lẻ) ở mép trên và con trỏ. Chỉ đọc một lần lúc dựng. */
   place?: EditorPlace
   onPlace?: (p: EditorPlace) => void
+  /** Đưa con trỏ tới một dòng; `at` đổi mỗi lần yêu cầu. */
+  seek?: { line: number; at: number }
 }
 
 export interface EditorPlace {
@@ -131,7 +133,7 @@ function scrollToLine(v: EditorView, line: number): void {
  * Ctrl+S lưu ngay, rời file thì lưu nốt. Ai đó sửa file cùng lúc → không ghi đè, hỏi người dùng (editSync.ts).
  * Trạng thái lưu báo lên qua `onStatus` (hiện ở thanh đầu); ở đây chỉ còn thanh xung đột / lỗi.
  */
-export function SourceEditor({ disk, write, extensions, onStatus, place, onPlace }: Props): React.JSX.Element {
+export function SourceEditor({ disk, write, extensions, onStatus, place, onPlace, seek }: Props): React.JSX.Element {
   const t = useT()
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
@@ -273,6 +275,16 @@ export function SourceEditor({ disk, write, extensions, onStatus, place, onPlace
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Sau effect dựng trình soạn: nhảy được cả ngay khi vừa mở.
+  useEffect(() => {
+    const v = view.current
+    if (!v || !seek) return
+    const pos = v.state.doc.line(Math.max(1, Math.min(seek.line, v.state.doc.lines))).from
+    v.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) })
+    v.focus()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- chỉ khi có yêu cầu mới
+  }, [seek?.at])
 
   // File trên đĩa đổi (Obsidian, agent, hoặc chính lần lưu của mình).
   useEffect(() => {

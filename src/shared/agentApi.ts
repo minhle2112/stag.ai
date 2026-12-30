@@ -1,7 +1,7 @@
 // Agent API (agent điều khiển app thay người dùng, xem vault "Agent API"): kiểu dữ liệu + kiểm tra dùng chung main / renderer.
 
 import { MODEL_RE } from './settings'
-import type { Agent, AgentKind, CliAdapterId, PermissionMode } from './types'
+import type { Agent, AgentKind, AgentRun, CliAdapterId, PermissionMode } from './types'
 import { uiName } from './i18n/uiNames'
 import type { ComputerAsk } from './computer'
 
@@ -123,6 +123,8 @@ export type AgentApiEvent =
   | { type: 'open'; workspaceId: string; agentId: string; nearAgentId: string | null }
   /** Agent đã bị xoá ở main: bỏ khỏi giao diện. */
   | { type: 'removed'; workspaceId: string; agentId: string }
+  /** Phiên vừa được một cửa sổ khác của app mở. */
+  | { type: 'started'; workspaceId: string; run: AgentRun }
 
 /** Tin nhắn agent gửi agent khác dài tối đa chừng này. */
 export const MESSAGE_MAX = 4000

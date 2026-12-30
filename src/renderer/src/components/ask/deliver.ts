@@ -7,6 +7,7 @@ import { useAgents, type WorkspaceAgents } from '../../store/agents'
 import { useBoard } from '../../store/board'
 import { useChatUi } from '../../store/chatUi'
 import { say } from '../../store/session'
+import { askMain, PANE } from '../../paneWindow'
 import { pasteIntoTerminal } from '../../terminals'
 import { quoteImages, quoteRef, withQuotes, type Quoted } from '../chat/quotes'
 
@@ -56,6 +57,8 @@ export type Delivered = 'added' | 'sent' | 'approval' | 'failed'
 
 /** `now`: gửi luôn (ô chat chưa chạy thì tự mở phiên); adapter ngoài chưa chạy thì để sẵn trong ô giao việc. */
 export async function deliver(ws: Workspace, agent: Agent, p: Picked, note: string, now: boolean): Promise<Delivered> {
+  // Ô chat của agent nằm ở cửa sổ chính.
+  if (PANE) return ((await askMain({ type: 'deliver', wsId: ws.id, agentId: agent.id, args: [p, note, now] })) as Delivered | undefined) ?? 'failed'
   const place = p.rel ? quoteRef(pathFor(p.rel, ws.path, agentFolder(ws, agent)), p.from, p.to) : ''
   const q: Quoted = { text: p.text, ...(place ? { ref: p.at ? `${place} @ ${p.at}` : place } : {}), note, ...(p.picture ? { picture: p.picture } : {}) }
   const running = !!useAgents.getState().byWs[ws.id]?.running[agent.id]

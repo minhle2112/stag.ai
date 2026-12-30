@@ -1,4 +1,4 @@
-// Chuỗi giao diện tiếng Việt (nguồn), namespace `dock` (khung bên phải: dải tab, menu +). Tham số dạng {tên}.
+// Chuỗi giao diện tiếng Việt (nguồn), namespace `dock` (khung bên: dải tab, menu +, menu bố cục). Tham số dạng {tên}.
 export default {
   'changes': 'Thay đổi',
   'browser': 'Browser',
@@ -8,6 +8,19 @@ export default {
   'add': 'Tab mới',
   'info': 'Thông tin phiên',
   'toggle': 'Khung bên',
+  'more': 'Tab khác',
+  'keep': 'Giữ lại',
+  'closeOthers': 'Đóng các tab khác',
+  'closeRight': 'Đóng các tab bên phải',
+  'closeAll': 'Đóng tất cả',
+  'popOut': 'Mở trong cửa sổ mới',
+  'popIn': 'Đưa về cửa sổ chính',
+  'popInAll': 'Đưa tất cả về cửa sổ chính',
+  'dropSide': 'Chuyển vào khung bên',
+  'dropWindow': 'Chuyển vào cửa sổ này',
+  'closeWindowAsk': 'Đóng cửa sổ này? Terminal đang chạy sẽ bị tắt: {names}.',
+  'expand': 'Phóng to',
+  'collapse': 'Thu nhỏ',
   'side.tab': 'Side chat · {name}',
   'side.tip': 'Side chat của {name}\nHỏi thêm mà không chen vào việc agent đang làm',
   'side.empty': 'Hỏi thêm về hội thoại của {name}',

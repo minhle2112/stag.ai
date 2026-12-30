@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { Workspace } from '@shared/types'
 import { coalesce } from './sync'
+import { PANE } from '../paneWindow'
 
 const ACTIVE_KEY = 'stag.activeWorkspace'
 
@@ -47,7 +48,7 @@ export const useWorkspaces = create<WorkspaceState>((set, get) => ({
     const [items, settings] = await loadOnce('')
     // Settings → Chung: tắt "mở lại workspace lần trước" thì luôn vào workspace đầu danh sách.
     const saved = settings.app.general.reopenLastWorkspace ? readActive() : null
-    const activeId = items.some((w) => w.id === saved) ? saved : (items[0]?.id ?? null)
+    const activeId = PANE ? PANE.wsId : items.some((w) => w.id === saved) ? saved : (items[0]?.id ?? null)
     set({ items, activeId, loaded: true })
   },
   setActive(id) {

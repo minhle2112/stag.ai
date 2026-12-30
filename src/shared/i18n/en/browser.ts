@@ -7,8 +7,6 @@ const en: EnNamespace<typeof vi> = {
   'tab.close': 'Close tab',
   'tab.drivenBy': '{name} is in control',
   'pane.more': 'More',
-  'pane.collapse': 'Shrink pane',
-  'pane.expand': 'Expand pane',
   'pane.driving': 'is controlling this tab',
   'pane.releaseToKeep': 'Release to keep this width',
   'pane.resizeTip': 'Drag to resize · double-click to reset',

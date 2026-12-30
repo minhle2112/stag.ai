@@ -20,6 +20,8 @@ import type { ChatControl, ChatPermissionAnswer, ChatSendRequest } from '@shared
 import type { AdapterInstallRequest, AppMeta, InstalledAdapterPatch, AppSettingsPatch, BroadcastRequest, CreateAgentRequest, CreateProjectRequest, CreateWorkspaceRequest, GridLayout, OverrideLevel, SettingsOverridesPatch, StartAgentRequest, ViewRect, Workspace } from '@shared/types'
 import type { AdapterService } from './adapters'
 import type { AgentService } from './agents'
+import { paneWindows, toOthers } from './appWindows'
+import type { AgentApiEvent, AgentCreatedEvent } from '@shared/agentApi'
 import type { ExternalAdapterStore } from './externalAdapters'
 import { fileThumb } from './fileThumb'
 import { isRunnableFile, MEDIA_KEY, projectPath, readFileBytes, readFileText, statFiles } from './projectFiles'
@@ -72,6 +74,7 @@ export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents
   ipcMain.on(IPC.ptyResize, (_e, id: string, cols: number, rows: number) => ptys.resize(id, cols, rows))
   ipcMain.on(IPC.ptyKill, (_e, id: string) => ptys.kill(id))
   ipcMain.handle(IPC.ptyClipboard, () => terminalClipboard())
+  ipcMain.on(IPC.ptyReplay, (e, id: string) => e.sender.send(IPC.ptyReplayed, id, ptys.replay(id)))
 
   ipcMain.handle(IPC.wsList, () => workspaces.list())
   ipcMain.handle(IPC.wsPick, async (e) => {
@@ -98,6 +101,7 @@ export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents
   })
   ipcMain.handle(IPC.wsRemove, async (_e, id: string) => {
     const agentIds = (await agents.snapshot(id)).agents.map((a) => a.id)
+    for (const w of paneWindows(id)) w.close()
     await agents.removeWorkspace(id)
     await workspaces.remove(id)
     await settings.forget('agent', agentIds)
@@ -122,7 +126,12 @@ export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents
   ipcMain.handle(IPC.templatesOpen, async () => shell.openPath(await prepareUserTemplates()))
 
   ipcMain.handle(IPC.agentSnapshot, (_e, workspaceId: string) => agents.snapshot(workspaceId))
-  ipcMain.handle(IPC.agentCreate, (_e, req: CreateAgentRequest) => agents.create(req))
+  // Tab khung bên có thể nằm ở cửa sổ khác: báo các cửa sổ còn lại, cửa sổ vừa bấm tự biết.
+  ipcMain.handle(IPC.agentCreate, async (e, req: CreateAgentRequest) => {
+    const agent = await agents.create(req)
+    toOthers(e.sender, IPC.agentCreated, { agent, nearAgentId: null, open: false } satisfies AgentCreatedEvent)
+    return agent
+  })
   ipcMain.handle(IPC.agentStart, (e, req: StartAgentRequest) => agents.start(e.sender, req))
   ipcMain.handle(IPC.agentBroadcast, (_e, req: BroadcastRequest) => agents.broadcast(req))
   ipcMain.handle(IPC.vaultCleanIndex, (_e, workspaceId: unknown) => agents.cleanIndexNow(typeof workspaceId === 'string' ? workspaceId : null))
@@ -156,8 +165,10 @@ export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents
     await writeFile(r.filePath, text, 'utf8')
     return true
   })
-  ipcMain.handle(IPC.agentRemove, async (_e, agentId: string) => {
+  ipcMain.handle(IPC.agentRemove, async (e, agentId: string) => {
+    const wsId = agents.pluginView().find((v) => v.agent.id === agentId)?.agent.workspaceId
     await agents.remove(agentId)
+    if (wsId) toOthers(e.sender, IPC.agentApiEvent, { type: 'removed', workspaceId: wsId, agentId } satisfies AgentApiEvent)
     await settings.forget('agent', [agentId])
   })
   ipcMain.handle(IPC.agentLayout, (_e, workspaceId: string, layout: GridLayout, projectId?: string | null) => agents.saveLayout(workspaceId, layout, projectId))
@@ -183,11 +194,19 @@ export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents
   ipcMain.handle(IPC.browserForward, (_e, workspaceId: string, tabId: string) => browser.forward(workspaceId, tabId))
   ipcMain.handle(IPC.browserReload, (_e, workspaceId: string, tabId: string) => browser.reload(workspaceId, tabId))
   ipcMain.handle(IPC.browserZoomReset, (_e, workspaceId: string, tabId: string) => browser.zoomPage(workspaceId, tabId, 0))
-  ipcMain.on(IPC.browserBounds, (_e, workspaceId: string | null, rect: ViewRect | null) => browser.setBounds(workspaceId, rect))
+  ipcMain.on(IPC.browserBounds, (e, tabId: string, rect: ViewRect | null) => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    if (win) browser.setBounds(tabId, rect, win)
+  })
+  ipcMain.handle(IPC.browserStill, (_e, workspaceId: string, tabId: string) => browser.still(workspaceId, tabId))
   ipcMain.handle(IPC.browserAnswer, (_e, askId: string, allow: boolean) => browser.answer(askId, allow))
   ipcMain.handle(IPC.scopeAnswer, (_e, askId: string, allow: boolean) => board.answerScope(askId, allow))
   ipcMain.handle(IPC.taskDrop, (_e, workspaceId: string, taskId: string) => board.closeTask(ws(workspaceId), taskId, 'dropped'))
-  ipcMain.handle(IPC.agentRename, (_e, agentId: string, name: string) => agents.rename(agentId, name))
+  ipcMain.handle(IPC.agentRename, async (e, agentId: string, name: string) => {
+    const agent = await agents.rename(agentId, name)
+    toOthers(e.sender, IPC.agentApiEvent, { type: 'updated', agent } satisfies AgentApiEvent)
+    return agent
+  })
   ipcMain.handle(IPC.agentReorder, (_e, workspaceId: string, orderedIds: string[]) => agents.reorder(workspaceId, orderedIds))
   ipcMain.handle(IPC.browserDevTools, (_e, workspaceId: string, tabId: string) => browser.toggleDevTools(workspaceId, tabId))
   ipcMain.handle(IPC.devServerList, (_e, workspaceId: string) => dev.list(ws(workspaceId).id))

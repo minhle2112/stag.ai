@@ -42,6 +42,8 @@ export default {
   'a.changes': 'Mở / đóng Thay đổi',
   'a.web': 'Mở / đóng Trình duyệt',
   'a.files': 'Mở / đóng File',
+  'a.fileTree': 'Hiện / ẩn cây file trong tab File',
+  'a.expandPane': 'Phóng to / thu nhỏ khung bên',
   'a.terminal': 'Mở / đóng Terminal',
   'a.inspect': 'Bật / tắt Soi trang web',
   'a.ask': 'Hỏi agent về đoạn đang chọn',

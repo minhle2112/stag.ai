@@ -5,7 +5,7 @@ const en: EnNamespace<typeof vi> = {
   'empty': 'Open files appear here',
   'filter': 'Filter, or ? to search',
   'clear': 'Clear',
-  'collapse': 'Collapse folders',
+  'collapse': 'Collapse all folders',
   'showTree': 'Show file tree',
   'hideTree': 'Hide file tree',
   'resize': 'Resize',
@@ -13,7 +13,8 @@ const en: EnNamespace<typeof vi> = {
   'openDefault': 'Open with default app',
   'reveal': 'Show in Explorer',
   'copyPath': 'Copy path',
-  'source': 'Source',
+  'showOutline': 'Show outline',
+  'hideOutline': 'Hide outline',
   'preview': 'Preview',
   'deleted': 'File was deleted',
   'binary': 'Binary file',
@@ -50,7 +51,7 @@ const en: EnNamespace<typeof vi> = {
   'find.allN': 'Replace all ({n})',
   'find.done': { one: '{count} replaced', other: '{count} replaced' },
   'find.blocked': "Text can't be searched in this preview.",
-  'find.toSource': 'Search the source'
+  'find.toSource': 'Search in Edit'
 }
 
 export default en

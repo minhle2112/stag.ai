@@ -64,6 +64,14 @@ describe('symbolsOf', () => {
     ])
   })
 
+  it('tiêu đề markdown bỏ dấu định dạng; HTML lấy h1–h3', () => {
+    expect(symbolsOf(['# **Một** `x` [link](a.md)'], 'n.md').map((s) => s.name)).toEqual(['Một x link'])
+    expect(symbolsOf(['<body>', '<h1 class="a">Chào <b>bạn</b></h1>', '<header>x</header>', '  <h3>Ba</h3>'], 'a.html')).toEqual([
+      { line: 2, name: 'Chào bạn', depth: 0 },
+      { line: 4, name: 'Ba', depth: 2 }
+    ])
+  })
+
   it('python, sql, prisma; đuôi lạ không có cấu trúc', () => {
     expect(symbolsOf(['def f():', '    def g(): pass', 'class K:'], 'a.py').map((s) => s.name)).toEqual(['f', 'K'])
     expect(symbolsOf(['CREATE UNIQUE INDEX idx_a ON t(a);', 'alter table "orders" add x int;'], 'm.sql').map((s) => s.name)).toEqual(['idx_a', 'orders'])

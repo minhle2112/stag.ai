@@ -190,7 +190,7 @@ export interface CodeSymbol {
   /** Số dòng, từ 1. */
   line: number
   name: string
-  /** Mức lồng (chỉ tiêu đề markdown): 0, 1, 2. */
+  /** Mức lồng (chỉ tiêu đề markdown / HTML): 0, 1, 2. */
   depth: number
 }
 
@@ -201,6 +201,10 @@ const SYM_RS = /^(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:fn|struct|enum|trait|i
 const SYM_SQL = /^(?:ALTER|CREATE)\s+(?:OR\s+REPLACE\s+)?(?:UNIQUE\s+)?(?:TABLE|INDEX|VIEW|FUNCTION)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?"?([\w.]+)/i
 const SYM_PRISMA = /^(?:model|enum|type|datasource|generator)\s+(\w+)/
 const SYM_MD = /^(#{1,3})\s+(.+?)\s*#*\s*$/
+const SYM_HTML = /<h([1-3])\b[^>]*>(.*?)(?:<\/h\1>|$)/i
+
+/** Tiêu đề markdown bỏ dấu định dạng: `**a** [b](c)` → `a b`. */
+const plain = (s: string): string => s.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|__|`/g, '')
 
 const MAX_SYMBOLS = 500
 
@@ -217,7 +221,14 @@ export function symbolsOf(lines: readonly string[], rel: string): CodeSymbol[] {
       if (/^\s*(```|~~~)/.test(l)) fence = !fence
       if (fence) return
       const m = SYM_MD.exec(l)
-      if (m) push(i + 1, m[2], m[1].length - 1)
+      if (m) push(i + 1, plain(m[2]), m[1].length - 1)
+    })
+    return out
+  }
+  if (ext === 'html' || ext === 'htm') {
+    lines.forEach((l, i) => {
+      const m = SYM_HTML.exec(l)
+      if (m) push(i + 1, m[2].replace(/<[^>]*>/g, '').trim(), Number(m[1]) - 1)
     })
     return out
   }

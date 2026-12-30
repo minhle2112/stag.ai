@@ -128,7 +128,14 @@ export default {
   'about.update.checkBtn': 'Kiểm tra',
   'about.update.downloadBtn': 'Tải về',
   'about.update.installBtn': 'Khởi động lại và cài',
-  'about.update.whatsNew': 'Có gì mới',
+  'about.update.whatsNew': 'Có gì mới trong bản {version}',
+  'about.update.whatsNewMany': 'Có gì mới từ sau bản {version}',
+  'about.update.showNotes': 'Xem',
+  'about.update.hideNotes': 'Ẩn',
+  'about.update.notesLoading': 'Đang tải…',
+  'about.update.notesNone': 'Bản này không có ghi chú.',
+  'about.update.notesFailed': 'Không tải được ghi chú.',
+  'about.update.notesOpen': 'Đọc trên GitHub',
   'about.update.openPage': 'Mở trang tải',
 
   // Cấp cài đặt (levels.tsx)

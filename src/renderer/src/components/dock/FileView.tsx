@@ -8,13 +8,14 @@ import { CodeView, LINE_H } from '../preview/CodeView'
 import { DocxView, FontView, HtmlView, ImageView, Note, OtherView, PdfView, PptxView, SheetView, ZipView } from '../preview/previewers'
 import { extOf, fileUrl, previewKind } from '../preview/stacks'
 import { findHeadingEl } from '../vault/scroll'
-import { splitLines } from '../preview/code'
+import { splitLines, symbolsOf, type CodeSymbol } from '../preview/code'
 import { renderNote } from '../vault/markdown'
 import { NOTE_PROSE } from '../vault/noteProse'
 import type { EditorStatus } from '../vault/SourceEditor'
 import { FileEditor } from './FileEditor'
 import { resolveRel } from './fileSearch'
-import { lineScroller, type LinePlace } from './filePlace'
+import { carryMap } from '../../store/carry'
+import { lineScroller, showLine, type LinePlace } from './filePlace'
 import { usePoll } from './FileTree'
 import { mediaSavers, restoreMedia } from './mediaPlace'
 import { VideoView } from './VideoView'
@@ -27,7 +28,7 @@ const RESTORE_MS = 3000
 /** Chờ file bắt đầu hiện ra, tối đa chừng này (ổ mạng, Google Drive đọc chậm). */
 const WAIT_MS = 30_000
 
-/** File xem được cả bản hiển thị lẫn mã nguồn (nút chuyển trên thanh công cụ). */
+/** File có bản hiển thị riêng, khác chữ của nó: xem chữ thì vào Sửa. */
 export const hasSource = (rel: string): boolean => {
   const kind = previewKind(rel)
   return kind === 'markdown' || kind === 'html' || ['svg', 'csv', 'tsv'].includes(extOf(rel))
@@ -42,6 +43,9 @@ const places = new Map<string, LinePlace>()
 const scrolls = new Map<string, number>()
 /** Lần nhảy tới dòng đã làm, theo tab (không nhảy lại khi quay về tab). */
 const jumped = new Map<string, number>()
+carryMap('places', places)
+carryMap('scrolls', scrolls)
+carryMap('jumped', jumped)
 
 /** Nửa kia bị đóng / mở lại nên khung này đổi mã: mang theo chỗ đang đọc của file. */
 export function movePlace(wsId: string, from: string, to: string, rel: string): void {
@@ -58,28 +62,33 @@ export function FileView({
   ws,
   tabKey,
   rel,
-  source,
   editing,
   goto,
+  seek,
+  onOutline,
   onOpen,
   onStatus
 }: {
   ws: Workspace
   tabKey: string
   rel: string
-  source: boolean
   /** Sửa bằng tay thay vì xem. */
   editing: boolean
   goto: FileTab['goto']
+  /** Dòng vừa bấm ở cột cấu trúc. */
+  seek: FileTab['goto']
+  onOutline: (symbols: CodeSymbol[], lines: number) => void
   onOpen: (rel: string) => void
   onStatus: (s: EditorStatus | null) => void
 }): React.JSX.Element {
   const t = useT()
   const host = useRef<HTMLDivElement>(null)
   const { version, gone } = useVersion(host, ws.id, rel)
-  const kind = source ? 'text' : previewKind(rel)
+  const kind = previewKind(rel)
   const tab = `${ws.id}|${tabKey}`
   const jump = goto && jumped.get(tab) !== goto.at ? goto : undefined
+  const target = seek && !(jump && jump.at > seek.at) ? seek : jump
+  const seen = (): void => void (goto && jumped.set(tab, goto.at))
   const file = `${tab}|${rel}`
   const onScroll = useKeepScroll(host, file, editing ? 'edit' : kind, version, !!jump)
 
@@ -99,17 +108,24 @@ export function FileView({
   const percent = usePaneZoom((s) => (zoomKind ? s[zoomKind] : 100))
   const zoomed = percent === 100 ? undefined : { zoom: percent / 100 }
 
+  // Ảnh, PDF, trang HTML…: không có cột cấu trúc.
+  const plain = !editing && (gone || (kind !== 'text' && kind !== 'markdown'))
+  useEffect(() => {
+    if (plain) onOutline([], 0)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plain])
+
   const p = { ws, rel, version: version ?? '' }
   if (editing)
     return (
       <div ref={host} data-rel={rel} data-zoom={zoomKind} style={zoomed} className="h-full">
-        <FileEditor ws={ws} rel={rel} version={version ?? ''} gone={gone} onStatus={onStatus} place={places.get(file)} onPlace={(p) => places.set(file, { kind: 'edit', top: p.line, ...p })} />
+        <FileEditor ws={ws} rel={rel} version={version ?? ''} gone={gone} onStatus={onStatus} seek={target} onSeen={seen} onOutline={onOutline} place={jump ? undefined : places.get(file)} onPlace={(p) => places.set(file, { kind: 'edit', top: p.line, ...p })} />
       </div>
     )
   let view: React.ReactNode = null
   if (gone) view = <Note>{t('files.deleted')}</Note>
   else if (version === null) view = null
-  else if (kind === 'text' || kind === 'markdown') view = <TextFile {...p} markdown={kind === 'markdown'} goto={jump} onJumped={(at) => jumped.set(tab, at)} onOpen={onOpen} />
+  else if (kind === 'text' || kind === 'markdown') view = <TextFile {...p} markdown={kind === 'markdown'} goto={target} onJumped={seen} onOutline={onOutline} onOpen={onOpen} />
   else if (kind === 'image') view = <Picture key={version} {...p} />
   else if (kind === 'video') view = <Video {...p} />
   else if (kind === 'audio') view = <Media key={version} {...p} />
@@ -123,7 +139,6 @@ export function FileView({
   else view = <OtherView {...p} />
 
   return (
-    // `@container`: cột "cấu trúc" của CodeView tự ẩn theo bề rộng của khung này.
     <div ref={host} data-rel={rel} data-zoom={zoomKind} style={zoomed} onScrollCapture={onScroll} tabIndex={-1} data-scroller className="@container h-full overflow-auto outline-none">
       {view}
     </div>
@@ -255,8 +270,9 @@ function TextFile({
   markdown,
   goto,
   onJumped,
+  onOutline,
   onOpen
-}: ViewProps & { markdown: boolean; goto: FileTab['goto']; onJumped: (at: number) => void; onOpen: (rel: string) => void }): React.JSX.Element | null {
+}: ViewProps & { markdown: boolean; goto: FileTab['goto']; onJumped: () => void; onOutline: (symbols: CodeSymbol[], lines: number) => void; onOpen: (rel: string) => void }): React.JSX.Element | null {
   const t = useT()
   // Giữ chữ cũ trong lúc đọc lại: khung không trống đi một nhịp, chỗ cuộn giữ nguyên.
   const [got, setGot] = useState<{ text: string; cut: boolean } | 'binary' | 'failed' | null>(null)
@@ -301,9 +317,22 @@ function TextFile({
   const at = goto?.at
   useEffect(() => {
     if (ready) focusScroller(document.activeElement)
-    if (ready && at) onJumped(at)
+    if (!ready || !at) return
+    if (markdown && goto) {
+      const box = mark.current?.closest<HTMLElement>('[data-rel]')
+      if (box) showLine(box, goto.line)
+    }
+    onJumped()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, at])
+
+  useEffect(() => {
+    if (got === null) return
+    if (typeof got !== 'object') return onOutline([], 0)
+    const lines = splitLines(got.text)
+    onOutline(symbolsOf(lines, rel), lines.length)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [got, rel])
 
   if (got === null) return null
   if (got === 'binary') return <OtherView ws={ws} rel={rel} version={version} reason={t('files.binary')} />

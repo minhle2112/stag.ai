@@ -23,6 +23,9 @@ interface Tab {
   view: WebContentsView
   console: ConsoleEntry[]
   cdp: boolean
+  /** Cửa sổ đang chứa trang: cửa sổ chính, hoặc cửa sổ riêng của tab. */
+  win: BrowserWindow | null
+  opener?: string
   /** Đang chờ dev server (xem devTab). */
   dev?: BrowserTabDev
   /** Chế độ Soi đang bật trên tab này. */
@@ -110,7 +113,7 @@ const PARTITIONS_DIR = 'Partitions'
 const PARTITION_PREFIX = 'stag-browser-'
 
 /** Phím tắt chuyển sang cửa sổ app khi con trỏ đang ở trong trang web. */
-const PAGE_HOTKEYS: ReadonlySet<HotkeyId> = new Set<HotkeyId>(['nextWorkspace', 'prevWorkspace', 'changes', 'web', 'files', 'terminal'])
+const PAGE_HOTKEYS: ReadonlySet<HotkeyId> = new Set<HotkeyId>(['nextWorkspace', 'prevWorkspace', 'changes', 'web', 'files', 'terminal', 'expandPane'])
 
 /**
  * Browser trong app: mỗi workspace một bộ tab (WebContentsView) với session riêng. Mặc định session chỉ trong bộ nhớ
@@ -119,9 +122,10 @@ const PAGE_HOTKEYS: ReadonlySet<HotkeyId> = new Set<HotkeyId>(['nextWorkspace', 
  */
 export class BrowserService {
   private byWs = new Map<string, WsBrowser>()
+  /** Cửa sổ chính: trang mới mở nằm ở đây cho tới khi giao diện báo chỗ của nó. */
   private win: BrowserWindow | null = null
-  /** Pane đang hiện browser của workspace nào, ở vị trí nào (null = không hiện view nào). */
-  private shown: { wsId: string; rect: ViewRect } | null = null
+  /** Các tab đang hiện trên màn hình (mỗi cửa sổ hiện được một trang), khoá = id tab. */
+  private readonly shown = new Map<string, { rect: ViewRect; win: BrowserWindow }>()
   /** Thu phóng giao diện app (Settings → Chung): vị trí renderer gửi là px CSS, view cần px cửa sổ. */
   private zoom = 1
   private asks = new Map<string, PendingAsk>()
@@ -138,7 +142,7 @@ export class BrowserService {
   /** Ctrl+Shift+L khi trang đang giữ bàn phím: đổi nhanh sáng / tối như ở trang app. */
   themeToggle: (() => void) | null = null
   /** Phím tắt khung bên bấm trong trang ('d' | 'b' | 'f' | '`') → cửa sổ app. */
-  shortcut: ((id: HotkeyId) => void) | null = null
+  shortcut: ((id: HotkeyId, win: BrowserWindow | null) => void) | null = null
   /** Phím tắt người dùng đã đổi. */
   hotkeys: () => HotkeySettings = () => ({})
 
@@ -242,6 +246,34 @@ export class BrowserService {
     win.on('closed', () => {
       if (this.win === win) this.win = null
     })
+    this.watchWindow(win)
+  }
+
+  /** Giao diện của cửa sổ tải lại: trang của nó chưa có chỗ nữa. */
+  watchWindow(win: BrowserWindow): void {
+    win.webContents?.on('did-start-navigation', (e) => {
+      if (!e.isMainFrame || e.isSameDocument) return
+      for (const [id, s] of this.shown) if (s.win === win) this.shown.delete(id)
+      this.layout()
+    })
+  }
+
+  /** Cửa sổ riêng sắp đóng: đưa trang của nó về cửa sổ chính, không thì trang mất theo. */
+  leaveWindow(win: BrowserWindow): void {
+    for (const b of this.byWs.values())
+      for (const tab of b.tabs)
+        if (tab.win === win) {
+          this.shown.delete(tab.id)
+          this.moveTo(tab, this.win)
+        }
+    this.layout()
+  }
+
+  private moveTo(tab: Tab, win: BrowserWindow | null): void {
+    if (tab.win === win) return
+    if (tab.win && !tab.win.isDestroyed()) tab.win.contentView.removeChildView(tab.view)
+    win?.contentView.addChildView(tab.view)
+    tab.win = win
   }
 
   // ---- trạng thái ----
@@ -298,7 +330,7 @@ export class BrowserService {
 
   // ---- tab ----
 
-  newTab(wsId: string, owner: BrowserTabOwner, url?: string): Tab {
+  newTab(wsId: string, owner: BrowserTabOwner, url?: string, opener?: string): Tab {
     const b = this.ws(wsId)
     const view = new WebContentsView({
       webPreferences: {
@@ -317,12 +349,12 @@ export class BrowserService {
     // Pane là khung nổi bo góc (như Claude desktop): bo cả trang cho khớp góc dưới của khung.
     view.setBorderRadius(VIEW_RADIUS)
     view.setVisible(false)
-    const tab: Tab = { id: randomUUID(), wsId, owner, view, console: [], cdp: false, inspect: false, viewport: 'desk' }
+    const tab: Tab = { id: randomUUID(), wsId, owner, view, console: [], cdp: false, inspect: false, viewport: 'desk', win: null, ...(opener ? { opener } : {}) }
     b.tabs.push(tab)
     b.active = tab.id
     this.wire(tab)
     void this.pinScheme(tab)
-    this.win?.contentView.addChildView(view)
+    this.moveTo(tab, this.win)
     if (url) view.webContents.loadURL(url).catch(() => {})
     this.layout()
     this.emit(wsId)
@@ -354,7 +386,7 @@ export class BrowserService {
       const chord = chordOf({ key: input.key, code: input.code, ctrlKey: input.control, altKey: input.alt, shiftKey: input.shift, metaKey: input.meta })
       const id = chord ? bindings(this.hotkeys()).ids.get(chord) : undefined
       if (!id) return
-      if (PAGE_HOTKEYS.has(id) && this.shortcut) this.shortcut(id)
+      if (PAGE_HOTKEYS.has(id) && this.shortcut) this.shortcut(id, tab.win)
       else if (id === 'zoomReset') this.zoomPage(tab.wsId, tab.id, 0)
       else if (id === 'theme' && this.themeToggle) this.themeToggle()
       else if (id === 'inspect' && this.inspectHooks) this.inspectHooks.toggle(tab.wsId, tab.id)
@@ -408,7 +440,7 @@ export class BrowserService {
         if (this.decide(tab.wsId, url) === 'open') wc.loadURL(url).catch(() => {})
         else this.log(tab, 'warning', `[stag] Blocked opening a window for ${url}: not allowed.`)
       } else {
-        this.newTab(tab.wsId, { kind: 'user' }, url)
+        this.newTab(tab.wsId, { kind: 'user' }, url, tab.id)
       }
       return { action: 'deny' }
     })
@@ -440,7 +472,8 @@ export class BrowserService {
 
   private destroy(tab: Tab): void {
     this.credHooks?.closed(tab.id)
-    this.win?.contentView.removeChildView(tab.view)
+    this.shown.delete(tab.id)
+    this.moveTo(tab, null)
     const wc = tab.view.webContents
     if (wc.isDestroyed()) return
     // Cửa sổ DevTools đi theo tab: đóng trước để không còn cửa sổ mồ côi.
@@ -532,10 +565,20 @@ export class BrowserService {
     this.emit(wsId)
   }
 
-  /** Giao diện báo vị trí pane (null = pane đóng, hoặc đang có hộp thoại che). */
-  setBounds(wsId: string | null, rect: ViewRect | null): void {
-    this.shown = wsId && rect ? { wsId, rect } : null
+  /** Giao diện báo vị trí trang của một tab (null = ẩn: khung đóng, chuyển tab, hoặc đang có hộp thoại che). */
+  setBounds(tabId: string, rect: ViewRect | null, win: BrowserWindow): void {
+    if (rect) this.shown.set(tabId, { rect, win })
+    // Tab vừa sang cửa sổ khác: cửa sổ cũ dọn chậm hơn thì không được ẩn trang ở chỗ mới.
+    else if (this.shown.get(tabId)?.win !== win || !this.shown.delete(tabId)) return
     this.layout()
+  }
+
+  /** Ảnh trang đang hiện (data URL) để giao diện giữ hình trong lúc trang phải ẩn vì có menu / hộp thoại; '' = không chụp được. */
+  async still(wsId: string, tabId: string): Promise<string> {
+    const wc = this.byWs.get(wsId)?.tabs.find((t) => t.id === tabId)?.view.webContents
+    if (!wc || wc.isDestroyed() || !this.shown.has(tabId)) return ''
+    const img = await Promise.race([wc.capturePage().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 250))])
+    return !img || img.isEmpty() ? '' : `data:image/jpeg;base64,${img.toJPEG(85).toString('base64')}`
   }
 
   setZoom(factor: number): void {
@@ -545,11 +588,13 @@ export class BrowserService {
   }
 
   private layout(): void {
-    for (const [wsId, b] of this.byWs) {
+    for (const b of this.byWs.values()) {
       for (const tab of b.tabs) {
-        const visible = !!this.shown && this.shown.wsId === wsId && b.active === tab.id
-        if (visible) {
-          const r = viewportRect(this.shown!.rect, tab.viewport)
+        const at = this.shown.get(tab.id)
+        const visible = !!at
+        if (at) {
+          this.moveTo(tab, at.win)
+          const r = viewportRect(at.rect, tab.viewport)
           const z = this.zoom
           tab.view.setBounds({ x: Math.round(r.x * z), y: Math.round(r.y * z), width: Math.round(r.width * z), height: Math.round(r.height * z) })
         }
@@ -915,6 +960,7 @@ function describeTab(t: Tab): BrowserTab {
     devtools: !dead && wc.isDevToolsOpened(),
     inspect: t.inspect,
     viewport: t.viewport,
+    ...(t.opener ? { opener: t.opener } : {}),
     ...(zoom !== 100 ? { zoom } : {}),
     ...(t.before !== undefined ? { before: t.before } : {}),
     ...(t.dev ? { dev: t.dev } : {})

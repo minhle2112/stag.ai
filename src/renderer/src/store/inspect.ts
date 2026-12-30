@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { InspectAction, InspectSnapshot } from '@shared/inspect'
 import { openPane } from './dock'
 import { useWorkspaces } from './workspaces'
+import { PANE } from '../paneWindow'
 
 interface InspectStore {
   byWs: Record<string, InspectSnapshot>
@@ -22,9 +23,9 @@ export const useInspect = create<InspectStore>((set, get) => {
   window.stag.inspect.onChanged((wsId) => void get().load(wsId))
   // Bấm ghim trên trang: mở ngăn, sáng mạch, đánh dấu đã xem.
   window.stag.inspect.onFocus((wsId, _tabId, id) => {
-    if (useWorkspaces.getState().activeId === wsId) openPane(wsId, 'web')
+    if (!PANE && useWorkspaces.getState().activeId === wsId) openPane(wsId, 'web', true)
     get().focus(wsId, id)
-    void get().act(wsId, { type: 'read', id })
+    if (!PANE) void get().act(wsId, { type: 'read', id })
   })
 
   return {

@@ -3,7 +3,7 @@ export default {
   'empty': 'File đang mở hiện ở đây',
   'filter': 'Lọc, hoặc ? để tìm chữ',
   'clear': 'Xoá',
-  'collapse': 'Thu gọn thư mục',
+  'collapse': 'Thu gọn mọi thư mục',
   'showTree': 'Hiện cây file',
   'hideTree': 'Ẩn cây file',
   'resize': 'Đổi độ rộng',
@@ -11,7 +11,8 @@ export default {
   'openDefault': 'Mở bằng app mặc định',
   'reveal': 'Hiện trong Explorer',
   'copyPath': 'Chép đường dẫn',
-  'source': 'Mã nguồn',
+  'showOutline': 'Hiện cấu trúc file',
+  'hideOutline': 'Ẩn cấu trúc file',
   'preview': 'Bản hiển thị',
   'deleted': 'File đã bị xoá',
   'binary': 'File nhị phân',
@@ -48,5 +49,5 @@ export default {
   'find.allN': 'Thay tất cả ({n})',
   'find.done': 'Đã thay {count} chỗ',
   'find.blocked': 'Bản hiển thị này chưa tìm được chữ.',
-  'find.toSource': 'Tìm trong mã nguồn'
+  'find.toSource': 'Tìm trong bản sửa'
 } as const

@@ -126,6 +126,9 @@ function setOpen(id: string, rels: readonly string[], open: boolean): void {
   })
 }
 
+/** Có thư mục nào đang mở không (nút thu gọn mờ đi khi không có). */
+export const useHasOpen = (wsId: string, base: string): boolean => useTree((s) => Object.keys(s.by[treeId(wsId, base)]?.open ?? {}).length > 0)
+
 export function collapseAll(wsId: string, base: string): void {
   patch(treeId(wsId, base), () => ({ open: {} }))
 }

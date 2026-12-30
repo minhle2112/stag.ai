@@ -3,9 +3,9 @@ import { flushSync } from 'react-dom'
 import { useUi } from '../../store/ui'
 import { suspendFit } from '../../terminals'
 
-/** Nhanh lúc đầu, êm dần về cuối. Thanh trên cùng dùng cùng số này (TitleBar.tsx). */
-export const SLIDE_MS = 240
-export const SLIDE_EASE = 'cubic-bezier(0.2, 0, 0, 1)'
+/** Nhịp chuyển động của Claude Desktop: nhanh lúc đầu, êm dần về cuối. Mọi cột và khung dùng chung. */
+export const SLIDE_MS = 200
+export const SLIDE_EASE = 'cubic-bezier(0.32, 0.72, 0, 1)'
 
 /** Số cột đang trượt. Trong lúc đó terminal không tính lại số cột và chữ ngoài màn hình không phải xuống dòng lại (styles.css). */
 let moving = 0
@@ -36,6 +36,9 @@ export function beginMotion(): () => void {
     setMoving(false)
   }
 }
+
+/** Đang có cột / khung trượt. */
+export const isMoving = (): boolean => moving > 0
 
 export const canMove = (): boolean => !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches
 

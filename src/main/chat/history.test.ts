@@ -17,12 +17,29 @@ describe('itemsFromTranscript', () => {
       L({ type: 'assistant', isSidechain: true, message: { id: 'sub', content: [{ type: 'text', text: 'agent con' }] } })
     ].join('\n')
     const items = itemsFromTranscript(text)
-    expect(items.map((i) => i.kind)).toEqual(['user', 'assistant', 'user', 'assistant'])
+    expect(items.map((i) => i.kind)).toEqual(['user', 'assistant', 'turn', 'user', 'assistant', 'turn'])
     expect(items[0]).toMatchObject({ origin: 'app' })
-    expect(items[2]).toMatchObject({ origin: 'user', text: 'Sửa lỗi login' })
-    const tool = items[3].kind === 'assistant' ? items[3].blocks : []
+    expect(items[3]).toMatchObject({ origin: 'user', text: 'Sửa lỗi login' })
+    const tool = items[4].kind === 'assistant' ? items[4].blocks : []
     expect(tool.map((b) => b.type)).toEqual(['thinking', 'tool'])
     expect(tool[1]).toMatchObject({ state: 'ok', output: 'a.txt' })
+  })
+
+  it('ô chat không ghi turn_duration: tính thời gian lượt từ giờ của các dòng; lượt bị ngắt / dở thì không', () => {
+    const at = (s: number): string => new Date(Date.UTC(2026, 11, 30, 10, 0, s)).toISOString()
+    const say = (s: number, id: string, stop = 'end_turn'): string => L({ type: 'assistant', timestamp: at(s), message: { id, stop_reason: stop, content: [{ type: 'text', text: id }] } })
+    const ask = (s: number, content: string): string => L({ type: 'user', timestamp: at(s), message: { content } })
+    const turns = (...rows: string[]): unknown[] => itemsFromTranscript(rows.join('\n')).flatMap((i) => (i.kind === 'turn' ? [[i.durationMs, i.at]] : []))
+    expect(turns(ask(0, 'a'), say(3, 'm1'), say(12, 'm2'), ask(40, 'b'), say(45, 'm3'))).toEqual([
+      [12_000, at(12)],
+      [5_000, at(45)]
+    ])
+    // Tin xếp hàng giữa lượt không mở lượt mới.
+    const queued = L({ type: 'attachment', timestamp: at(5), attachment: { type: 'queued_command', commandMode: 'prompt', prompt: 'thêm' } })
+    expect(turns(ask(0, 'a'), say(3, 'm1'), queued, say(9, 'm2'))).toEqual([[9_000, at(9)]])
+    expect(turns(ask(0, 'a'), say(3, 'm1'), ask(4, '[Request interrupted by user]'))).toEqual([])
+    expect(turns(ask(0, 'a'), say(3, 'm1', 'tool_use'))).toEqual([])
+    expect(turns(ask(0, 'a'), say(3, 'm1'), L({ type: 'system', subtype: 'turn_duration', timestamp: at(4), durationMs: 2500 }), ask(9, 'b'))).toEqual([[2500, at(4)]])
   })
 
   it('/clear: bỏ hội thoại trước đó và chính lệnh, chỉ còn dòng "Phiên mới" rồi tới tin sau', () => {

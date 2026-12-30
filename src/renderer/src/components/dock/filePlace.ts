@@ -72,6 +72,16 @@ export function lineScroller(host: HTMLElement, kind: Exclude<LineKind, 'edit'>)
   return box && box !== host ? { box, line: () => codeLineAt(box.scrollTop), y: codeY } : null
 }
 
+/** Bản hiển thị Markdown: đưa khối chứa `line` vào khung (tiêu đề thì lên đầu khung) và nháy nó. */
+export function showLine(host: HTMLElement, line: number): void {
+  const view = lineScroller(host, 'markdown')
+  if (!view) return
+  // Khối trong cùng bắt đầu ở hoặc trước dòng đó.
+  const el = [...host.querySelectorAll<HTMLElement>('[data-end] [data-line]')].findLast((x) => Number(x.dataset.line) <= line)
+  view.box.scrollTop = Math.max(0, view.y(line) - (el && /^H\d$/.test(el.tagName) ? 12 : view.box.clientHeight / 3))
+  el?.animate([{ backgroundColor: 'color-mix(in srgb, var(--color-accent) 18%, transparent)' }, { backgroundColor: 'transparent' }], { duration: 1400, easing: 'ease-out' })
+}
+
 /** Mã nguồn: mọi dòng cao bằng nhau. */
 export const codeLineAt = (top: number): number => (top <= 0 ? 0 : Math.max(1, (top - PAD_Y) / LINE_H + 1))
 export const codeY = (line: number): number => (line <= 0 ? 0 : PAD_Y + (line - 1) * LINE_H)

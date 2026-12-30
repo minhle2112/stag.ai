@@ -3,7 +3,7 @@ vi.mock('electron', () => ({ ipcMain: { handle: () => {} } }))
 import type { UpdateState } from '@shared/update'
 import { updateError, Updater, type UpdateSource } from './updater'
 
-function setup(o: { next?: string | null; checkFails?: Error; downloadFails?: Error; agree?: boolean } = {}) {
+function setup(o: { next?: string | null; checkFails?: Error; downloadFails?: Error; agree?: boolean } = {}, releases: () => Promise<unknown> = async () => []) {
   const on: Record<string, (x: never) => void> = {}
   const src = {
     autoDownload: true,
@@ -23,7 +23,7 @@ function setup(o: { next?: string | null; checkFails?: Error; downloadFails?: Er
     quitAndInstall: vi.fn()
   }
   const seen: UpdateState[] = []
-  const u = new Updater({ source: () => src as unknown as UpdateSource, changed: (s) => seen.push(s), quit: async (install) => void (o.agree !== false && install()) })
+  const u = new Updater({ current: () => '0.2.2', releases, source: () => src as unknown as UpdateSource, changed: (s) => seen.push(s), quit: async (install) => void (o.agree !== false && install()) })
   return { u, src, seen }
 }
 
@@ -84,6 +84,35 @@ describe('cập nhật app', () => {
     const { u, src } = setup()
     await Promise.all([u.check(), u.check()])
     expect(src.checkForUpdates).toHaveBeenCalledTimes(1)
+  })
+
+  it('có gì mới: gộp các bản đã bỏ qua, chưa có bản mới thì của bản đang chạy', async () => {
+    const rel = (v: string, body: string | null, more = {}): object => ({ tag_name: `v${v}`, body, draft: false, prerelease: false, ...more })
+    const list = [
+      rel('0.2.9', "## Install\nrun it\n\n## What's new\n\n### App\n- nine\n\n## Fixed\n- bug\n\n## Checksum\nabc\n"),
+      rel('0.2.10', '- ten'),
+      rel('0.2.11', '- later'),
+      rel('0.2.8', '- draft', { draft: true }),
+      rel('0.2.7', null),
+      rel('0.2.2', '- now')
+    ]
+    const { u } = setup({ next: '0.2.10' }, async () => list)
+    expect(await u.notes()).toEqual([{ version: '0.2.2', text: '- now' }])
+    await u.check()
+    expect(await u.notes()).toEqual([
+      { version: '0.2.10', text: '- ten' },
+      { version: '0.2.9', text: '### App\n- nine\n\n## Fixed\n- bug' }
+    ])
+  })
+
+  it('không lấy được ghi chú thì vẫn tải được bản mới', async () => {
+    const { u } = setup({ next: '0.3.0' }, async () => {
+      throw new Error('GitHub 403')
+    })
+    await u.check()
+    expect(await u.notes()).toBeNull()
+    await u.download()
+    expect(u.get().phase).toBe('ready')
   })
 
   it('lỗi chỉ lấy dòng đầu', () => {

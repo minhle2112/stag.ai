@@ -125,6 +125,8 @@ export interface ChatQuotaWindow {
 
 export interface ChatState {
   phase: ChatPhase
+  /** Lượt đang chạy bắt đầu lúc nào (epoch ms, giờ máy); vắng = không có lượt. */
+  turnStartedAt?: number
   sessionId?: string
   model?: string
   /** Token context hiện tại / kích thước cửa sổ (từ usage của assistant + modelUsage.contextWindow). */

@@ -85,6 +85,12 @@ export function itemsFromTranscript(text: string, partial = false): ChatItem[] {
   const model = new ChatModel()
   const lines = text.split('\n')
   if (partial) lines.shift()
+  // Ô chat chạy `claude -p`: transcript không có dòng `turn_duration`. Tính từ tin mở lượt tới lần trả lời cuối của lượt đó.
+  let open: { from: number; to: number; at: string; cut: boolean } | null = null
+  const closeTurn = (): void => {
+    if (open && !open.cut && open.to > open.from) model.addPastTurn(open.to - open.from, open.at)
+    open = null
+  }
   for (const line of lines) {
     if (!line.trim()) continue
     let e: unknown
@@ -98,9 +104,18 @@ export function itemsFromTranscript(text: string, partial = false): ChatItem[] {
       const ts = e.timestamp
       model.now = () => ts
     }
+    const ms = typeof e.timestamp === 'string' ? Date.parse(e.timestamp) : NaN
     if (e.type === 'assistant') {
       model.ingest(e)
+      const m = isObj(e.message) ? e.message : {}
+      if (open && ms && m.model !== '<synthetic>') {
+        open.to = ms
+        open.at = e.timestamp as string
+        // Dừng giữa chừng (còn gọi tool mà không có câu trả lời): không biết lượt dài bao lâu.
+        open.cut = m.stop_reason === 'tool_use'
+      }
     } else if (e.type === 'system') {
+      if (e.subtype === 'turn_duration') open = null
       systemLine(model, e)
     } else if (e.type === 'attachment') {
       const parts = userParts(queuedPrompt(e))
@@ -115,9 +130,15 @@ export function itemsFromTranscript(text: string, partial = false): ChatItem[] {
       }
       const t = parts.text.trim()
       if (!t && !parts.images && !parts.docs?.length) continue
+      if (/^\[Request interrupted by user/.test(t)) open = null
+      else {
+        closeTurn()
+        if (ms) open = { from: ms, to: ms, at: '', cut: false }
+      }
       userItem(model, t, parts)
     }
   }
+  closeTurn()
   model.trimImages()
   const items = model.items.slice(-MAX_ITEMS)
   // Claude Code ghi tin "/compact" sau mốc nén của chính nó: đổi lại đúng thứ tự người dùng thấy lúc chạy.

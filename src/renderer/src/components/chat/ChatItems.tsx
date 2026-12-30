@@ -1,12 +1,12 @@
 import { memo, useContext, useEffect, useMemo, useState } from 'react'
-import type { ChatBlock, ChatItem } from '@shared/chat'
+import { sideParent, type ChatBlock, type ChatItem } from '@shared/chat'
 import { Icon } from '../Icon'
 import { Button } from '../Modal'
 import { AgentAvatar } from '../ui/AgentAvatar'
 import { AskCard } from './AskCard'
 import { ChatImages } from './ChatImages'
 import { looksMarkdown } from './chatMarkdown'
-import { compactLine, formatDuration, rowEqual, stepsActive, stepsSummary, turnLine, type StepEntry, type ViewRow } from './chatLogic'
+import { compactLine, cookWord, formatDuration, rowEqual, stepsActive, stepsSummary, turnLine, type StepEntry, type ViewRow } from './chatLogic'
 import { Markdown } from './Markdown'
 import { QuoteRef } from './QuoteChip'
 import { messageParts } from './quotes'
@@ -17,8 +17,10 @@ import { fileChanges, mergeFileChanges, shortenPath, type DiffRow } from './tool
 import { CopyButton, Fold } from './ui'
 import { UltraText } from './UltraText'
 import { WorkflowCard } from './WorkflowCard'
+import { useMinute, useNow } from './useNow'
 import { useFold, ViewModeCtx } from './viewContext'
-import { useLocale, useT } from '../../i18n'
+import { fmtDateTime, fmtRelative, useLocale, useT } from '../../i18n'
+import { askSide } from '../../store/dock'
 import { openFilePath, PathScope } from '../../pathLinks'
 
 type Of<K extends ChatItem['kind']> = Extract<ChatItem, { kind: K }>
@@ -370,22 +372,73 @@ function FilesCard({ tools, root, wsId }: { tools: ToolBlock[]; root?: string; w
 
 // ---------- cuối lượt ----------
 
-/** "1m 42s · $0,21" + nút chép chữ trả lời của lượt. */
-function MetaLine({ turn, copyText, onUse }: { turn: Of<'turn'> | null; copyText: string; onUse?: (text: string) => void }): React.JSX.Element | null {
+/** "5 phút trước", để chuột vào hiện ngày giờ đầy đủ. */
+function Ago({ at }: { at: string }): React.JSX.Element | null {
+  useMinute()
+  if (Number.isNaN(Date.parse(at))) return null
+  return (
+    <span data-tip={fmtDateTime(at, { dateStyle: 'medium', timeStyle: 'short' })} className="min-w-0 cursor-default truncate pl-1">
+      {fmtRelative(at)}
+    </span>
+  )
+}
+
+/** "✻ Cooked for 1m 42s · $0,21"; di chuột vào câu trả lời (nhóm `turn`) thì hiện thêm nút chép, side chat và giờ. */
+function MetaLine({ row, ctx }: { row: Extract<ViewRow, { type: 'meta' }>; ctx: RowCtx }): React.JSX.Element | null {
   const t = useT()
-  const line = turn ? turnLine(turn) : null
+  const { turn, copyText, at } = row
+  const line = turn ? turnLine(turn, copyText || turn.id) : null
   const failed = !!turn && turn.outcome !== 'success'
   if (!line && !copyText) return null
+  // Trong side chat: không mở side chat nữa.
+  const main = sideParent(ctx.agentId) === null
   return (
-    <div className={`flex items-center gap-2 text-[11px] ${failed ? 'text-wait' : 'text-dim'}`}>
-      {line && <span className="font-mono">{line}</span>}
-      {copyText && <CopyButton text={copyText} label={t('chat.copyAnswer')} />}
-      {copyText && onUse && (
-        <button type="button" onClick={() => onUse(copyText)} className="inline-flex h-5 items-center gap-1 rounded px-1.5 text-[11.5px] text-muted hover:bg-panel-3 hover:text-fg">
-          <Icon name="import" size={12} />
-          {t('dock.side.use')}
-        </button>
+    <div data-turn-meta className="flex h-5 items-center gap-2 text-[11.5px] whitespace-nowrap text-dim">
+      {line && (
+        <span className={`shrink-0 font-mono text-[11px] ${failed ? 'text-wait' : ''}`}>
+          {!failed && '✻ '}
+          {line}
+        </span>
       )}
+      <span className="flex min-w-0 items-center gap-0.5 opacity-0 transition-opacity duration-100 group-hover/turn:opacity-100 has-[:focus-visible]:opacity-100">
+        {copyText && <CopyButton text={copyText} label={t('chat.copyAnswer')} />}
+        {copyText && main && (
+          <button
+            type="button"
+            onClick={() => askSide(ctx.wsId, ctx.agentId, copyText)}
+            data-tip={t('chat.askSide')}
+            aria-label={t('chat.askSide')}
+            className="inline-flex h-5 shrink-0 items-center rounded px-1 hover:bg-panel-3 hover:text-fg"
+          >
+            <Icon name="chat" size={12} />
+          </button>
+        )}
+        {copyText && ctx.onUse && (
+          <button type="button" onClick={() => ctx.onUse?.(copyText)} className="inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-muted hover:bg-panel-3 hover:text-fg">
+            <Icon name="import" size={12} />
+            {t('dock.side.use')}
+          </button>
+        )}
+        <Ago at={at} />
+      </span>
+    </div>
+  )
+}
+
+/** Lượt đang chạy, như CLI: "✻ Cooking… 12s". `since` vắng = chưa biết lượt bắt đầu lúc nào. */
+export function WorkingLine({ since, compacting }: { since?: number; compacting?: boolean }): React.JSX.Element {
+  const t = useT()
+  const now = useNow(true)
+  const spent = since ? now - since : 0
+  return (
+    <div className="flex h-5 items-center gap-1.5 font-mono text-[11.5px] text-dim">
+      <span className="cook-star text-accent" aria-hidden="true" />
+      {/* Trình đọc màn hình: chữ cố định, không đọc lại mỗi giây. */}
+      <span role="status" className="sr-only">
+        {compacting ? t('chatView.compact.running') : t('chat.working')}
+      </span>
+      <span aria-hidden="true">{compacting ? t('chatView.compact.running') : `${cookWord(String(since ?? ''), false)}…`}</span>
+      {spent >= 1000 && <span aria-hidden="true">{formatDuration(spent)}</span>}
     </div>
   )
 }
@@ -412,7 +465,6 @@ export const ChatRow = memo(
 )
 
 function RowBody({ row, ctx, primary }: { row: ViewRow; ctx: RowCtx; primary: boolean }): React.JSX.Element | null {
-  const t = useT()
   switch (row.type) {
     case 'user':
       return <UserItem item={row.item} ultra={ctx.ultra} />
@@ -430,13 +482,6 @@ function RowBody({ row, ctx, primary }: { row: ViewRow; ctx: RowCtx; primary: bo
       return <CompactItem item={row.item} />
     case 'raw':
       return <RawRow name={row.name} value={row.value} />
-    case 'answering':
-      return (
-        <div className="inline-flex items-center gap-1.5 text-[12px] text-dim">
-          <span className="sdot in" />
-          {t('chat.answering')}
-        </div>
-      )
     case 'steps':
       return <StepsGroup entries={row.entries} agentId={ctx.agentId} agentName={ctx.agentName} root={ctx.root} />
     case 'workflow':
@@ -444,6 +489,6 @@ function RowBody({ row, ctx, primary }: { row: ViewRow; ctx: RowCtx; primary: bo
     case 'files':
       return <FilesCard tools={row.tools} root={ctx.root} wsId={ctx.wsId} />
     case 'meta':
-      return <MetaLine turn={row.turn} copyText={row.copyText} onUse={ctx.onUse} />
+      return <MetaLine row={row} ctx={ctx} />
   }
 }

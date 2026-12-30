@@ -10,44 +10,56 @@ import { IconButton } from './IconButton'
 import { SLIDE_EASE, SLIDE_MS } from './useSlide'
 import { useT } from '../../i18n'
 
+/** Chỗ của bốn nút góc trên trái khi cột trái ẩn, và của nút khung bên + ba nút cửa sổ ở góc trên phải. */
+export const CORNER_LEFT = 144
+export const CORNER_RIGHT = 178
+
 /**
- * Thanh tiêu đề tự vẽ (cao 44px, bên phải cột trái): nút chọn workspace và ba nút như Claude Desktop: chia sẻ hội thoại,
- * thông tin phiên, khung bên. Việc khác nằm ở menu ☰, Ctrl+K và phím tắt. Nút thu nhỏ / phóng to /
- * đóng cũng tự vẽ (lớp phủ gốc của Windows gần như không đổi màu khi rê chuột).
+ * Thanh tiêu đề của phần giữa (cao 44px): chọn workspace ở đầu; chia sẻ hội thoại và thông tin phiên nằm sát mép phải, nên khung
+ * bên mở ra thì chúng đi theo. Việc khác nằm ở menu ☰, Ctrl+K và phím tắt.
  */
-export function TitleBar(): React.JSX.Element {
+export function TitleBar({ corner }: { corner: boolean }): React.JSX.Element {
   const t = useT()
   const active = useActiveWorkspace()
-  const dockOpen = useDockOpen()
-  const setDockOpen = useUi((s) => s.setDockOpen)
-  const sidebar = useSidebarOpen()
   const info = useInfoColumn()
-  // Agent đang dùng trình duyệt / máy tính mà khung bên đóng: chấm xanh trên nút.
-  const driving = useBrowser((s) => !!active && !!s.byWs[active.id]?.tabs.some((x) => x.owner.kind === 'agent'))
-  const holding = useComputer((s) => !!s.state?.holder)
-
+  const sidebar = useSidebarOpen()
   return (
-    // Cột trái ẩn: chừa chỗ cho bốn nút góc trên. Đổi lề cùng nhịp với cột (useSlide.ts).
-    <header
-      className={`drag flex h-11 shrink-0 items-center gap-2 border-b border-line bg-bg transition-[padding-left] motion-reduce:transition-none ${sidebar ? 'pl-3' : 'pl-[144px]'}`}
-      style={{ transitionDuration: `${SLIDE_MS}ms`, transitionTimingFunction: SLIDE_EASE }}
-    >
+    // Chừa chỗ cho các nút ở hai góc cửa sổ khi thanh này chạm tới đó. Đổi lề cùng nhịp với cột và khung bên (useSlide.ts).
+    <header className="drag flex h-11 shrink-0 items-center gap-1.5 border-b border-line bg-bg" style={{ paddingLeft: sidebar ? 12 : CORNER_LEFT, paddingRight: corner ? CORNER_RIGHT : 8, transition: `padding ${SLIDE_MS}ms ${SLIDE_EASE}` }}>
       <WorkspaceSwitcher />
       <div className="min-w-0 flex-1" />
       {active && (
-        <div className="flex h-full items-center gap-1.5 pr-2">
+        <>
           <ShareButton ws={active} />
           <IconButton icon="list" tip={t('dock.info')} on={info.on} onClick={info.toggle} />
-          <IconButton icon="sider" tip={t('dock.toggle')} on={dockOpen} dot={(driving || holding) && !dockOpen} onClick={() => setDockOpen(!dockOpen)} />
-        </div>
+        </>
       )}
-      <WindowControls />
     </header>
   )
 }
 
+/**
+ * Góc trên phải cửa sổ: nút khung bên và ba nút thu nhỏ / phóng to / đóng. Đứng yên dù phần bên dưới là thanh tiêu đề hay hàng
+ * tab. Nút cửa sổ tự vẽ vì lớp phủ gốc của Windows gần như không đổi màu khi rê chuột.
+ */
+export function WindowCorner(): React.JSX.Element {
+  const t = useT()
+  const active = useActiveWorkspace()
+  const dockOpen = useDockOpen()
+  const setDockOpen = useUi((s) => s.setDockOpen)
+  // Agent đang dùng trình duyệt / máy tính mà khung bên đóng: chấm xanh trên nút.
+  const driving = useBrowser((s) => !!active && !!s.byWs[active.id]?.tabs.some((x) => x.owner.kind === 'agent'))
+  const holding = useComputer((s) => !!s.state?.holder)
+  return (
+    <div className="absolute top-0 right-0 z-20 flex h-11 items-center gap-2">
+      {active && <IconButton icon="sider" tip={t('dock.toggle')} on={dockOpen} dot={(driving || holding) && !dockOpen} onClick={() => setDockOpen(!dockOpen)} />}
+      <WindowControls />
+    </div>
+  )
+}
+
 /** Ba nút cửa sổ kiểu Windows 11: rê chuột thì nền sáng lên, nút đóng chuyển đỏ. */
-function WindowControls(): React.JSX.Element {
+export function WindowControls(): React.JSX.Element {
   const t = useT()
   const [maximized, setMaximized] = useState(false)
   useEffect(() => {

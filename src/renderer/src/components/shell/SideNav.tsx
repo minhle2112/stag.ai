@@ -10,6 +10,7 @@ import { startNewWorkspace } from '../../store/workspaceFlow'
 import { useActiveWorkspace } from '../../store/workspaces'
 import { Icon, type IconName } from '../Icon'
 import { ICONS } from '../icons'
+import { AppMark } from './AppMark'
 import { SkillAvatar } from '../settings/SkillsSection'
 
 interface NavEntry {
@@ -91,6 +92,9 @@ export function SideFoot(): React.JSX.Element {
           </IconBtn>
         )
       })}
+      <span className="mr-1 ml-auto self-center">
+        <AppMark size={20} />
+      </span>
     </div>
   )
 }

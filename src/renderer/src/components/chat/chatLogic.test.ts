@@ -6,6 +6,7 @@ import {
   applyEvent,
   checkImage,
   compactLine,
+  cookWord,
   ctxInfo,
   dataUrlToImage,
   emptySlice,
@@ -13,6 +14,7 @@ import {
   firstPendingAsk,
   formatCost,
   formatDuration,
+  groupTurns,
   buildRows,
   chatZoom,
   stepsActive,
@@ -27,7 +29,6 @@ import {
   rowEqual,
   shortModel,
   shouldSubmit,
-  showWorking,
   turnLine,
   upsertItem,
   type ChatSlice
@@ -99,7 +100,7 @@ describe('applyEvent', () => {
   })
 })
 
-describe('buildRows / firstPendingAsk / showWorking', () => {
+describe('buildRows / groupTurns / firstPendingAsk', () => {
   const tool = (id: string, state: 'running' | 'ok' | 'error' = 'ok', name = 'Bash', input: unknown = {}): ChatBlock => ({ type: 'tool', toolUseId: id, name, input, state })
   const turn = (id: string): ChatItem => ({ kind: 'turn', id, at: 't', durationMs: 102_000, costUsd: 0.21, outcome: 'success' })
   const types = (rows: ReturnType<typeof buildRows>): string[] => rows.map((r) => r.type)
@@ -151,8 +152,8 @@ describe('buildRows / firstPendingAsk / showWorking', () => {
     expect(types(rows)).toEqual(['user', 'steps', 'text', 'meta', 'user'])
   })
 
-  it('assistant đang stream chưa có khối → answering; suy nghĩ đang stream là bước đang chạy', () => {
-    expect(types(buildRows([user('u', 'x'), asst('a', [], true)], 'busy'))).toEqual(['user', 'answering'])
+  it('assistant đang stream chưa có khối → chưa có dòng nào; suy nghĩ đang stream là bước đang chạy', () => {
+    expect(types(buildRows([user('u', 'x'), asst('a', [], true)], 'busy'))).toEqual(['user'])
     const rows = buildRows([asst('a', [{ type: 'thinking', text: '' }], true)], 'busy')
     expect(rows[0].type === 'steps' && stepsActive(rows[0].entries)).toBe(true)
   })
@@ -178,13 +179,17 @@ describe('buildRows / firstPendingAsk / showWorking', () => {
     expect(firstPendingAsk([user('1', 'x')])).toBeUndefined()
   })
 
-  it('dòng "đang làm" chỉ khi bận mà chưa có gì đang chạy', () => {
-    expect(showWorking([], 'idle')).toBe(false)
-    expect(showWorking([user('1', 'x')], 'busy')).toBe(true)
-    expect(showWorking([asst('2', [{ type: 'text', text: 'x' }], true)], 'busy')).toBe(false)
-    expect(showWorking([asst('2', [tool('t', 'running')])], 'busy')).toBe(false)
-    expect(showWorking([asst('2', [{ type: 'text', text: 'x' }])], 'busy')).toBe(true)
-    expect(showWorking([ask('a')], 'waiting')).toBe(false)
+  it('gom dòng theo lượt: tin người dùng đứng riêng, khoá nhóm không đổi khi thẻ xin quyền đầu lượt được trả lời', () => {
+    const say = (id: string): ChatItem => asst(id, [{ type: 'text', text: id }])
+    const g = groupTurns(buildRows([user('u1', 'a'), say('a1'), turn('t1'), user('u2', 'b'), say('a2'), turn('t2')], 'idle'))
+    expect(g.map((x) => [x.turn, x.rows.map((r) => r.type)])).toEqual([
+      [false, ['user']],
+      [true, ['text', 'meta']],
+      [false, ['user']],
+      [true, ['text', 'meta']]
+    ])
+    const keys = (state: 'pending' | 'allowed'): string[] => groupTurns(buildRows([user('u', 'a'), ask('k', state)], 'busy')).map((x) => x.key)
+    expect(keys('allowed')).toEqual(keys('pending'))
   })
 })
 
@@ -316,11 +321,17 @@ describe('định dạng số liệu', () => {
   })
 
   it('dòng tổng kết lượt', () => {
-    expect(turnLine({ durationMs: 12_000, costUsd: 0.03, outcome: 'success' })).toBe('12s · $0,03')
+    expect(turnLine({ durationMs: 12_000, costUsd: 0.03, outcome: 'success' })).toMatch(/^[A-Z]\S+ed for 12s · \$0,03$/)
     expect(turnLine({ durationMs: 0, outcome: 'success' })).toBeNull()
     expect(turnLine({ durationMs: 3000, outcome: 'interrupted' })).toBe('đã ngắt · 3s')
     expect(turnLine({ durationMs: 0, outcome: 'error_max_turns' })).toBe('hết lượt')
     expect(turnLine({ durationMs: 0, outcome: 'error_something_odd' })).toBe('something odd')
+  })
+
+  it('từ của lượt: cùng câu trả lời luôn ra cùng từ, câu khác thì đổi', () => {
+    expect(cookWord('Xong.', true)).toBe(cookWord('Xong.', true))
+    expect(new Set(Array.from({ length: 40 }, (_, i) => cookWord(`câu ${i}`, true))).size).toBeGreaterThan(4)
+    expect(cookWord('x', false)).toMatch(/ing$/)
   })
 
   it('ctx: phần trăm, màu theo ngưỡng', () => {

@@ -21,17 +21,32 @@ const START = 4
 /** Các tab khác trượt nhường chỗ, và tab đang kéo về đúng ô lúc thả. */
 const SLIDE = 'transform 170ms cubic-bezier(0.2, 0, 0, 1)'
 const EDGE = 28
+/** Con trỏ rời hàng tab quá chừng này (dọc / ngang) là tab được nhấc ra khỏi hàng. */
+const TEAR_Y = 16
+const TEAR_X = 12
+
+export interface TabDragOptions {
+  onStart: () => void
+  onDrop: (to: number) => void
+  onEnd: () => void
+  /** Tab đang ở ngoài hàng. `home`: con trỏ còn trong khung của nó. null = đã về lại hàng, hoặc bỏ. */
+  onTear: (at: { home: boolean } | null) => void
+  /** Thả tab ở ngoài hàng. */
+  onTearDrop: () => void
+}
 
 /**
  * Kéo đổi thứ tự tab trong dải `row` (con trực tiếp có `data-tab`): tab đi sát chuột, tab khác trượt nhường chỗ. Mọi thứ ghi
- * thẳng vào style nên không vẽ lại React lúc kéo; thứ tự thật chỉ đổi khi thả. Esc = bỏ.
+ * thẳng vào style nên không vẽ lại React lúc kéo; thứ tự thật chỉ đổi khi thả. Kéo khỏi hàng thì nhấc tab ra (onTear). Esc = bỏ.
  */
-export function startTabDrag(e: React.PointerEvent<HTMLElement>, row: HTMLElement, o: { onStart: () => void; onDrop: (to: number) => void; onEnd: () => void }): void {
+export function startTabDrag(e: React.PointerEvent<HTMLElement>, row: HTMLElement, o: TabDragOptions): void {
   if (e.button !== 0 || (e.target as Element).closest('button')) return
   const el = e.currentTarget
   const startX = e.clientX
   const startScroll = row.scrollLeft
   let x = startX
+  let y = e.clientY
+  let torn = false
   let on = false
   let frame = 0
   let to = 0
@@ -59,8 +74,21 @@ export function startTabDrag(e: React.PointerEvent<HTMLElement>, row: HTMLElemen
       }
     })
   }
+  const inside = (r: DOMRect, mx = 0, my = 0): boolean => x >= r.left - mx && x < r.right + mx && y >= r.top - my && y < r.bottom + my
+  const tear = (): void => {
+    const out = !inside(row.parentElement!.getBoundingClientRect(), TEAR_X, TEAR_Y)
+    if (out !== torn) {
+      torn = out
+      el.style.opacity = out ? '0.45' : ''
+      if (!out) o.onTear(null)
+      // Tab về chỗ cũ, các tab khác thôi nhường chỗ.
+      else for (const t of tabs()) t.style.transform = ''
+    }
+    if (torn) o.onTear({ home: inside((row.closest('[data-dock]') ?? row).getBoundingClientRect()) })
+  }
   /** Nhiều tab quá phải cuộn: giữ chuột ở mép thì dải tự cuộn. */
   const loop = (): void => {
+    if (torn) return void (frame = requestAnimationFrame(loop))
     const r = row.getBoundingClientRect()
     const by = x < r.left + EDGE ? -7 : x > r.right - EDGE ? 7 : 0
     if (by) row.scrollLeft += by
@@ -70,7 +98,9 @@ export function startTabDrag(e: React.PointerEvent<HTMLElement>, row: HTMLElemen
   const move = (ev: PointerEvent): void => {
     if (ev.pointerId !== e.pointerId) return
     x = ev.clientX
-    if (on || Math.abs(x - startX) < START) return
+    y = ev.clientY
+    if (on) return tear()
+    if (Math.abs(x - startX) < START && Math.abs(y - e.clientY) < START * 2) return
     on = true
     el.setPointerCapture(e.pointerId)
     el.style.zIndex = '2'
@@ -103,6 +133,13 @@ export function startTabDrag(e: React.PointerEvent<HTMLElement>, row: HTMLElemen
     window.addEventListener('click', eat, { capture: true, once: true })
     setTimeout(() => window.removeEventListener('click', eat, true), 0)
 
+    if (torn) {
+      for (const t of tabs()) t.style.transform = t.style.transition = t.style.zIndex = t.style.opacity = ''
+      o.onEnd()
+      if (drop) o.onTearDrop()
+      else o.onTear(null)
+      return
+    }
     if (drop) draw()
     const { all, boxes, from } = layout()
     const target = drop && from >= 0 ? to : from

@@ -91,8 +91,14 @@ export abstract class ChatSessionBase {
     return !!this.proc && !this.exited
   }
 
+  /** Trạng thái gửi sang giao diện: kèm lúc lượt đang chạy bắt đầu. */
+  private viewState(): ChatState {
+    const at = this.model.turnStart
+    return at === null ? this.model.state : { ...this.model.state, turnStartedAt: at }
+  }
+
   snapshot(): ChatSnapshot {
-    return { items: this.model.items.slice(), state: this.model.state, ...(this.catalog ? { catalog: this.catalog } : {}) }
+    return { items: this.model.items.slice(), state: this.viewState(), ...(this.catalog ? { catalog: this.catalog } : {}) }
   }
 
   /** Lệnh, model, quyền mà phiên cho chọn (null = chưa biết / không hỗ trợ). */
@@ -162,14 +168,14 @@ export abstract class ChatSessionBase {
     this.model.trimImages()
     if (newSession && history.length) this.model.addNotice('info', t('chat.newSession'))
     this.model.patchState({ ...this.opts.initialState, phase, ...(sessionId ? { sessionId } : {}) })
-    this.opts.emit({ type: 'reset', items: this.model.items.slice(), state: this.model.state })
+    this.opts.emit({ type: 'reset', items: this.model.items.slice(), state: this.viewState() })
     this.lastPhase = phase
   }
 
   /** Danh sách vừa bị thay cả (/clear): gửi lại từ đầu, bỏ các mục đang chờ gửi. */
   protected resendAll(): void {
     this.pending.clear()
-    this.opts.emit({ type: 'reset', items: this.model.items.slice(), state: this.model.state, live: true })
+    this.opts.emit({ type: 'reset', items: this.model.items.slice(), state: this.viewState(), live: true })
   }
 
   /** Chạy tiến trình (`args` thay cho opts.args nếu có). */
@@ -277,7 +283,7 @@ export abstract class ChatSessionBase {
     if (this.stateDirty) {
       this.stateDirty = false
       const st = this.model.state
-      this.opts.emit({ type: 'state', state: st })
+      this.opts.emit({ type: 'state', state: this.viewState() })
       if (st.phase !== this.lastPhase) {
         this.lastPhase = st.phase
         this.opts.onPhase?.(st.phase)

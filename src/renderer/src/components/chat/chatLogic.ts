@@ -121,18 +121,6 @@ function sameBlocks(a: ChatBlock[] | undefined, b: ChatBlock[] | undefined): boo
 /** Tool mà thẻ xin quyền KHÔNG trả lời bằng phím Enter (cần người dùng chọn / duyệt có chủ ý). */
 export const CHOICE_TOOLS: ReadonlySet<string> = new Set(['AskUserQuestion', 'ExitPlanMode'])
 
-/** Đang bận mà chưa có gì đang chạy hiện ra: cần dòng "đang làm…" cuối danh sách. */
-export function showWorking(items: ChatItem[], phase: string): boolean {
-  if (phase !== 'busy') return false
-  const last = items[items.length - 1]
-  if (!last) return true
-  if (last.kind === 'ask') return false
-  if (last.kind !== 'assistant') return true
-  if (last.streaming) return false
-  const tail = last.blocks[last.blocks.length - 1]
-  return !(tail && tail.type === 'tool' && tail.state === 'running')
-}
-
 /** Thẻ xin quyền đang chờ, cũ nhất trước (phím tắt Enter / Esc trả lời thẻ này). */
 export function firstPendingAsk(items: ChatItem[]): AskItem | undefined {
   for (const it of items) if (it.kind === 'ask' && it.state === 'pending') return it
@@ -166,15 +154,39 @@ export type ViewRow =
   | { type: 'compact'; key: string; item: Extract<ChatItem, { kind: 'compact' }> }
   /** Khối / mục loại lạ (main mới hơn giao diện): hiện JSON thay vì nuốt mất. */
   | { type: 'raw'; key: string; name: string; value: unknown }
-  /** Tin assistant đang stream mà chưa có khối nào. */
-  | { type: 'answering'; key: string }
   | { type: 'steps'; key: string; entries: StepEntry[] }
   /** Dynamic workflow: thẻ riêng, không gom vào khối bước. */
   | { type: 'workflow'; key: string; block: ToolBlock }
   /** Tool sửa / ghi file đã chạy xong trong lượt (thứ tự gọi). */
   | { type: 'files'; key: string; tools: ToolBlock[] }
   /** Cuối lượt: số liệu (null = lượt chưa có mục `turn`, vd. phiên dừng giữa chừng) + chữ trả lời để chép. */
-  | { type: 'meta'; key: string; turn: TurnItemT | null; copyText: string }
+  | { type: 'meta'; key: string; turn: TurnItemT | null; copyText: string; at: string }
+
+/** Các dòng của một lượt trả lời (tới hết dòng `meta`) thành một nhóm; tin của người dùng đứng riêng (`turn` = false). */
+export interface RowGroup {
+  key: string
+  turn: boolean
+  rows: ViewRow[]
+}
+
+export function groupTurns(rows: ViewRow[]): RowGroup[] {
+  const out: RowGroup[] = []
+  let cur: RowGroup | null = null
+  // Khoá theo dòng đứng TRƯỚC nhóm: dòng đầu nhóm có thể đổi giữa lượt (thẻ xin quyền trả lời xong gom vào khối bước).
+  let prev = 'top'
+  for (const r of rows) {
+    if (r.type === 'user') {
+      out.push({ key: r.key, turn: false, rows: [r] })
+      cur = null
+    } else {
+      if (!cur) out.push((cur = { key: `g:${prev}`, turn: true, rows: [] }))
+      cur.rows.push(r)
+      if (r.type === 'meta') cur = null
+    }
+    prev = r.key
+  }
+  return out
+}
 
 /** Tool có ghi file (thẻ file cuối lượt). */
 export const FILE_TOOLS: ReadonlySet<string> = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'ApplyPatch'])
@@ -199,6 +211,7 @@ export function buildRows(items: ChatItem[], phase: string, opts: { splitThinkin
   let files: ToolBlock[] = []
   let texts: string[] = []
   let hasAssistant = false
+  let lastAt = ''
   // Lượt chỉ chạy lệnh `/` tại chỗ (không gọi model): số liệu của nó vô nghĩa.
   let localOnly = false
   // Tool đang chờ người dùng duyệt: thẻ xin quyền đã hiện lệnh / diff, không lặp lại thành "Đang chạy…" trong khối bước.
@@ -219,7 +232,7 @@ export function buildRows(items: ChatItem[], phase: string, opts: { splitThinkin
     closeSteps()
     if (files.length) rows.push({ type: 'files', key: `f:${key}`, tools: files })
     const quiet = localOnly && !hasAssistant && turn?.outcome === 'success'
-    if ((turn && !quiet) || (hasAssistant && texts.length)) rows.push({ type: 'meta', key: `m:${key}`, turn, copyText: texts.join('\n\n') })
+    if ((turn && !quiet) || (hasAssistant && texts.length)) rows.push({ type: 'meta', key: `m:${key}`, turn, copyText: texts.join('\n\n'), at: turn?.at ?? lastAt })
     files = []
     texts = []
     hasAssistant = false
@@ -260,13 +273,8 @@ export function buildRows(items: ChatItem[], phase: string, opts: { splitThinkin
         break
       case 'assistant': {
         hasAssistant = true
-        if (!it.blocks.length) {
-          if (it.streaming) {
-            closeSteps()
-            rows.push({ type: 'answering', key: `${it.id}:a` })
-          }
-          break
-        }
+        lastAt = it.at
+        if (!it.blocks.length) break
         const lastIdx = it.blocks.length - 1
         it.blocks.forEach((b, i) => {
           const key = `${it.id}:${i}`
@@ -385,8 +393,6 @@ export function rowEqual(a: ViewRow, b: ViewRow): boolean {
       return b.type === 'text' && a.text === b.text && a.caret === b.caret
     case 'thinking':
       return b.type === 'thinking' && a.text === b.text && a.active === b.active
-    case 'answering':
-      return b.type === 'answering'
     case 'steps':
       return b.type === 'steps' && a.entries.length === b.entries.length && a.entries.every((e, i) => entryEqual(e, b.entries[i]))
     case 'workflow':
@@ -394,7 +400,7 @@ export function rowEqual(a: ViewRow, b: ViewRow): boolean {
     case 'files':
       return b.type === 'files' && a.tools.length === b.tools.length && a.tools.every((t, i) => blockEqual(t, b.tools[i]))
     case 'meta':
-      return b.type === 'meta' && a.copyText === b.copyText && (a.turn === b.turn || jsonEqual(a.turn, b.turn))
+      return b.type === 'meta' && a.copyText === b.copyText && a.at === b.at && (a.turn === b.turn || jsonEqual(a.turn, b.turn))
     case 'raw':
       return b.type === 'raw' && jsonEqual(a.value, b.value)
   }
@@ -448,13 +454,32 @@ const OUTCOME_LABEL: Record<string, PlainKey> = {
   error_during_execution: 'chat.outcome.execError'
 }
 
-/** Dòng số liệu cuối lượt: "1m 42s · $0,21"; lượt không thành công thì có nhãn đầu ("đã ngắt · 3s"). null = không có gì. */
-export function turnLine(t: { durationMs: number; costUsd?: number; outcome: string }): string | null {
+/** Từ vui của Claude Code: lúc đang chạy / lúc xong. Luôn tiếng Anh như trong CLI. */
+const COOK: ReadonlyArray<readonly [doing: string, done: string]> = [
+  ['Cooking', 'Cooked'],
+  ['Baking', 'Baked'],
+  ['Brewing', 'Brewed'],
+  ['Churning', 'Churned'],
+  ['Cogitating', 'Cogitated'],
+  ['Crunching', 'Crunched'],
+  ['Sautéing', 'Sautéed'], // i18n-ignore
+  ['Working', 'Worked']
+]
+
+/** Chọn từ theo `seed`: cùng một lượt luôn ra cùng một từ, kể cả sau khi mở lại app. */
+export function cookWord(seed: string, done: boolean): string {
+  let h = seed.length
+  for (const c of seed.slice(0, 200)) h = (h * 31 + c.charCodeAt(0)) >>> 0
+  return COOK[h % COOK.length][done ? 1 : 0]
+}
+
+/** Dòng cuối lượt: "Cooked for 1m 42s · $0,21"; lượt không thành công thì có nhãn đầu ("đã ngắt · 3s"). null = không có gì. */
+export function turnLine(t: { durationMs: number; costUsd?: number; outcome: string }, seed = ''): string | null {
   const parts: string[] = []
   if (t.outcome !== 'success') parts.push(OUTCOME_LABEL[t.outcome] ? tr(OUTCOME_LABEL[t.outcome]) : t.outcome.replace(/^error_/, '').replace(/_/g, ' '))
   const d = formatDuration(t.durationMs)
   const c = formatCost(t.costUsd)
-  if (d) parts.push(d)
+  if (d) parts.push(t.outcome === 'success' ? `${cookWord(seed, true)} for ${d}` : d)
   if (c) parts.push(c)
   return parts.length ? parts.join(' · ') : null
 }

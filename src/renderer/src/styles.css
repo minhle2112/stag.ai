@@ -456,6 +456,33 @@ select:focus-visible,
   background: var(--color-info);
   opacity: 0.6;
 }
+/* Ngôi sao của dòng "Cooking… 12s" (lượt đang chạy), đổi hình như con quay của Claude Code CLI. */
+.cook-star {
+  flex: none;
+  width: 1.1em;
+  text-align: center;
+}
+.cook-star::before {
+  content: '✻';
+  animation: cook-star 1.2s infinite;
+}
+@keyframes cook-star {
+  0%,
+  100% {
+    content: '·';
+  }
+  17%,
+  83% {
+    content: '✢';
+  }
+  33%,
+  67% {
+    content: '✳';
+  }
+  50% {
+    content: '✻';
+  }
+}
 @keyframes sdot-spin {
   to {
     transform: rotate(360deg);
@@ -489,7 +516,8 @@ pre,
 
 /* Người dùng giảm chuyển động: tắt nhấp nháy chấm trạng thái, pulse và hiệu ứng bay của ô lưới (spinner giữ nguyên). */
 @media (prefers-reduced-motion: reduce) {
-  .sdot {
+  .sdot,
+  .cook-star::before {
     animation: none !important;
   }
   .animate-pulse {
@@ -622,6 +650,41 @@ pre,
 }
 @media (prefers-reduced-motion: reduce) {
   .ultra-word {
+    animation: none;
+  }
+}
+
+/* Hàng tab của khung bên: tab co giãn êm, tab mới nở ra từ 0. Hàng đang đổi độ rộng (data-still) thì theo ngay. */
+.dock-tab {
+  width: var(--tab-w);
+  transition:
+    width 0.2s cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 0.12s cubic-bezier(0.165, 0.84, 0.44, 1);
+}
+[data-still] > .dock-tab {
+  transition: none;
+}
+@starting-style {
+  [data-ready] > .dock-tab {
+    width: 0;
+    opacity: 0;
+  }
+}
+/* Menu của khung bên hiện ra (nhịp của Claude Desktop). */
+.pop-in {
+  animation: pop-in 0.12s cubic-bezier(0.165, 0.84, 0.44, 1);
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dock-tab {
+    transition: none;
+  }
+  .pop-in {
     animation: none;
   }
 }

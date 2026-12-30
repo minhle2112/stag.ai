@@ -44,6 +44,8 @@ export default {
   'a.changes': 'Open / close Changes',
   'a.web': 'Open / close Browser',
   'a.files': 'Open / close Files',
+  'a.fileTree': 'Show / hide the file tree in Files',
+  'a.expandPane': 'Expand / collapse the side panel',
   'a.terminal': 'Open / close Terminal',
   'a.inspect': 'Turn Inspect on / off on a web page',
   'a.ask': 'Ask an agent about the selected text',

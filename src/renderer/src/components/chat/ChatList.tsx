@@ -4,8 +4,8 @@ import { PathScope } from '../../pathLinks'
 import { useChatUi } from '../../store/chatUi'
 import { useChat } from '../../store/chat'
 import { Icon } from '../Icon'
-import { ChatRow, type RowCtx } from './ChatItems'
-import { buildRows, lastUserId, nearBottom, showWorking } from './chatLogic'
+import { ChatRow, WorkingLine, type RowCtx } from './ChatItems'
+import { buildRows, groupTurns, lastUserId, nearBottom, type ViewRow } from './chatLogic'
 import { SelectionBar } from './SelectionBar'
 import { TasksCtx, ViewModeCtx } from './viewContext'
 import { ViewModeMenu } from './ViewModeMenu'
@@ -20,6 +20,7 @@ const NO_TASKS: readonly ChatTask[] = []
 export function ChatList({
   items,
   phase,
+  turnStartedAt,
   tasks = NO_TASKS,
   compacting,
   agentId,
@@ -33,6 +34,8 @@ export function ChatList({
 }: {
   items: ChatItem[]
   phase: string
+  /** Lượt đang chạy bắt đầu lúc nào (epoch ms). */
+  turnStartedAt?: number
   /** Agent con + lệnh nền của phiên (dòng trạng thái dưới bước mở chúng). */
   tasks?: readonly ChatTask[]
   compacting?: boolean
@@ -62,6 +65,8 @@ export function ChatList({
   const [away, setAway] = useState(false)
   // Tool + suy nghĩ liên tiếp gom thành khối "Đã làm N bước", cuối lượt có thẻ file + dòng số liệu.
   const rows = useMemo(() => buildRows(items, phase, { splitThinking: mode === 'thinking' }), [items, phase, mode])
+  const groups = useMemo(() => groupTurns(rows), [rows])
+  const row = (r: ViewRow): React.JSX.Element => <ChatRow key={r.key} row={r} ctx={ctx} primary={r.type === 'ask' && r.item.requestId === primaryAsk} />
   const ultra = useChat((s) => !!s.byAgent[agentId]?.catalog?.canUltracode) && !sideParent(agentId)
   const ctx = useMemo<RowCtx>(() => ({ agentId, agentName, wsId, root, onUse, ultra }), [agentId, agentName, wsId, root, onUse, ultra])
   const scope = useMemo(() => ({ wsId, agentId: sideParent(agentId) ?? agentId }), [wsId, agentId])
@@ -146,16 +151,17 @@ export function ChatList({
               className="absolute inset-0 overflow-y-auto outline-none! select-text"
             >
               <div ref={inner} data-chat-items className="mx-auto flex w-full max-w-[860px] flex-col gap-3.5 px-4 pt-8 pb-5 @max-[420px]/chat:gap-2.5 @max-[420px]/chat:px-2.5">
-                {rows.map((r) => (
-                  <ChatRow key={r.key} row={r} ctx={ctx} primary={r.type === 'ask' && r.item.requestId === primaryAsk} />
-                ))}
-                {/* Nén có thể chạy khi khối cuối còn đang mở: luôn báo. */}
-                {(compacting || showWorking(items, phase)) && (
-                  <div role={compacting ? 'status' : undefined} className="inline-flex items-center gap-1.5 text-[12px] text-dim">
-                    <span className="sdot in" />
-                    {compacting ? t('chatView.compact.running') : t('chat.working')}
-                  </div>
+                {groups.map((g) =>
+                  g.turn ? (
+                    // Di chuột vào bất kỳ đâu trong câu trả lời thì dòng cuối lượt hiện các nút.
+                    <div key={g.key} className="group/turn flex min-w-0 flex-col gap-[inherit]">
+                      {g.rows.map(row)}
+                    </div>
+                  ) : (
+                    g.rows.map(row)
+                  )
                 )}
+                {(compacting || phase === 'busy') && <WorkingLine since={turnStartedAt} compacting={compacting} />}
               </div>
             </div>
             {/* Ô agent: nhường góc ngoài cùng cho nút đổi CLI / Chat (side chat không có nút đó). */}

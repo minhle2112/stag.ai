@@ -98,7 +98,7 @@ const en: EnNamespace<typeof vi> = {
   'moreLines': { one: '+{count} more line…', other: '+{count} more lines…' },
   'moreFiles': { one: '+{count} more file', other: '+{count} more files' },
   'copyAnswer': 'Copy answer',
-  'answering': 'Answering…',
+  'askSide': 'Ask in side chat',
 
   // Composer
   'composer.pasteFailed': "Couldn't read the pasted image",

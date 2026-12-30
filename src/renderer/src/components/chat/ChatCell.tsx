@@ -81,6 +81,7 @@ export function ChatCell({ ws, agent, running, starting, error }: ChatCellProps)
         <ChatList
           items={items}
           phase={state.phase}
+          turnStartedAt={state.turnStartedAt}
           tasks={state.tasks}
           compacting={state.compacting}
           agentId={agent.id}

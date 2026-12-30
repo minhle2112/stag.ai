@@ -5,7 +5,7 @@ import type { DevServerList } from '@shared/launch'
 import type { ClaudeUsageState } from '@shared/claudeUsage'
 import type { CliUsageId, CliUsageState } from '@shared/cliUsage'
 import type { CliLoginState } from '@shared/cliLogin'
-import type { UpdateState } from '@shared/update'
+import type { ReleaseNotes, UpdateState } from '@shared/update'
 import { CU_IPC, type ComputerAttach, type ComputerCommand, type ComputerState, type ComputerWindow } from '@shared/computer'
 import type { ThemeState } from '@shared/theme'
 import type { Locale } from '@shared/i18n/types'
@@ -14,7 +14,7 @@ import type { InspectAction, InspectActionResult, InspectSnapshot, SourceKind, S
 import type { CredentialInput, CredentialLogEntry, CredentialNotice, CredentialPatch, CredentialsState, CredentialView, ImportKind, ImportPreview, TotpPreview } from '@shared/credentials'
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { HotkeyId } from '@shared/hotkeys'
-import { IPC, type AppInfo, type PtyExit, type PtySpawnOptions } from '@shared/ipc'
+import { IPC, type AppInfo, type PaneDrag, type PaneDrop, type PaneOpen, type PtyExit, type PtyReplay, type PtySpawnOptions } from '@shared/ipc'
 import type { AgentApiEvent, AgentCreatedEvent, AgentRequest } from '@shared/agentApi'
 import type {
   Agent,
@@ -98,6 +98,33 @@ const api = {
       return () => ipcRenderer.removeListener(IPC.winZoomWheel, fn)
     }
   },
+  /** Tab khung bên tách ra cửa sổ riêng. */
+  pane: {
+    open: (p: PaneOpen): Promise<void> => ipcRenderer.invoke(IPC.paneOpen, p),
+    /** Đưa cửa sổ lên trước; `id` null = cửa sổ chính. */
+    focus: (wsId: string, id: string | null): void => ipcRenderer.send(IPC.paneFocus, wsId, id),
+    /** Trả lời onClosing. 'wait': đang hỏi người dùng, đừng đóng cưỡng bức; 'stay': người dùng thôi; không truyền: đóng đi. */
+    close: (answer?: 'wait' | 'stay'): void => ipcRenderer.send(IPC.paneClose, answer),
+    /** Tab đang kéo khỏi hàng, gọi mỗi lần con trỏ đi; null = về lại hàng hoặc bỏ. */
+    drag: (d: PaneDrag | null): void => ipcRenderer.send(IPC.paneDrag, d),
+    drop: (): Promise<PaneDrop> => ipcRenderer.invoke(IPC.paneDrop),
+    moveTo: (at: { x: number; y: number }): void => ipcRenderer.send(IPC.paneMove, at),
+    onDropHint(cb: (on: boolean) => void): () => void {
+      const fn = (_e: IpcRendererEvent, on: boolean): void => cb(on)
+      ipcRenderer.on(IPC.paneDropHint, fn)
+      return () => ipcRenderer.removeListener(IPC.paneDropHint, fn)
+    },
+    onClosing(cb: () => void): () => void {
+      const fn = (): void => cb()
+      ipcRenderer.on(IPC.paneClosing, fn)
+      return () => ipcRenderer.removeListener(IPC.paneClosing, fn)
+    },
+    onClosed(cb: (wsId: string, id: string) => void): () => void {
+      const fn = (_e: IpcRendererEvent, wsId: string, id: string): void => cb(wsId, id)
+      ipcRenderer.on(IPC.paneClosed, fn)
+      return () => ipcRenderer.removeListener(IPC.paneClosed, fn)
+    }
+  },
   pty: {
     spawn: (opts: PtySpawnOptions): Promise<string> => ipcRenderer.invoke(IPC.ptySpawn, opts),
     write: (id: string, data: string): void => ipcRenderer.send(IPC.ptyWrite, id, data),
@@ -118,6 +145,13 @@ const api = {
       }
       ipcRenderer.on(IPC.ptyExit, fn)
       return () => ipcRenderer.removeListener(IPC.ptyExit, fn)
+    },
+    /** Xin lại chữ đã có của một terminal; tới qua onReplay, sau mọi onAnyData trước nó. */
+    replay: (id: string): void => ipcRenderer.send(IPC.ptyReplay, id),
+    onReplay(cb: (id: string, r: PtyReplay) => void): () => void {
+      const fn = (_e: IpcRendererEvent, id: string, r: PtyReplay): void => cb(id, r)
+      ipcRenderer.on(IPC.ptyReplayed, fn)
+      return () => ipcRenderer.removeListener(IPC.ptyReplayed, fn)
     },
     /** Nhận dữ liệu của mọi terminal (để không mất phần in ra trước khi ô kịp gắn vào). */
     onAnyData(cb: (id: string, data: string) => void): () => void {
@@ -232,8 +266,10 @@ const api = {
     reload: (workspaceId: string, tabId: string): Promise<void> => ipcRenderer.invoke(IPC.browserReload, workspaceId, tabId),
     /** Đưa trang về cỡ 100%. */
     zoomReset: (workspaceId: string, tabId: string): Promise<void> => ipcRenderer.invoke(IPC.browserZoomReset, workspaceId, tabId),
-    /** Vị trí vùng hiển thị trang (null = ẩn). */
-    setBounds: (workspaceId: string | null, rect: ViewRect | null): void => ipcRenderer.send(IPC.browserBounds, workspaceId, rect),
+    /** Vị trí vùng hiển thị trang của một tab (null = ẩn). */
+    setBounds: (tabId: string, rect: ViewRect | null): void => ipcRenderer.send(IPC.browserBounds, tabId, rect),
+    /** Ảnh trang đang hiện (data URL), '' = không chụp được. */
+    still: (workspaceId: string, tabId: string): Promise<string> => ipcRenderer.invoke(IPC.browserStill, workspaceId, tabId),
     answer: (askId: string, allow: boolean): Promise<void> => ipcRenderer.invoke(IPC.browserAnswer, askId, allow),
     onChanged(cb: (workspaceId: string, state: BrowserState) => void): () => void {
       const fn = (_e: IpcRendererEvent, workspaceId: string, state: BrowserState): void => cb(workspaceId, state)
@@ -611,6 +647,8 @@ const api = {
     get: (): Promise<UpdateState> => ipcRenderer.invoke(IPC.updateGet),
     check: (): Promise<void> => ipcRenderer.invoke(IPC.updateCheck),
     download: (): Promise<void> => ipcRenderer.invoke(IPC.updateDownload),
+    /** Những gì đổi: các bản mới hơn bản đang chạy (sau khi hỏi thấy bản mới), hoặc chính bản đang chạy. null = không tải được. */
+    notes: (): Promise<ReleaseNotes[] | null> => ipcRenderer.invoke(IPC.updateNotes),
     /** Khởi động lại để cài; còn agent đang chạy thì main hỏi lại trước. */
     install: (): Promise<void> => ipcRenderer.invoke(IPC.updateInstall),
     onChanged(cb: (s: UpdateState) => void): () => void {

@@ -871,6 +871,8 @@ export interface BrowserTab {
   loading: boolean
   canGoBack: boolean
   canGoForward: boolean
+  /** Tab mở ra trang này (link target=_blank): trang mới nằm cùng khung với nó. */
+  opener?: string
   /** DevTools của tab đang mở (cửa sổ riêng). */
   devtools: boolean
   /** Chế độ Soi đang bật trên tab. */

@@ -252,8 +252,8 @@ export class AgyChatModel extends ChatModel {
   private compactPre: number | undefined
   private openCompact: { id: string; pre: number } | null = null
 
-  override get inTurn(): boolean {
-    return this.startedAt !== null
+  override get turnStart(): number | null {
+    return this.startedAt
   }
 
   override beginTurn(): void {

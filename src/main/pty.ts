@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import type { WebContents } from 'electron'
 import * as pty from 'node-pty'
-import { IPC, type PtyExit, type PtySpawnOptions } from '@shared/ipc'
+import { IPC, type PtyExit, type PtyReplay, type PtySpawnOptions } from '@shared/ipc'
+import { anyWindow, toApp } from './appWindows'
 
 const defaultShell = process.platform === 'win32' ? 'powershell.exe' : process.env.SHELL || 'bash'
 
 interface Session {
   proc: pty.IPty
-  owner: WebContents
+  cols: number
+  rows: number
   /** Lần cuối người dùng gõ vào terminal (ms); 0 = chưa gõ. */
   lastInput: number
   /** Phần cuối chữ terminal đã xuất (log dev server cho tool preview_logs). */
@@ -26,7 +28,7 @@ export interface SpawnExtras {
   onExit?: (exit: PtyExit) => void
 }
 
-/** Quản lý các terminal thật (ConPTY trên Windows) và đẩy dữ liệu về renderer sở hữu. */
+/** Quản lý các terminal thật (ConPTY trên Windows) và đẩy dữ liệu về các cửa sổ của app. */
 export class PtyManager {
   private sessions = new Map<string, Session>()
   private ended = new Map<string, string>()
@@ -40,16 +42,16 @@ export class PtyManager {
       cwd: opts.cwd,
       env: { ...(extras.filterEnv ? extras.filterEnv(process.env) : process.env), FORCE_COLOR: '1', ...extras.env } as Record<string, string>
     })
-    const session: Session = { proc, owner, lastInput: 0, output: '' }
+    const session: Session = { proc, cols: opts.cols, rows: opts.rows, lastInput: 0, output: '' }
     this.sessions.set(id, session)
-    // Cửa sổ đóng thì tắt terminal; terminal thoát trước thì gỡ listener (không thì mỗi phiên để lại một listener).
-    const onDestroyed = (): void => this.kill(id)
+    // Cửa sổ cuối cùng của app đóng thì tắt terminal; terminal thoát trước thì gỡ listener (không thì mỗi phiên để lại một listener).
+    const onDestroyed = (): void => void (anyWindow() || this.kill(id))
     owner.once('destroyed', onDestroyed)
 
     proc.onData((data) => {
       session.output += data
       if (session.output.length > OUTPUT_MAX * 1.5) session.output = session.output.slice(-OUTPUT_MAX)
-      if (!owner.isDestroyed()) owner.send(IPC.ptyData, id, data)
+      toApp(owner, IPC.ptyData, id, data)
     })
     proc.onExit(({ exitCode, signal }) => {
       this.sessions.delete(id)
@@ -62,7 +64,7 @@ export class PtyManager {
       } catch (e) {
         console.error('[pty] onExit', e)
       }
-      if (!owner.isDestroyed()) owner.send(IPC.ptyExit, id, { exitCode, signal })
+      toApp(owner, IPC.ptyExit, id, { exitCode, signal })
     })
     return id
   }
@@ -84,12 +86,24 @@ export class PtyManager {
     return this.sessions.get(id)?.output.slice(-OUTPUT_MAX) ?? this.ended.get(id) ?? ''
   }
 
+  /** Chữ và cỡ hiện tại của terminal, cho cửa sổ vừa nhận tab của nó. Đã cắt bớt thì bắt đầu từ đầu một dòng. */
+  replay(id: string): PtyReplay {
+    const s = this.sessions.get(id)
+    const all = s?.output ?? this.ended.get(id) ?? ''
+    const data = all.length < OUTPUT_MAX ? all : all.slice(all.indexOf('\n', all.length - OUTPUT_MAX) + 1)
+    return { data, ...(s ? { cols: s.cols, rows: s.rows } : {}) }
+  }
+
   lastInputAt(id: string): number {
     return this.sessions.get(id)?.lastInput ?? 0
   }
 
   resize(id: string, cols: number, rows: number): void {
-    if (cols > 0 && rows > 0) this.sessions.get(id)?.proc.resize(cols, rows)
+    const s = this.sessions.get(id)
+    if (!s || !(cols > 0 && rows > 0)) return
+    s.proc.resize(cols, rows)
+    s.cols = cols
+    s.rows = rows
   }
 
   kill(id: string): void {

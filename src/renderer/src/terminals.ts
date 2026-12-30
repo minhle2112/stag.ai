@@ -20,6 +20,10 @@ interface Entry {
   /** Đã canh theo ô thật ít nhất một lần (chưa thì cols / rows chỉ là mặc định của xterm). */
   fitted: boolean
   ptyId: string | null
+  /** Chữ đang có không đủ hoặc đã cũ (tiến trình do cửa sổ khác mở, tab vừa ở cửa sổ khác): lúc gắn vào ô thì xin main phát lại. */
+  stale: boolean
+  /** Đang phát lại: câu hỏi của chương trình nằm trong chữ cũ, xterm không được trả lời lần nữa. */
+  muted: boolean
   input: { dispose: () => void } | null
   /** Kích thước đã báo cho tiến trình gần nhất, và hẹn giờ báo kích thước mới. */
   sent: { cols: number; rows: number } | null
@@ -59,8 +63,24 @@ export function startTerminalBus(): void {
   busStarted = true
   window.stag.pty.onAnyData((ptyId, data) => {
     const agentId = agentByPty.get(ptyId)
-    if (agentId) entries.get(agentId)?.term.write(data)
-    else bufferPending(ptyId, data)
+    const e = agentId && entries.get(agentId)
+    // Terminal cũ: bản phát lại từ main sẽ có đủ phần này.
+    if (e) return e.stale ? undefined : e.term.write(data)
+    bufferPending(ptyId, data)
+  })
+  window.stag.pty.onReplay((ptyId, { data, cols, rows }) => {
+    const agentId = agentByPty.get(ptyId)
+    const e = agentId ? entries.get(agentId) : undefined
+    if (!e?.stale) return
+    e.stale = false
+    e.muted = true
+    e.term.reset()
+    // Đúng cỡ lúc chữ được in ra thì mới xuống dòng đúng; xong mới canh theo ô.
+    if (cols && rows) e.term.resize(cols, rows)
+    e.term.write(data, () => {
+      e.muted = false
+      fitTerminal(agentId!)
+    })
   })
   window.stag.pty.onAnyExit((ptyId, { exitCode }) => {
     const agentId = agentByPty.get(ptyId)
@@ -135,7 +155,7 @@ function entry(agentId: string): Entry {
     })
     const fit = new FitAddon()
     term.loadAddon(fit)
-    const created: Entry = { term, fit, el, opened: false, fitted: false, ptyId: null, input: null, sent: null, resizeTimer: null, softNewline: false, links: terminalLinks(term, agentId) }
+    const created: Entry = { term, fit, el, opened: false, fitted: false, ptyId: null, stale: false, muted: false, input: null, sent: null, resizeTimer: null, softNewline: false, links: terminalLinks(term, agentId) }
     term.attachCustomKeyEventHandler((ev) => clipboardKey(term, ev) && newlineKey(created, ev) && windowKey(created, agentId, ev))
     entries.set(agentId, created)
     e = created
@@ -362,6 +382,12 @@ function windowKey(e: Entry, agentId: string, ev: KeyboardEvent): boolean {
   return false
 }
 
+/** Tab của terminal đã sang cửa sổ khác: chữ ở đây ngừng cập nhật, về lại thì phát lại từ main. */
+export function leaveTerminal(agentId: string): void {
+  const e = entries.get(agentId)
+  if (e) e.stale = true
+}
+
 /** Gắn terminal của agent vào một ô; trả về hàm gỡ ra. */
 export function attachTerminal(agentId: string, host: HTMLElement): () => void {
   const e = entry(agentId)
@@ -371,7 +397,8 @@ export function attachTerminal(agentId: string, host: HTMLElement): () => void {
     e.opened = true
     e.links.opened()
   }
-  fitTerminal(agentId)
+  if (e.stale && e.ptyId) window.stag.pty.replay(e.ptyId)
+  else fitTerminal(agentId)
   return () => {
     if (e.el.parentElement === host) host.removeChild(e.el)
   }
@@ -425,9 +452,9 @@ function bufferPending(ptyId: string, data: string): void {
 
 /**
  * Nối terminal của agent với một tiến trình. false = tiến trình đã thoát trước khi kịp nối (in dòng "phiên đã đóng",
- * báo các listener thoát): bên gọi không được coi phiên là đang chạy.
+ * báo các listener thoát): bên gọi không được coi phiên là đang chạy. `stale`: tiến trình đã chạy từ trước, chưa có đủ chữ của nó.
  */
-export function bindPty(agentId: string, ptyId: string, kind: AgentKind): boolean {
+export function bindPty(agentId: string, ptyId: string, kind: AgentKind, stale = false): boolean {
   const e = entry(agentId)
   e.softNewline = wantsSoftNewline(kind)
   if (e.ptyId === ptyId) return true
@@ -445,9 +472,13 @@ export function bindPty(agentId: string, ptyId: string, kind: AgentKind): boolea
   }
   e.ptyId = ptyId
   agentByPty.set(ptyId, agentId)
-  e.input = e.term.onData((data) => window.stag.pty.write(ptyId, data))
+  e.input = e.term.onData((data) => e.muted || window.stag.pty.write(ptyId, data))
   e.sent = null
-  if (e.opened) sendSize(e, true)
+  e.stale = stale
+  // Terminal không hiện ở cửa sổ này thì cỡ là việc của cửa sổ đang hiện nó.
+  if (!e.opened || !e.el.isConnected) return true
+  if (stale) window.stag.pty.replay(ptyId)
+  else sendSize(e, true)
   return true
 }
 

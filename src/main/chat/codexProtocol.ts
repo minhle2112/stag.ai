@@ -268,8 +268,8 @@ export class CodexChatModel extends ChatModel {
     this.setPhase(this.pendingAsk() ? 'waiting' : 'idle')
   }
 
-  override get inTurn(): boolean {
-    return this.codexTurnStartedAt !== null
+  override get turnStart(): number | null {
+    return this.codexTurnStartedAt
   }
 
   /** Lời người dùng kèm ảnh thật để hiện. */
@@ -888,7 +888,8 @@ export class CodexChatModel extends ChatModel {
     this.interruptAskedCodex = false
     const started = this.codexTurnStartedAt
     this.codexTurnStartedAt = null
-    const durationMs = num(turn.durationMs) ?? (started ? Date.now() - started : 0)
+    // Như Claude (protocol.ts): không nhỏ hơn số giây vừa đếm trên màn hình.
+    const durationMs = Math.max(num(turn.durationMs) ?? 0, started ? Date.now() - started : 0)
     this.seg = null
     this.reviewText = ''
     this.manualCompact = false

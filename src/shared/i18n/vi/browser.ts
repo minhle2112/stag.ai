@@ -5,11 +5,9 @@ export default {
   'tab.close': 'Đóng tab',
   'tab.drivenBy': '{name} đang điều khiển',
   'pane.more': 'Thêm',
-  'pane.collapse': 'Thu nhỏ pane',
-  'pane.expand': 'Phóng to pane',
   'pane.driving': 'đang điều khiển tab này',
   'pane.releaseToKeep': 'Thả chuột để giữ độ rộng này',
-  'pane.resizeTip': 'Kéo để đổi độ rộng · nhấp đúp để về mặc định',
+  'pane.resizeTip': 'Kéo để đổi cỡ · nhấp đúp để về mặc định',
 
   // Nút Soi / Bình luận trên thanh địa chỉ
   'inspect.on': 'Bật Soi',

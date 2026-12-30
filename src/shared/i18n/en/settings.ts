@@ -131,7 +131,14 @@ const en: EnNamespace<typeof vi> = {
   'about.update.checkBtn': 'Check',
   'about.update.downloadBtn': 'Download',
   'about.update.installBtn': 'Restart and install',
-  'about.update.whatsNew': "What's new",
+  'about.update.whatsNew': "What's new in {version}",
+  'about.update.whatsNewMany': "What's new since {version}",
+  'about.update.showNotes': 'Show',
+  'about.update.hideNotes': 'Hide',
+  'about.update.notesLoading': 'Loading…',
+  'about.update.notesNone': 'No notes for this version.',
+  'about.update.notesFailed': "Couldn't load the notes.",
+  'about.update.notesOpen': 'Read on GitHub',
   'about.update.openPage': 'Open download page',
 
   // Settings levels
