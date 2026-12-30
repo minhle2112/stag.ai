@@ -32,7 +32,25 @@ const en: EnNamespace<typeof vi> = {
   'edit': 'Edit',
   'notEditable': "This file can't be edited in the app",
   'tooBig': 'This file is too large to edit in the app',
-  'emptyFile': 'Empty file'
+  'emptyFile': 'Empty file',
+  'closedHalf': 'Closed {name}',
+  'reopen': 'Reopen',
+  'find.placeholder': 'Find in {name}…',
+  'find.matchCase': 'Match case',
+  'find.word': 'Whole word',
+  'find.regex': 'Regular expression',
+  'find.prev': 'Previous match',
+  'find.next': 'Next match',
+  'find.close': 'Close find',
+  'find.bad': 'Invalid regular expression',
+  'find.replaceRow': 'Replace',
+  'find.with': 'Replace with…',
+  'find.one': 'Replace',
+  'find.all': 'Replace all',
+  'find.allN': 'Replace all ({n})',
+  'find.done': { one: '{count} replaced', other: '{count} replaced' },
+  'find.blocked': "Text can't be searched in this preview.",
+  'find.toSource': 'Search the source'
 }
 
 export default en

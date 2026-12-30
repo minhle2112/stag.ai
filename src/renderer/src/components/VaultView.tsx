@@ -22,6 +22,8 @@ import { holdBlock } from '../keepPlace'
 import { useSlide } from './shell/useSlide'
 import { NoteEditor } from './vault/NoteEditor'
 import { SaveBadge, type EditorStatus } from './vault/SourceEditor'
+import { FindBar, type FindAsk } from './find/FindBar'
+import { useFindKey } from './find/findKey'
 import { NOTE_PROSE } from './vault/noteProse'
 import { scrollToTarget, type ScrollTarget } from './vault/scroll'
 import { SearchResults } from './vault/SearchResults'
@@ -152,6 +154,12 @@ export function VaultView({ workspace }: { workspace: Workspace }): React.JSX.El
   )
 
   // Lùi/Tiến: Alt+←/→ và nút chuột 4/5. Ctrl+E: Xem ↔ Sửa. Ctrl+G: Note ↔ Đồ thị.
+  const [find, setFind] = useState<FindAsk | null>(null)
+  useFindKey(rootRef, (replace) => {
+    if (view !== 'note' || !docReady) return false
+    setFind({ n: Date.now(), replace: replace && editing })
+    return true
+  })
   const goRef = useRef(go)
   goRef.current = go
   const docReady = !!doc && doc.text !== null && doc.rel === current
@@ -170,6 +178,7 @@ export function VaultView({ workspace }: { workspace: Workspace }): React.JSX.El
   }
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      if (useUi.getState().modals > 0) return
       const id = hotkeyOf(e)
       if (id === 'vaultEdit') toggleEditRef.current()
       else if (id === 'vaultGraph') setView((v) => (v === 'graph' ? 'note' : 'graph'))
@@ -464,6 +473,7 @@ export function VaultView({ workspace }: { workspace: Workspace }): React.JSX.El
                       )
                     ))}
                 </div>
+                {find && docReady && <FindBar id={`vault|${workspace.id}`} name={current!.split('/').pop()!} ask={find} onClose={() => setFind(null)} />}
                 {editing && doc && doc.rel === current && doc.text !== null ? (
                   <div className="min-h-0 flex-1">
                     <NoteEditor
@@ -484,7 +494,7 @@ export function VaultView({ workspace }: { workspace: Workspace }): React.JSX.El
                         {doc.text === null ? (
                           <div className="rounded-md border border-line bg-bg px-3 py-2 text-muted">{t('vault.noteGone')}</div>
                         ) : (
-                          <div ref={bodyRef} className={NOTE_PROSE} onClick={onBodyClick} dangerouslySetInnerHTML={{ __html: html }} />
+                          <div ref={bodyRef} data-find className={NOTE_PROSE} onClick={onBodyClick} dangerouslySetInnerHTML={{ __html: html }} />
                         )}
                       </div>
                     ) : (

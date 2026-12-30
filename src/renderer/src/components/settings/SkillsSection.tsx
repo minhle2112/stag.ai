@@ -315,7 +315,7 @@ function InstalledView(p: {
         ) : lib.length === 0 ? (
           <div className="border-b border-line py-3 text-[12px] text-dim">{t('skills.library.noMatch')}</div>
         ) : (
-          <Tiles>
+          <Tiles min={300}>
             {lib.map((s) => (
               <SkillTile
                 key={s.name}
@@ -389,7 +389,7 @@ function InheritedGroup(p: {
       {own.length + pluginRows.length === 0 ? (
         <div className="border-b border-line py-3 text-[12px] text-dim">{p.busy ? t('skills.inherited.scanning') : p.scan ? t('skills.inherited.none') : t('skills.inherited.notScanned')}</div>
       ) : (
-        <Tiles>
+        <Tiles min={300}>
           {own.map((s) => (
             <SkillTile
               key={s.path || s.name}
@@ -450,7 +450,7 @@ function DiscoverView({ q, onOpen, onInstall, msg }: { q: string; onOpen: (slug:
           </span>
         }
       >
-        <Tiles>
+        <Tiles min={300}>
           {list.map((e) => {
             const installed = library.some((l) => l.name === e.name)
             return (
@@ -695,7 +695,7 @@ function SkillDetail(p: {
             )}
           </div>
           {tab === 'content' && editing && (
-            <div className="mb-2 flex items-center justify-end gap-1.5">
+            <div data-draft={dirty ? '' : undefined} className="mb-2 flex items-center justify-end gap-1.5">
               <span className="mr-auto text-[12px] text-dim">{dirty ? t('skills.detail.unsaved') : t('skills.detail.noChanges')}</span>
               <SmallButton
                 onClick={() => {

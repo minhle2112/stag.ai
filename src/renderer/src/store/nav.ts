@@ -5,15 +5,15 @@ import { nextAt, visit, type History, type Place } from './navLogic'
 import { useUi } from './ui'
 import { useWorkspaces } from './workspaces'
 
-/** Lịch sử màn hình cho nút Lùi / Tiến ở đầu cột trái (như Claude Desktop): workspace, màn hình, mục Cài đặt, agent đang chọn. */
+/** Lịch sử màn hình cho nút Lùi / Tiến ở đầu cột trái (như Claude Desktop): workspace, màn hình, agent đang chọn. */
 export const useNavHistory = create<History>(() => ({ list: [], at: -1 }))
 
 function here(): Place {
   const ws = useWorkspaces.getState().activeId
-  const { tab, settings } = useUi.getState()
+  const { tab } = useUi.getState()
   const w = ws ? useAgents.getState().byWs[ws] : undefined
   const focused = w?.focused
-  return { ws: ws ?? null, tab, settings, agent: !settings && tab === 'agents' && w?.agents.some((a) => a.id === focused) ? focused! : null }
+  return { ws: ws ?? null, tab, agent: tab === 'agents' && w?.agents.some((a) => a.id === focused) ? focused! : null }
 }
 
 /** Chỗ này còn mở được? (workspace, agent có thể đã bị xoá) */
@@ -33,8 +33,7 @@ export function goNav(by: 1 | -1): void {
   moving = true
   useNavHistory.setState({ at })
   if (p.ws && p.ws !== useWorkspaces.getState().activeId) useWorkspaces.getState().setActive(p.ws)
-  if (p.settings) useUi.getState().openSettings(p.settings)
-  else useUi.getState().setTab(p.tab)
+  useUi.getState().setTab(p.tab)
   const w = p.ws && p.agent ? useAgents.getState().byWs[p.ws] : undefined
   const agent = w?.agents.find((a) => a.id === p.agent)
   if (w && agent) {

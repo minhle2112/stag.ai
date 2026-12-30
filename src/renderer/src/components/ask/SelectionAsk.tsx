@@ -105,7 +105,6 @@ function Bar({
   const agents = askable(team)
   const [chosen, setChosen] = useState(() => lastAsked(ws.id))
   const agent = agents.find((a) => a.id === chosen) ?? defaultAgent(team)
-  const running = !!agent && !!team?.running[agent.id]
   const [text, setText] = useState('')
   const typed = useRef(text)
   typed.current = text
@@ -212,7 +211,6 @@ function Bar({
       <AskBox
         agent={agent}
         agents={agents}
-        running={running}
         where={found.rel ? `${found.rel.split(/[\\/]/).pop()}${found.from ? `:${found.from}${found.to && found.to > found.from ? `-${found.to}` : ''}` : ''}` : ''}
         text={text}
         onText={setText}
@@ -271,7 +269,6 @@ function Bar({
 export function AskBox({
   agent,
   agents,
-  running,
   where,
   text,
   onText,
@@ -281,7 +278,6 @@ export function AskBox({
 }: {
   agent: Agent
   agents: Agent[]
-  running: boolean
   where: string
   text: string
   onText: (s: string) => void
@@ -316,7 +312,7 @@ export function AskBox({
           // Bộ gõ tiếng Việt đang ghép chữ: Enter là của bộ gõ.
           if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
           e.preventDefault()
-          if (ready) onGo(running && !e.ctrlKey)
+          if (ready) onGo(!e.ctrlKey)
         }}
         className="w-full resize-none bg-transparent px-1 text-[13px] leading-[1.5] text-fg outline-none! select-text placeholder:text-dim"
       />
@@ -335,17 +331,15 @@ export function AskBox({
           {agents.length > 1 && <Icon name="cd" size={11} className="shrink-0 text-dim" />}
         </button>
         <span className="flex-1" />
-        {running && (
-          <button type="button" disabled={!ready} onClick={() => onGo(false)} data-tip={t('dock.ask.addTip', { name: agent.name })} className="h-6 shrink-0 rounded-md px-2 text-[12px] text-muted enabled:hover:bg-panel-3 enabled:hover:text-fg disabled:opacity-50">
-            {t('dock.ask.add')}
-          </button>
-        )}
+        <button type="button" disabled={!ready} onClick={() => onGo(false)} data-tip={t('dock.ask.addTip', { name: agent.name })} className="h-6 shrink-0 rounded-md px-2 text-[12px] text-muted enabled:hover:bg-panel-3 enabled:hover:text-fg disabled:opacity-50">
+          {t('dock.ask.add')}
+        </button>
         <button
           type="button"
           disabled={!ready}
-          onClick={() => onGo(running)}
-          data-tip={running ? t('dock.ask.send', { name: agent.name }) : t('dock.ask.addTip', { name: agent.name })}
-          aria-label={running ? t('dock.ask.send', { name: agent.name }) : t('dock.ask.add')}
+          onClick={() => onGo(true)}
+          data-tip={t('dock.ask.send', { name: agent.name })}
+          aria-label={t('dock.ask.send', { name: agent.name })}
           className={`grid h-6 w-6 shrink-0 place-items-center rounded-md ${ready ? 'bg-accent text-accent-on hover:brightness-110' : 'bg-panel-3 text-dim'}`}
         >
           <Icon name="send" size={13} />

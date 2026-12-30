@@ -8,6 +8,7 @@ import { fileUrl } from '../preview/stacks'
 import { askable, defaultAgent, deliver, lastAsked, rememberAsked, type Delivered } from '../ask/deliver'
 import { AskBox } from '../ask/SelectionAsk'
 import { Icon } from '../Icon'
+import { mediaSavers, restoreMedia } from './mediaPlace'
 import { boxFrom, grabFrame, sceneTime, shotImage, type Box } from './videoShot'
 
 /** Khoá để đọc được điểm ảnh của file trong dự án (xem index.ts); hỏi main một lần. */
@@ -18,9 +19,8 @@ interface Mark {
   t: number
   text: string
 }
-/** Cảnh đã hỏi và chỗ đang xem, theo file; tới khi tắt app. */
+/** Cảnh đã hỏi, theo file; tới khi tắt app. */
 const marks = new Map<string, Mark[]>()
-const places = new Map<string, number>()
 
 const DONE_MS = 1600
 
@@ -127,10 +127,9 @@ export function VideoView({ ws, rel, version, onError }: { ws: Workspace; rel: s
               const v = e.currentTarget
               setDim({ w: v.videoWidth || 640, h: v.videoHeight || 360, dur: v.duration })
               // Agent vừa dựng lại file, hoặc quay lại tab này: xem tiếp từ chỗ cũ.
-              const at = places.get(id) ?? 0
-              if (at > 0 && at < v.duration - 0.2) v.currentTime = at
+              restoreMedia(id, v)
             }}
-            onTimeUpdate={(e) => void places.set(id, e.currentTarget.currentTime)}
+            {...mediaSavers(id)}
             className="block h-full w-full"
           />
         )}
@@ -264,7 +263,6 @@ function Ask({
         <AskBox
           agent={agent}
           agents={agents}
-          running={!!team?.running[agent.id]}
           where={`${rel.split('/').pop()} · ${time} · ${t(box ? 'dock.video.boxed' : 'dock.video.boxHint')}`}
           text={text}
           onText={setText}

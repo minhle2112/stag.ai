@@ -159,8 +159,11 @@ export function App(): React.JSX.Element {
       else if (id === 'sidebar') ui.toggleSidebar()
       else if (id === 'theme') void window.stag.theme.toggle()
       else if (id === 'settings') {
-        if (ui.settings) ui.closeSettings()
-        else ui.openSettings()
+        if (ui.settings) {
+          // Ô đang gõ lưu lúc con trỏ rời đi.
+          ;(document.activeElement as HTMLElement | null)?.blur?.()
+          ui.closeSettings()
+        } else ui.openSettings()
       } else if (id === 'newAgent') {
         if (!wsId) handled = false
         else {
@@ -216,9 +219,8 @@ export function App(): React.JSX.Element {
     if (active && !visited.includes(active.id)) setVisited([...visited, active.id])
   }, [active, visited])
 
-  const main = settingsOpen ? null : tab
   // Khung bên bật / tắt riêng theo màn hình: chuyển màn hình hay workspace thì hiện / ẩn ngay.
-  const scene = `${main}|${active?.id}`
+  const scene = `${tab}|${active?.id}`
   const left = useSlide(sidebarOpen)
   const infoCol = useSlide(info && !!active, scene)
   const dock = useSlide(dockOpen && !!active, scene)
@@ -251,18 +253,18 @@ export function App(): React.JSX.Element {
               {items
                 .filter((w) => visited.includes(w.id))
                 .map((w) => (
-                  <div key={w.id} className={`absolute inset-0 ${main === 'agents' && w.id === active?.id ? '' : 'view-hidden'}`}>
+                  <div key={w.id} className={`absolute inset-0 ${tab === 'agents' && w.id === active?.id ? '' : 'view-hidden'}`}>
                     <AgentGrid workspace={w} />
                   </div>
                 ))}
 
-              {active && main === 'vault' && (
+              {active && tab === 'vault' && (
                 <div className="absolute inset-0">
                   <VaultView key={active.id} workspace={active} />
                 </div>
               )}
-              {active && main === 'log' && <LogView key={active.id} workspace={active} />}
-              {active && main?.startsWith('plugin:') && (
+              {active && tab === 'log' && <LogView key={active.id} workspace={active} />}
+              {active && tab.startsWith('plugin:') && (
                 <div className="absolute inset-0">
                   {page ? (
                     <PluginFrame plugin={page.plugin} slot={page.slot} workspace={active} />
@@ -271,7 +273,6 @@ export function App(): React.JSX.Element {
                   )}
                 </div>
               )}
-              {settingsOpen && <SettingsPage />}
             </main>
 
             {infoCol.mounted && active && (
@@ -296,6 +297,8 @@ export function App(): React.JSX.Element {
       </div>
       <ZoomHud />
 
+      {/* Trước các hộp thoại khác: agent hỏi lúc đang mở Cài đặt thì hộp hỏi nằm trên. */}
+      {settingsOpen && <SettingsPage />}
       <BrowserAskDialog />
       <NewSessionDialog />
       <ScopeAskDialog />

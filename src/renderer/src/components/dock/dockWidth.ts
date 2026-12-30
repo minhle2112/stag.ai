@@ -27,7 +27,7 @@ export function useInfoColumn(): { on: boolean; toggle: () => void } {
   const info = useDock((s) => s.info)
   const sidebar = useSidebarOpen()
   const dock = useDockOpen()
-  const onGrid = useUi((s) => s.tab === 'agents' && s.settings === null)
+  const onGrid = useUi((s) => s.tab === 'agents')
   const wide = useSyncExternalStore(subscribe, () => window.innerWidth) >= reserved(sidebar, true) + PANE_MIN
   const on = info && onGrid && (wide || !dock)
   return {

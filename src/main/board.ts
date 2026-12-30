@@ -6,7 +6,7 @@ import { agentFolder, joinRoot, projectNoteName, projectOf } from '@shared/proje
 import { fileStamp } from './fileStamp'
 import { readText } from './fsutil'
 import { t } from '@shared/i18n'
-import { renameRetry } from './jsonFile'
+import { readJsonSettled, writeFileSafe } from './safeWrite'
 import type { ClosedTask } from './workLog'
 import { ensureIgnored } from './workspace'
 
@@ -232,7 +232,7 @@ export class Board {
   private async read(ws: Workspace): Promise<Task[]> {
     const file = this.file(ws)
     this.stamps.set(ws.id, await fileStamp(file))
-    const raw = await readText(file)
+    const raw = await readJsonSettled(file)
     if (!raw) return []
     let data: Partial<TasksFile> | null = null
     try {
@@ -273,8 +273,7 @@ export class Board {
           this.ignored.add(ws.id)
         }
         const data: TasksFile = { version: 1, tasks: list }
-        await fs.writeFile(`${file}.tmp`, JSON.stringify(data, null, 2), 'utf8')
-        await renameRetry(`${file}.tmp`, file)
+        await writeFileSafe(file, JSON.stringify(data, null, 2))
         this.stamps.set(ws.id, await fileStamp(file))
       })
       .finally(done)

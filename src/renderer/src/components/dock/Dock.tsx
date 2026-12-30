@@ -76,8 +76,8 @@ export function Dock({ workspace: ws, info, slide }: { workspace: Workspace; inf
     return () => ro.disconnect()
   }, [cover])
 
-  // Đổi view (tab chính, Cài đặt) hoặc workspace: thu nhỏ lại, không che trang vừa mở. Đóng khung cũng vậy.
-  const view = useUi((s) => `${s.tab}:${s.settings !== null}`)
+  // Đổi view (tab chính) hoặc workspace: thu nhỏ lại, không che trang vừa mở. Đóng khung cũng vậy.
+  const view = useUi((s) => s.tab)
   useEffect(() => {
     jump.current = useBrowser.getState().expanded
     setExpanded(false)
@@ -121,7 +121,7 @@ export function Dock({ workspace: ws, info, slide }: { workspace: Workspace; inf
     if (!expanded) return
     const onKey = (e: KeyboardEvent): void => {
       const typing = e.target instanceof Element && !!e.target.closest('input, textarea, [contenteditable="true"], .xterm')
-      if (e.key === 'Escape' && !typing && !e.defaultPrevented) setExpanded(false)
+      if (e.key === 'Escape' && !typing && !e.defaultPrevented && !useUi.getState().modals) setExpanded(false)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

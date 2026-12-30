@@ -44,6 +44,13 @@ extraResources:
   - from: resources/inspect
     to: inspect
 
+# Nơi app hỏi bản mới (Cài đặt → Giới thiệu, electron-updater). `npm run dist` không tự đăng, chỉ tạo latest.yml:
+# phải đăng latest.yml cùng .exe và .exe.blockmap lên bản phát hành, thiếu nó thì app không thấy bản mới.
+publish:
+  provider: github
+  owner: minhle2112
+  repo: stag.ai
+
 asar: true
 
 # Electron fuses: tắt tính năng của file chạy mà app không dùng (bị lợi dụng để chạy mã bằng chính stag.ai.exe).

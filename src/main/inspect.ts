@@ -39,8 +39,7 @@ import type { Agent, Workspace } from '@shared/types'
 import { getLocale, onLocaleChange, t } from '@shared/i18n'
 import { STATIC_ROOTS, staticCandidates, staticTags, type StaticTag } from '@shared/inspectSource'
 import type { BrowserService, PageTab } from './browser'
-import { readText } from './fsutil'
-import { renameRetry } from './jsonFile'
+import { readJsonSettled, writeFileSafe } from './safeWrite'
 import { ensureIgnored } from './workspace'
 
 /** Ảnh chụp lúc gửi mà chưa lưu thành bình luận: bỏ sau chừng này. */
@@ -138,7 +137,7 @@ export class InspectService {
 
   private async read(ws: Workspace): Promise<IndexFile> {
     const file = join(this.dir(ws), 'index.json')
-    const raw = await readText(file)
+    const raw = await readJsonSettled(file)
     const empty: IndexFile = { version: 1, next: 1, pins: [] }
     if (!raw) return empty
     try {
@@ -181,8 +180,7 @@ export class InspectService {
       await ensureIgnored(ws.path, ['.stag/'], 'stag.ai kanban data').catch(() => {})
       this.ignored.add(ws.id)
     }
-    await fs.writeFile(`${file}.tmp`, JSON.stringify(d, null, 2), 'utf8')
-    await renameRetry(`${file}.tmp`, file)
+    await writeFileSafe(file, JSON.stringify(d, null, 2))
   }
 
   private changed(wsId: string): void {

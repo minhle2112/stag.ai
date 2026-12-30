@@ -45,16 +45,6 @@ export default {
   'rail.pluginPage': '{page} · plugin {plugin}',
   'rail.settings': 'Cài đặt',
 
-  // Thanh trạng thái
-  'status.agentsTip': '{count} agent · {running} đang chạy · {waiting} chờ bạn',
-  'status.running': '{count} đang chạy',
-  'status.stopped': '{count} đã dừng',
-  'status.waiting': '· {count} chờ bạn',
-  'status.locksTip': '{count} khoá phạm vi đang giữ',
-  'status.locksTitle': 'KHOÁ PHẠM VI ĐANG GIỮ',
-  'status.wholeProject': '(cả dự án)',
-  'status.scopeSettings': 'Cài đặt Khoá phạm vi…',
-
   // App
   'app.noWorkspace': 'Chưa có workspace nào.',
   'app.newWorkspace': '+ Workspace mới',

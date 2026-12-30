@@ -138,6 +138,7 @@ function AllowedOrigins({ list, moot, onSave }: { list: string[]; moot: boolean;
       >
         <input
           aria-label={t('browserSettings.allowedAria')}
+          data-draft={text ? '' : undefined}
           value={text}
           placeholder="github.com"
           spellCheck={false}

@@ -10,7 +10,7 @@ export type MainTab = 'agents' | 'vault' | 'log' | `plugin:${string}`
  * chứa nút chuyển màn hình, tự co lại khi bấm sang màn hình khác thì rất khó chịu.
  */
 export type ViewClass = 'main' | 'other'
-export const viewClassOf = (tab: MainTab, settingsOpen: boolean): ViewClass => (!settingsOpen && tab === 'agents' ? 'main' : 'other')
+export const viewClassOf = (tab: MainTab): ViewClass => (tab === 'agents' ? 'main' : 'other')
 
 const PANES_KEY = 'stag.panes'
 interface PanePrefs {
@@ -96,7 +96,7 @@ export interface SettingsFocus {
 }
 
 interface UiState {
-  /** Trang Settings đang mở ở mục nào (null = đóng). */
+  /** Cửa sổ Cài đặt đang mở ở mục nào (null = đóng); nó nằm trên màn hình đang xem chứ không thay màn hình đó. */
   settings: SettingsSection | null
   settingsFocus: SettingsFocus | null
   openSettings: (section?: SettingsSection, focus?: SettingsFocus) => void
@@ -163,7 +163,7 @@ export const useUi = create<UiState>((set, get) => ({
   setNewProject: (newProject) => set({ newProject }),
   deleteProject: null,
   setDeleteProject: (deleteProject) => set({ deleteProject }),
-  // Chọn màn hình thì đóng trang Cài đặt (Cài đặt là một màn hình trong vùng chính).
+  // Chọn màn hình thì đóng cửa sổ Cài đặt đang che nó.
   setTab: (tab) => set({ tab, settings: null, settingsFocus: null }),
   toggleSidebar: () => {
     const { panes } = get()
@@ -173,12 +173,12 @@ export const useUi = create<UiState>((set, get) => ({
     set({ panes: next })
   },
   dockOpen: () => {
-    const { tab, settings, panes } = get()
-    return panes.browser[viewClassOf(tab, settings !== null)]
+    const { tab, panes } = get()
+    return panes.browser[viewClassOf(tab)]
   },
   setDockOpen: (open) => {
-    const { tab, settings, panes } = get()
-    const k = viewClassOf(tab, settings !== null)
+    const { tab, panes } = get()
+    const k = viewClassOf(tab)
     if (panes.browser[k] === open) return
     const next = { ...panes, browser: { ...panes.browser, [k]: open } }
     writePanes(next)
@@ -195,5 +195,5 @@ export function useSidebarOpen(): boolean {
 
 /** Khung bên phải đang mở ở màn hình hiện tại? */
 export function useDockOpen(): boolean {
-  return useUi((s) => s.panes.browser[viewClassOf(s.tab, s.settings !== null)])
+  return useUi((s) => s.panes.browser[viewClassOf(s.tab)])
 }

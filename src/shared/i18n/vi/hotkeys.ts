@@ -45,6 +45,8 @@ export default {
   'a.terminal': 'Mở / đóng Terminal',
   'a.inspect': 'Bật / tắt Soi trang web',
   'a.ask': 'Hỏi agent về đoạn đang chọn',
+  'a.find': 'Tìm trong file, note',
+  'a.findReplace': 'Tìm và thay (khi đang sửa)',
   'a.attach': 'Đính kèm file',
   'a.model': 'Chọn model',
   'a.effort': 'Chọn mức suy nghĩ',

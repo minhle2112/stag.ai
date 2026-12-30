@@ -5,7 +5,7 @@ import { highlightLines, splitLines, symbolsOf } from './code'
 /** Chiều cao một dòng (px). Cố định để cuộn tới một dòng chỉ cần phép nhân, không cần một phần tử cho mỗi dòng. */
 export const LINE_H = 20
 /** Đệm trên của khung code (py-2). */
-const PAD_Y = 8
+export const PAD_Y = 8
 
 /**
  * Code / văn bản thường: số dòng, tô màu nhẹ, và cột "CẤU TRÚC" bên phải (hàm, class, tiêu đề…) khi file có.
@@ -44,7 +44,7 @@ export function CodeView({ text, rel, goto }: { text: string; rel: string; goto?
         <div className="relative flex min-w-max font-mono text-[12px] leading-[20px]">
           <pre className="sticky left-0 z-[1] w-12 shrink-0 bg-panel py-2 pr-3.5 text-right text-dim select-none">{gutter}</pre>
           {/* `html` do code.ts sinh ra: mọi đoạn chữ của file đã escape, chỉ có <span class> do ta thêm. */}
-          <pre data-lines className="py-2 pr-4 pl-3.5 whitespace-pre select-text text-fg" dangerouslySetInnerHTML={{ __html: html }} />
+          <pre data-lines data-find className="py-2 pr-4 pl-3.5 whitespace-pre select-text text-fg" dangerouslySetInnerHTML={{ __html: html }} />
           {flash != null && (
             <div
               className="pointer-events-none absolute inset-x-0 z-[2] border-l-2 border-accent bg-accent/10"

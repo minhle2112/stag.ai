@@ -9,7 +9,7 @@ import { codeSpans, type CodeSpan } from '../preview/code'
 import { Note } from '../preview/previewers'
 import { previewKind } from '../preview/stacks'
 import { markdownSource } from '../vault/NoteEditor'
-import { SourceEditor, type EditorStatus } from '../vault/SourceEditor'
+import { SourceEditor, type EditorPlace, type EditorStatus } from '../vault/SourceEditor'
 
 /** File dài hơn thì thôi tô màu: phải quét lại cả file mỗi lần gõ. */
 const COLOR_MAX = 300_000
@@ -59,7 +59,7 @@ const codeLook = Prec.highest(
   })
 )
 
-export function FileEditor({ ws, rel, version, gone, onStatus }: { ws: Workspace; rel: string; version: string; gone: boolean; onStatus: (s: EditorStatus | null) => void }): React.JSX.Element | null {
+export function FileEditor({ ws, rel, version, gone, onStatus, place, onPlace }: { ws: Workspace; rel: string; version: string; gone: boolean; onStatus: (s: EditorStatus | null) => void; place: EditorPlace | undefined; onPlace: (p: EditorPlace) => void }): React.JSX.Element | null {
   const t = useT()
   const [got, setGot] = useState<FileEdit | 'failed' | null>(null)
   useEffect(() => {
@@ -88,6 +88,8 @@ export function FileEditor({ ws, rel, version, gone, onStatus }: { ws: Workspace
       write={(next, base) => window.stag.files.write(ws.id, rel, next, base)}
       extensions={() => [...(previewKind(rel) === 'markdown' ? markdownSource() : [lineNumbers(), codeColor(rel), codeLook]), placeholder(tNow('files.emptyFile'))]}
       onStatus={onStatus}
+      place={place}
+      onPlace={onPlace}
     />
   )
 }

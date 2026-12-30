@@ -47,16 +47,6 @@ const en: EnNamespace<typeof vi> = {
   'rail.pluginPage': '{page} · plugin {plugin}',
   'rail.settings': 'Settings',
 
-  // Status bar
-  'status.agentsTip': { one: '{count} agent · {running} running · {waiting} waiting for you', other: '{count} agents · {running} running · {waiting} waiting for you' },
-  'status.running': '{count} running',
-  'status.stopped': '{count} stopped',
-  'status.waiting': '· {count} waiting for you',
-  'status.locksTip': { one: '{count} scope lock held', other: '{count} scope locks held' },
-  'status.locksTitle': 'SCOPE LOCKS HELD',
-  'status.wholeProject': '(whole project)',
-  'status.scopeSettings': 'Scope lock settings…',
-
   // App
   'app.noWorkspace': 'No workspace yet.',
   'app.newWorkspace': '+ New workspace',

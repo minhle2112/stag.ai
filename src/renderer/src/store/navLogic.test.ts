@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { nextAt, visit, type History, type Place } from './navLogic'
 
-const p = (o: Partial<Place> = {}): Place => ({ ws: 'w', tab: 'agents', settings: null, agent: null, ...o })
+const p = (o: Partial<Place> = {}): Place => ({ ws: 'w', tab: 'agents', agent: null, ...o })
 const run = (...ps: Place[]): History => ps.reduce(visit, { list: [], at: -1 })
 const all = (): boolean => true
 

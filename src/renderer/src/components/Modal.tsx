@@ -14,13 +14,15 @@ interface Props {
   icon?: IconName
   /** Viền + tiêu đề hổ phách (agent cần bạn quyết) hoặc teal (agent xin làm việc trên app). */
   tone?: 'wait' | 'accent'
+  /** Cửa sổ lớn cao cố định (Cài đặt): nội dung tự chia cột và tự cuộn, không có lề sẵn. */
+  tall?: boolean
 }
 
 /** Hộp thoại đang mở, theo thứ tự mở (Esc chỉ đóng cái trên cùng). */
 const openModals: object[] = []
 
 /** Hộp thoại giữa màn hình (bản thiết kế "Xưởng"): đầu 44px có nút đóng, thân cuộn được, chân nền sâu hơn. */
-export function Modal({ title, children, footer, onClose, width = 'w-[560px]', icon, tone }: Props): React.JSX.Element {
+export function Modal({ title, children, footer, onClose, width = 'w-[560px]', icon, tone, tall }: Props): React.JSX.Element {
   const t = useT()
   useEffect(() => {
     const ui = useUi.getState()
@@ -47,16 +49,34 @@ export function Modal({ title, children, footer, onClose, width = 'w-[560px]', i
     }
   }, [])
 
+  // Bấm ra ngoài thì đóng, trừ khi có chữ đang gõ dở: rung nhẹ để biết là chưa đóng.
+  const box = useRef<HTMLDivElement>(null)
+  const typed = useRef(new Set<HTMLInputElement | HTMLTextAreaElement>())
+  const outside = (e: React.MouseEvent): void => {
+    // Nền không lấy con trỏ: đóng xong nó về đúng chỗ trước đó.
+    e.preventDefault()
+    if (!onClose) return
+    // Cửa sổ Cài đặt lưu ngay từng ô: chỉ tính ô còn chờ bấm Lưu (`data-draft`).
+    const draft = tall ? !!box.current?.querySelector('[data-draft]') : [...typed.current].some((el) => el.isConnected && el.value.trim())
+    if (!draft) return onClose()
+    box.current?.animate([0, -7, 6, -4, 2, 0].map((x) => ({ transform: `translateX(${x}px)` })), 280)
+  }
+
   // Gắn vào body: hộp thoại mở từ trong một ô canvas (vd. đổi tên) nằm dưới phần tử có transform, "fixed" sẽ bám theo ô.
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim" onMouseDown={outside}>
       <div
+        ref={box}
         role="dialog"
         aria-modal="true"
-        className={`${width} flex max-h-[84vh] max-w-[94vw] flex-col overflow-hidden rounded-[10px] border bg-panel shadow-modal ${
+        className={`${width} flex max-w-[94vw] flex-col overflow-hidden border bg-panel shadow-modal ${tall ? 'no-drag h-[800px] max-h-[88vh] rounded-[14px]' : 'max-h-[84vh] rounded-[10px]'} ${
           tone === 'wait' ? 'border-wait/60' : tone === 'accent' ? 'border-accent/40' : 'border-line-2'
         }`}
         onMouseDown={(e) => e.stopPropagation()}
+        onInput={(e) => {
+          const el = e.target
+          if ((el instanceof HTMLInputElement && !['checkbox', 'radio', 'range'].includes(el.type)) || el instanceof HTMLTextAreaElement) typed.current.add(el)
+        }}
       >
         <div
           className={`flex min-h-11 shrink-0 items-center gap-2 border-b border-line py-2.5 pr-3 pl-3.5 text-[14px] font-semibold ${
@@ -77,7 +97,7 @@ export function Modal({ title, children, footer, onClose, width = 'w-[560px]', i
             </button>
           )}
         </div>
-        <div className="min-h-0 overflow-y-auto p-3.5 select-text">{children}</div>
+        <div className={tall ? 'flex min-h-0 flex-1' : 'min-h-0 overflow-y-auto p-3.5 select-text'}>{children}</div>
         {footer && <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line bg-bg px-3.5 py-2.5">{footer}</div>}
       </div>
     </div>,

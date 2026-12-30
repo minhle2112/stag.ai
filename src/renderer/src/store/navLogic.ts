@@ -1,10 +1,9 @@
-import type { MainTab, SettingsSection } from './ui'
+import type { MainTab } from './ui'
 
 /** Một chỗ trong app mà nút Lùi / Tiến quay về được. */
 export interface Place {
   ws: string | null
   tab: MainTab
-  settings: SettingsSection | null
   /** Agent đang chọn; chỉ có ở màn hình agent. */
   agent: string | null
 }
@@ -15,7 +14,7 @@ export interface History {
 }
 
 const MAX = 60
-const same = (a: Place, b: Place): boolean => a.ws === b.ws && a.tab === b.tab && a.settings === b.settings && a.agent === b.agent
+const same = (a: Place, b: Place): boolean => a.ws === b.ws && a.tab === b.tab && a.agent === b.agent
 
 /** Ghi chỗ vừa tới. Đang ở giữa lịch sử thì bỏ phần "tiến"; mới có agent được chọn ở cùng màn hình (nạp xong) thì chỉ bổ sung. */
 export function visit(h: History, p: Place): History {

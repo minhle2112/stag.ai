@@ -23,6 +23,8 @@
   --color-work: #3ddc84;
   --color-work-on: #03200f;
   --color-wait: #f4b544;
+  --color-find: rgb(244 181 68 / 0.32); /* kết quả tìm trong file */
+  --color-find-on: #f4b544; /* kết quả đang tới */
   --color-wait-on: #2a1c00; /* chữ trên nền hổ phách (huy hiệu) */
   --color-wait-text: #f7cd80; /* chữ hổ phách trên nền hổ phách nhạt */
   --color-work-text: #3ddc84; /* chữ xanh lá / teal trên nền nhạt cùng màu (chip trên dòng đang chọn) */
@@ -96,6 +98,8 @@
   --color-work: #0f6b39;
   --color-work-on: #ffffff;
   --color-wait: #8a5a00;
+  --color-find: rgb(255 200 0 / 0.38);
+  --color-find-on: #ffa42e;
   --color-wait-on: #ffffff;
   --color-wait-text: #704a00;
   --color-work-text: #0b5a30;
@@ -386,7 +390,7 @@ select:focus-visible,
   background: none;
 }
 /* Tô sáng thoáng qua khi nhảy tới dòng/heading. */
-.md-body .md-flash {
+.md-flash {
   animation: md-flash 1.6s ease-out;
 }
 @keyframes md-flash {
@@ -499,6 +503,23 @@ pre,
 /* Đoạn đang hỏi agent (ask/SelectionAsk.tsx): giữ màu khi con trỏ đã sang ô nhập. */
 ::highlight(stag-ask) {
   background-color: color-mix(in srgb, var(--color-accent) 26%, transparent);
+}
+
+/* Kết quả tìm trong file (find/finder.ts): trên trang tô bằng highlight, trong trình soạn bằng lớp. */
+::highlight(stag-find) {
+  background-color: var(--color-find);
+}
+.cm-find {
+  background-color: var(--color-find);
+}
+::highlight(stag-find-on) {
+  background-color: var(--color-find-on);
+  color: #1a1200;
+}
+.cm-find-on,
+.cm-find-on * {
+  background-color: var(--color-find-on);
+  color: #1a1200 !important;
 }
 
 /* Cột trái: icon nét mảnh như Claude Desktop. */

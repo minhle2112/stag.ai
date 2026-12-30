@@ -47,6 +47,8 @@ export default {
   'a.terminal': 'Open / close Terminal',
   'a.inspect': 'Turn Inspect on / off on a web page',
   'a.ask': 'Ask an agent about the selected text',
+  'a.find': 'Find in the file or note',
+  'a.findReplace': 'Find and replace (while editing)',
   'a.attach': 'Attach a file',
   'a.model': 'Choose the model',
   'a.effort': 'Choose the thinking effort',

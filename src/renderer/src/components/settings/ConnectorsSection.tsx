@@ -710,6 +710,7 @@ function NewSecret({ suggest, onDone }: { suggest: string; onDone: (name: string
           aria-label={t('connectors.secretPicker.newValue')}
           type="password"
           autoFocus
+          data-draft={value ? '' : undefined}
           value={value}
           placeholder={t('connectors.secretPicker.valuePlaceholder')}
           onChange={(e) => setValue(e.target.value)}

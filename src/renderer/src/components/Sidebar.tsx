@@ -204,7 +204,7 @@ function AgentRow({
   useT()
   const state = useAgents((s) => s.byWs[ws.id])!
   const status = useBoard((s) => s.byWs[ws.id]?.statuses.find((x) => x.agentId === agent.id))
-  const onAgentsTab = useUi((s) => s.tab === 'agents' && s.settings === null)
+  const onAgentsTab = useUi((s) => s.tab === 'agents')
   const selected = onAgentsTab && state.focused === agent.id
   const [menu, setMenu] = useState(false)
   const [renaming, setRenaming] = useState(false)
@@ -337,7 +337,7 @@ function PlaceRow({
   const id = project?.id ?? CHUNG
   const state = useAgents((s) => s.byWs[ws.id])
   const statuses = useBoard((s) => s.byWs[ws.id]?.statuses)
-  const onAgentsTab = useUi((s) => s.tab === 'agents' && s.settings === null)
+  const onAgentsTab = useUi((s) => s.tab === 'agents')
   const current = onAgentsTab && state?.place === id
   const waiting = agents.filter((a) => state?.running[a.id] && statuses?.some((st) => st.agentId === a.id && st.activity === 'waiting')).length
   const show = (): void => {

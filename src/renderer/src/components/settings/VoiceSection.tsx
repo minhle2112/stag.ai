@@ -234,6 +234,7 @@ function KeyRow({
     >
       <input
         type="password"
+        data-draft={key ? '' : undefined}
         value={key}
         onChange={(e) => setKey(e.target.value)}
         onKeyDown={(e) => e.key === 'Enter' && key.trim() && !busy && void save()}

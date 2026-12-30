@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { HighlightStyle } from '@codemirror/language'
-import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
+import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
 import { EditorState, type Extension } from '@codemirror/state'
 import { drawSelection, EditorView, highlightActiveLine, keymap } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
@@ -33,6 +33,15 @@ interface Props {
   /** Phần riêng của loại file (ngôn ngữ, tô màu, gợi ý). Chỉ gọi một lần lúc dựng. */
   extensions: () => Extension[]
   onStatus?: (s: EditorStatus | null) => void
+  /** Chỗ mở ra: dòng (từ 1, có phần lẻ) ở mép trên và con trỏ. Chỉ đọc một lần lúc dựng. */
+  place?: EditorPlace
+  onPlace?: (p: EditorPlace) => void
+}
+
+export interface EditorPlace {
+  /** 0 = đầu file. */
+  line: number
+  sel?: { anchor: number; head: number }
 }
 
 /** Màu cú pháp markdown theo bảng màu của app (bản "Xưởng": tiêu đề sáng + đậm, link teal, code xanh lá nhạt). */
@@ -93,12 +102,36 @@ export const noteTheme = EditorView.theme(
   { dark: true }
 )
 
+/** Dòng đang ở mép trên khung (từ 1, có phần lẻ); 0 = đầu file. CodeMirror đo chiều cao sau khi phóng (`scaleY`), `scrollTop` thì chưa. */
+function topLine(v: EditorView): number {
+  const y = v.scrollDOM.scrollTop * v.scaleY - v.documentPadding.top
+  if (v.scrollDOM.scrollTop <= 0) return 0
+  if (y <= 0) return 1
+  const b = v.lineBlockAtHeight(y)
+  return v.state.doc.lineAt(b.from).number + Math.min(0.999, Math.max(0, (y - b.top) / b.height))
+}
+
+/** Đưa dòng `line` về mép trên. Dòng dài tự xuống hàng chỉ biết cao bao nhiêu sau khi đã vẽ, nên chỉnh phần lẻ ở lần đo sau. */
+function scrollToLine(v: EditorView, line: number): void {
+  const pos = v.state.doc.line(Math.min(Math.floor(line), v.state.doc.lines)).from
+  v.dispatch({ effects: EditorView.scrollIntoView(pos, { y: 'start', yMargin: 0 }) })
+  v.requestMeasure({
+    read: () => {
+      const b = v.lineBlockAt(pos)
+      return (v.documentPadding.top + b.top + (line % 1) * b.height) / v.scaleY
+    },
+    write: (top) => {
+      v.scrollDOM.scrollTop = top
+    }
+  })
+}
+
 /**
  * Trình soạn chữ (CodeMirror 6) cho note của Vault và file ở khung bên. Tự lưu sau khi ngừng gõ,
  * Ctrl+S lưu ngay, rời file thì lưu nốt. Ai đó sửa file cùng lúc → không ghi đè, hỏi người dùng (editSync.ts).
  * Trạng thái lưu báo lên qua `onStatus` (hiện ở thanh đầu); ở đây chỉ còn thanh xung đột / lỗi.
  */
-export function SourceEditor({ disk, write, extensions, onStatus }: Props): React.JSX.Element {
+export function SourceEditor({ disk, write, extensions, onStatus, place, onPlace }: Props): React.JSX.Element {
   const t = useT()
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
@@ -120,6 +153,9 @@ export function SourceEditor({ disk, write, extensions, onStatus }: Props): Reac
     onStatusRef.current?.({ state, error, conflict: !!conflict })
   }, [state, error, conflict])
   useEffect(() => () => onStatusRef.current?.(null), [])
+
+  const onPlaceRef = useRef(onPlace)
+  onPlaceRef.current = onPlace
 
   const text = (): string => view.current?.state.doc.toString() ?? base.current
 
@@ -176,16 +212,25 @@ export function SourceEditor({ disk, write, extensions, onStatus }: Props): Reac
 
   // Tạo trình soạn một lần cho mỗi file (component được gắn key theo file).
   useEffect(() => {
+    let line = place?.line ?? 0
+    const doc = EditorState.create({ doc: disk ?? '' }).doc
+    // Đến từ bản xem: đặt con trỏ ở dòng đầu đang thấy trọn, để phím mũi tên không kéo về đầu file.
+    const caret = line >= 1 ? doc.line(Math.min(Math.ceil(line), doc.lines)).from : 0
+    const sel = place?.sel ? { anchor: Math.min(place.sel.anchor, doc.length), head: Math.min(place.sel.head, doc.length) } : { anchor: caret, head: caret }
+    const report = (view: EditorView): void => {
+      const { anchor, head } = view.state.selection.main
+      onPlaceRef.current?.({ line, sel: { anchor, head } })
+    }
     const v = new EditorView({
       parent: host.current!,
       state: EditorState.create({
-        doc: disk ?? '',
+        doc,
+        selection: sel,
         extensions: [
           history(),
           drawSelection(),
           highlightActiveLine(),
           closeBrackets(),
-          search({ top: true }),
           highlightSelectionMatches(),
           ...extensions(),
           noteTheme,
@@ -193,12 +238,13 @@ export function SourceEditor({ disk, write, extensions, onStatus }: Props): Reac
             { key: 'Mod-s', preventDefault: true, run: () => (void saveRef.current(), true) },
             indentWithTab,
             ...closeBracketsKeymap,
-            // Ctrl+G là "Đồ thị" của Vault (F3 vẫn là tìm tiếp).
-            ...searchKeymap.filter((k) => k.key !== 'Mod-g'),
+            // Tìm và thay là thanh của app (find/FindBar.tsx), Ctrl+G là "Đồ thị" của Vault.
+            ...searchKeymap.filter((k) => !['Mod-f', 'Mod-g', 'F3', 'Escape'].includes(k.key ?? '')),
             ...historyKeymap,
             ...defaultKeymap
           ]),
           EditorView.updateListener.of((u) => {
+            if (u.selectionSet || u.docChanged) report(u.view)
             if (u.docChanged && u.transactions.some((t) => t.isUserEvent('input') || t.isUserEvent('delete') || t.isUserEvent('undo') || t.isUserEvent('redo') || t.isUserEvent('move')))
               scheduleRef.current()
           })
@@ -206,8 +252,18 @@ export function SourceEditor({ disk, write, extensions, onStatus }: Props): Reac
       })
     })
     view.current = v
+    if (line >= 1) scrollToLine(v, line)
     v.focus()
+    const onScroll = (): void => {
+      const now = topLine(v)
+      // Trình soạn tự chỉnh vài điểm ảnh khi đo lại dòng: chưa phải người dùng cuộn.
+      if (now > 0 && Math.abs(now - line) < 0.5) return
+      line = now
+      report(v)
+    }
+    v.scrollDOM.addEventListener('scroll', onScroll)
     return () => {
+      v.scrollDOM.removeEventListener('scroll', onScroll)
       // Rời note / đổi chế độ: lưu nốt phần chưa lưu (trừ khi đang có xung đột chờ chọn).
       if (v.state.doc.toString() !== base.current && !conflictRef.current)
         void write(v.state.doc.toString(), base.current)

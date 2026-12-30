@@ -13,6 +13,7 @@ import { CredentialService } from './credentials'
 import { CRED_IPC } from '@shared/credentials'
 import { detectSetup, installSetup, removeWordpress, setupMessage } from './inspectSetup'
 import { Board } from './board'
+import { initSafeWrite } from './safeWrite'
 import { BrowserService } from './browser'
 import { DevServerService } from './devServer'
 import { StatusHub } from './hub'
@@ -53,6 +54,8 @@ import { ClaudeUsageService, registerClaudeUsageIpc } from './claudeUsage'
 import { CliUsageService, readAgyUsage, readCodexUsage, registerCliUsageIpc } from './cliUsage'
 import { CLI_USAGE_IDS, type CliUsageId } from '@shared/cliUsage'
 import { CliLoginService, registerCliLoginIpc } from './cliLogin'
+import { autoUpdater } from 'electron-updater'
+import { registerUpdaterIpc, Updater } from './updater'
 import { registerThemeIpc, ThemeService } from './theme'
 import { WINDOW_BG } from '@shared/theme'
 import { homedir } from 'node:os'
@@ -185,6 +188,11 @@ const cliLogin = new CliLoginService({
   open: (url) => shell.openExternal(url),
   reload: (id) => (id === 'claude' ? claudeUsage : cliUsage[id]).reload(),
   changed: (id, s) => send(IPC.cliLoginChanged, id, s)
+})
+const updater = new Updater({
+  source: () => autoUpdater,
+  changed: (s) => send(IPC.updateChanged, s),
+  quit: (install) => requestQuit(install)
 })
 const notifier = new Notifier(
   () => settings.general(),
@@ -527,8 +535,11 @@ function warnRecoveredFiles(): void {
   void (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts))
 }
 
-/** Thoát hẳn; còn agent / terminal đang chạy thì hỏi lại trước (nếu bật trong Settings). */
-async function requestQuit(): Promise<void> {
+/** Thoát để cài bản mới: chạy bộ cài sau khi đã dọn xong, không để nó tắt app giữa lúc đang ghi dữ liệu. */
+let installOnQuit: (() => void) | null = null
+
+/** Thoát hẳn; còn agent / terminal đang chạy thì hỏi lại trước (nếu bật trong Settings). `install`: cài bản mới lúc thoát. */
+async function requestQuit(install?: () => void): Promise<void> {
   const n = agents.runningCount()
   if (n > 0 && settings.general().confirmQuitRunning) {
     const win = mainWindow()
@@ -548,6 +559,7 @@ async function requestQuit(): Promise<void> {
     if (r.checkboxChecked) await settings.setApp({ general: { confirmQuitRunning: false } })
   }
   quitting = true
+  installOnQuit = install ?? null
   app.quit()
 }
 
@@ -657,6 +669,8 @@ app.whenReady().then(async () => {
     onSessionEnd()
     app.quit()
   })
+  // Trước khi đọc note / tasks.json nào: ghi nốt file đang ghi dở lúc app tắt lần trước.
+  await initSafeWrite(join(app.getPath('userData'), 'write-journal')).catch((e) => console.error('[startup] write journal', e))
   await step('app.startup.step.workspaces', () => workspaces.load())
   await step('app.startup.step.settings', () => settings.load())
   // Bản cài mới (chưa có cài đặt lẫn workspace): ngôn ngữ theo Windows. Bản đã cài không có mục này → giữ tiếng Việt.
@@ -779,6 +793,7 @@ app.whenReady().then(async () => {
   registerVoiceIpc(voice, new VocabCache(), workspaces, voiceCloud, cloudUsage)
   registerClaudeUsageIpc(claudeUsage)
   registerCliUsageIpc(cliUsage)
+  registerUpdaterIpc(updater)
   registerCliLoginIpc(cliLogin, (id) => agents.pluginView().filter((v) => v.running && agentKind(v.agent) === id).length)
   registerComputerIpc(computer, agents)
   claudeUsage.sync()
@@ -827,6 +842,8 @@ else {
 
 /** Thời gian tối đa chờ ghi nốt dữ liệu / dừng plugin lúc thoát. */
 const QUIT_FLUSH_MS = 4000
+/** Bộ cài chạy được thì app thoát ngay; quá chừng này là nó không chạy. */
+const INSTALL_GRACE_MS = 5000
 /** Đã dọn xong (hoặc đang dọn) cho lần thoát này: before-quit lần hai (app.quit() sau khi dọn) cho thoát luôn. */
 let cleanedUp = false
 
@@ -870,7 +887,12 @@ app.on('before-quit', (e) => {
   e.preventDefault()
   void cleanUp()
     .catch((err) => console.error('[quit]', err))
-    .finally(() => app.quit())
+    .finally(() => {
+      if (!installOnQuit) return app.quit()
+      // Bộ cài không chạy được thì app vẫn đang ẩn: mở lại thay vì để người dùng mất cửa sổ.
+      setTimeout(() => (app.relaunch(), app.quit()), INSTALL_GRACE_MS)
+      installOnQuit()
+    })
 })
 
 /**

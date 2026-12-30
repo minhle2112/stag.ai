@@ -76,6 +76,7 @@ export function SecretsSection(): React.JSX.Element {
         <Row label={t('secrets.name')} desc={t('secrets.nameDesc')} htmlFor="secret-name">
           <input
             id="secret-name"
+            data-draft={name ? '' : undefined}
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="GITHUB_TOKEN"
@@ -87,6 +88,7 @@ export function SecretsSection(): React.JSX.Element {
           <input
             id="secret-value"
             type="password"
+            data-draft={value ? '' : undefined}
             value={value}
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && add()}
@@ -142,6 +144,7 @@ export function SecretsSection(): React.JSX.Element {
                       aria-label={t('secrets.newValueFor', { name: s.name })}
                       type="password"
                       autoFocus
+                      data-draft={newValue ? '' : undefined}
                       value={newValue}
                       onChange={(e) => setNewValue(e.target.value)}
                       onKeyDown={(e) => {

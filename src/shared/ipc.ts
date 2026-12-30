@@ -312,6 +312,12 @@ export const IPC = {
   cliLoginCancel: 'cli-login:cancel',
   cliLoginSignOut: 'cli-login:sign-out',
   cliLoginChanged: 'cli-login:changed',
+  /** Bản mới của app (shared/update.ts): trạng thái, hỏi, tải, khởi động lại để cài; main → renderer: updateChanged. */
+  updateGet: 'update:get',
+  updateCheck: 'update:check',
+  updateDownload: 'update:download',
+  updateInstall: 'update:install',
+  updateChanged: 'update:changed',
   /** Màu app (shared/theme.ts): lấy trạng thái (themeGetSync cho script đầu trang), đổi nhanh sáng / tối; main → renderer: themeChanged. */
   themeGet: 'theme:get',
   themeGetSync: 'theme:get-sync',

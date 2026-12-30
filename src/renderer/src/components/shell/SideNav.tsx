@@ -69,7 +69,7 @@ export function SideNav(): React.JSX.Element {
 export function SideFoot(): React.JSX.Element {
   const t = useT()
   const keyTip = useKeyTip()
-  const tab = useUi((s) => (s.settings === null ? s.tab : null))
+  const tab = useUi((s) => s.tab)
   const settingsOpen = useUi((s) => s.settings !== null)
   const setTab = useUi((s) => s.setTab)
   const openSettings = useUi((s) => s.openSettings)

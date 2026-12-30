@@ -644,7 +644,7 @@ function normalizeRel(p: string): string | null {
   return out.join('/')
 }
 
-export function HtmlView({ ws, rel, version, onRun }: { ws: Workspace; rel: string; version: string; onRun: () => void }): React.JSX.Element {
+export function HtmlView({ ws, rel, version, onRun, top, onTop }: { ws: Workspace; rel: string; version: string; onRun: () => void; /** Chỗ cuộn lúc mở. */ top: () => number; onTop: (top: number) => void }): React.JSX.Element {
   const t = useT()
   const [srcdoc, setSrcdoc] = useState<string | null>(null)
   const [hasScript, setHasScript] = useState(false)
@@ -692,7 +692,15 @@ export function HtmlView({ ws, rel, version, onRun }: { ws: Workspace; rel: stri
       </div>
       <div className="flex min-h-0 flex-1 justify-center px-5 pb-5">
         <iframe
-          sandbox=""
+          // Không có `allow-scripts` nên trang vẫn không chạy được mã nào; `allow-same-origin` chỉ để app đọc / đặt chỗ cuộn.
+          sandbox="allow-same-origin"
+          onLoad={(e) => {
+            const win = e.currentTarget.contentWindow
+            // Bấm link trong trang có thể đưa khung sang trang khác, app không với tới được.
+            if (!win || !e.currentTarget.contentDocument) return
+            win.scrollTo(0, top())
+            win.addEventListener('scroll', () => onTop(win.scrollY))
+          }}
           srcDoc={srcdoc}
           title={rel}
           className={`h-full rounded-md bg-white ${device === 'phone' ? 'w-[390px] max-w-full' : 'w-full'}`}

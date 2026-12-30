@@ -1,9 +1,8 @@
-import { randomBytes } from 'node:crypto'
 import { promises as fs } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { join } from 'node:path'
 import type { MemorySettings, Task, Workspace } from '@shared/types'
 import { exists, readText } from './fsutil'
-import { renameRetry } from './jsonFile'
+import { recoverFile, writeFileSafe } from './safeWrite'
 
 /**
  * Bộ nhớ trong vault do app tự ghi (xem vault "Memory and work log"):
@@ -388,6 +387,7 @@ export class NoteWriter {
   }
 
   private async run(file: string, edit: (text: string | null) => string | null): Promise<boolean> {
+    await recoverFile(file).catch((e) => console.error('[notes] could not recover', file, (e as Error).message))
     for (let attempt = 0; attempt < 4; attempt++) {
       const before = await stamp(file)
       const text = before ? await fs.readFile(file, 'utf8') : null
@@ -395,27 +395,10 @@ export class NoteWriter {
       if (out === null || out === text) return false
       const now = await stamp(file)
       if ((before?.key ?? null) !== (now?.key ?? null)) continue
-      await writeAtomic(file, out)
+      await writeFileSafe(file, out)
       return true
     }
     throw new Error(`${file} keeps changing; skipped this update.`)
-  }
-}
-
-/**
- * Ghi file tạm cùng thư mục rồi đổi tên đè lên: tắt máy / lỗi giữa chừng không để lại note cụt. File tạm ẩn (`.`) và
- * không có đuôi `.md` nên chỉ mục vault không thấy. Note là symlink thì ghi vào file thật nó trỏ tới (giữ symlink).
- */
-async function writeAtomic(file: string, text: string): Promise<void> {
-  const target = await fs.realpath(file).catch(() => file)
-  await fs.mkdir(dirname(target), { recursive: true })
-  const tmp = join(dirname(target), `.${basename(target)}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`)
-  try {
-    await fs.writeFile(tmp, text, 'utf8')
-    await renameRetry(tmp, target)
-  } catch (e) {
-    await fs.rm(tmp, { force: true }).catch(() => {})
-    throw e
   }
 }
 

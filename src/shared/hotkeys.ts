@@ -39,6 +39,8 @@ const DEFS = {
   terminal: { group: 'panel', key: 'Ctrl+Backquote' },
   inspect: { group: 'panel', key: 'Ctrl+Shift+C' },
   ask: { group: 'panel', key: 'Ctrl+L' },
+  find: { group: 'panel', key: 'Ctrl+F' },
+  findReplace: { group: 'panel', key: 'Ctrl+H' },
   attach: { group: 'chat', key: 'Ctrl+U' },
   model: { group: 'chat', key: 'Ctrl+Shift+I' },
   effort: { group: 'chat', key: 'Ctrl+Shift+E' },

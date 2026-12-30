@@ -5,6 +5,7 @@ import type { DevServerList } from '@shared/launch'
 import type { ClaudeUsageState } from '@shared/claudeUsage'
 import type { CliUsageId, CliUsageState } from '@shared/cliUsage'
 import type { CliLoginState } from '@shared/cliLogin'
+import type { UpdateState } from '@shared/update'
 import { CU_IPC, type ComputerAttach, type ComputerCommand, type ComputerState, type ComputerWindow } from '@shared/computer'
 import type { ThemeState } from '@shared/theme'
 import type { Locale } from '@shared/i18n/types'
@@ -603,6 +604,19 @@ const api = {
       const fn = (_e: IpcRendererEvent, id: CliAdapterId, s: CliLoginState): void => cb(id, s)
       ipcRenderer.on(IPC.cliLoginChanged, fn)
       return () => ipcRenderer.removeListener(IPC.cliLoginChanged, fn)
+    }
+  },
+  /** Bản mới của app (Cài đặt → Giới thiệu). */
+  update: {
+    get: (): Promise<UpdateState> => ipcRenderer.invoke(IPC.updateGet),
+    check: (): Promise<void> => ipcRenderer.invoke(IPC.updateCheck),
+    download: (): Promise<void> => ipcRenderer.invoke(IPC.updateDownload),
+    /** Khởi động lại để cài; còn agent đang chạy thì main hỏi lại trước. */
+    install: (): Promise<void> => ipcRenderer.invoke(IPC.updateInstall),
+    onChanged(cb: (s: UpdateState) => void): () => void {
+      const fn = (_e: IpcRendererEvent, s: UpdateState): void => cb(s)
+      ipcRenderer.on(IPC.updateChanged, fn)
+      return () => ipcRenderer.removeListener(IPC.updateChanged, fn)
     }
   },
   /** Computer use: ô Máy tính, bảng @ cửa sổ, thanh tiêu đề. */

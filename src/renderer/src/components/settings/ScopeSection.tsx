@@ -202,6 +202,7 @@ function ExemptEditor({
       <div className="mt-2 flex gap-1.5">
         <input
           aria-label={t('scope.exempt.newAria')}
+          data-draft={text ? '' : undefined}
           value={text}
           placeholder={t('scope.exempt.placeholder')}
           spellCheck={false}

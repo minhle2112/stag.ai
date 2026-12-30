@@ -174,6 +174,15 @@ export function closeHalf(wsId: string, key: string, side: Side): void {
   patchTab(wsId, key, (t) => (t.split ? (side ? { rel: t.rel, ...(t.goto ? { goto: t.goto } : {}) } : t.split) : t))
 }
 
+/** Mở lại nửa vừa đóng, đúng bên cũ; nửa còn lại giữ file đang xem. */
+export function reopenHalf(wsId: string, key: string, side: Side, half: FileHalf, ratio?: number): void {
+  patchTab(wsId, key, (t) => {
+    if (t.split) return t
+    const other: FileHalf = { rel: t.rel, ...(t.goto ? { goto: t.goto } : {}) }
+    return { ...(side ? other : half), split: side ? half : other, side, ...(ratio ? { ratio } : {}) }
+  })
+}
+
 export function selectHalf(wsId: string, key: string, side: Side): void {
   const t = useDock.getState().byWs[wsId]?.files[key]
   if (t?.split && sideOf(t) !== side) patchTab(wsId, key, (x) => ({ ...x, side }))

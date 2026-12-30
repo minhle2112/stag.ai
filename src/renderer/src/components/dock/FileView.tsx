@@ -14,7 +14,9 @@ import { NOTE_PROSE } from '../vault/noteProse'
 import type { EditorStatus } from '../vault/SourceEditor'
 import { FileEditor } from './FileEditor'
 import { resolveRel } from './fileSearch'
+import { lineScroller, type LinePlace } from './filePlace'
 import { usePoll } from './FileTree'
+import { mediaSavers, restoreMedia } from './mediaPlace'
 import { VideoView } from './VideoView'
 import { usePaneZoom } from '../../zoom'
 import { holdBlock, holdLine } from '../../keepPlace'
@@ -22,6 +24,8 @@ import { holdBlock, holdLine } from '../../keepPlace'
 const STAT_MS = 2000
 /** Thời gian chờ nội dung dựng đủ dài để cuộn về chỗ cũ (PDF, Word dựng dần). */
 const RESTORE_MS = 3000
+/** Chờ file bắt đầu hiện ra, tối đa chừng này (ổ mạng, Google Drive đọc chậm). */
+const WAIT_MS = 30_000
 
 /** File xem được cả bản hiển thị lẫn mã nguồn (nút chuyển trên thanh công cụ). */
 export const hasSource = (rel: string): boolean => {
@@ -32,10 +36,22 @@ export const hasSource = (rel: string): boolean => {
 /** File chữ: sửa bằng tay được trong app. */
 export const canEdit = (rel: string): boolean => previewKind(rel) === 'text' || hasSource(rel)
 
-/** Chỗ đang cuộn, theo tab + file + kiểu xem: tab của khung bên tháo ra khi chuyển tab. */
+/** Chỗ đang đọc của file chữ, theo tab + file: tab của khung bên tháo ra khi chuyển tab. */
+const places = new Map<string, LinePlace>()
+/** Chỗ đang cuộn của loại file khác, theo tab + file + kiểu xem. */
 const scrolls = new Map<string, number>()
 /** Lần nhảy tới dòng đã làm, theo tab (không nhảy lại khi quay về tab). */
 const jumped = new Map<string, number>()
+
+/** Nửa kia bị đóng / mở lại nên khung này đổi mã: mang theo chỗ đang đọc của file. */
+export function movePlace(wsId: string, from: string, to: string, rel: string): void {
+  const [a, b] = [`${wsId}|${from}`, `${wsId}|${to}`]
+  const place = places.get(`${a}|${rel}`)
+  if (place) places.set(`${b}|${rel}`, place)
+  for (const [key, top] of [...scrolls]) if (key.startsWith(`${a}|${rel}|`)) scrolls.set(b + key.slice(a.length), top)
+  const at = jumped.get(a)
+  if (at) jumped.set(b, at)
+}
 
 /** Nơi gọi đặt `key` theo file: mỗi file một lần dựng mới. */
 export function FileView({
@@ -64,7 +80,8 @@ export function FileView({
   const kind = source ? 'text' : previewKind(rel)
   const tab = `${ws.id}|${tabKey}`
   const jump = goto && jumped.get(tab) !== goto.at ? goto : undefined
-  const onScroll = useKeepScroll(host, `${tab}|${rel}|${kind}`, version, !!jump, kind !== 'text' && kind !== 'markdown')
+  const file = `${tab}|${rel}`
+  const onScroll = useKeepScroll(host, file, editing ? 'edit' : kind, version, !!jump)
 
   const runInBrowser = (): void => {
     const url = `file:///${`${ws.path.replace(/\\/g, '/').replace(/\/+$/, '')}/${rel}`
@@ -86,7 +103,7 @@ export function FileView({
   if (editing)
     return (
       <div ref={host} data-rel={rel} data-zoom={zoomKind} style={zoomed} className="h-full">
-        <FileEditor ws={ws} rel={rel} version={version ?? ''} gone={gone} onStatus={onStatus} />
+        <FileEditor ws={ws} rel={rel} version={version ?? ''} gone={gone} onStatus={onStatus} place={places.get(file)} onPlace={(p) => places.set(file, { kind: 'edit', top: p.line, ...p })} />
       </div>
     )
   let view: React.ReactNode = null
@@ -100,7 +117,7 @@ export function FileView({
   else if (kind === 'docx') view = <DocxView {...p} />
   else if (kind === 'sheet') view = <SheetView {...p} />
   else if (kind === 'pptx') view = <PptxView {...p} />
-  else if (kind === 'html') view = <HtmlView {...p} onRun={runInBrowser} />
+  else if (kind === 'html') view = <HtmlView {...p} onRun={runInBrowser} top={() => scrolls.get(`${file}|html`) ?? 0} onTop={(top) => scrolls.set(`${file}|html`, top)} />
   else if (kind === 'zip') view = <ZipView key={version} {...p} />
   else if (kind === 'font') view = <FontView key={version} {...p} />
   else view = <OtherView {...p} />
@@ -161,44 +178,67 @@ function useVersion(host: React.RefObject<HTMLElement | null>, wsId: string, rel
 }
 
 /**
- * Nhớ chỗ cuộn của khung (hoặc khung cuộn bên trong: PDF, bảng tính, code) và đưa về đó khi mở lại tab hay khi file vừa đọc
- * lại. `skip` = sắp nhảy tới một dòng nên không đưa về. `rebuilt` = bộ xem dựng lại từ đầu sau khi đọc xong (Word, Excel…):
- * bản cũ còn trên màn hình lúc file vừa đổi, nên giữ chỗ suốt thời gian chờ chứ không chỉ một lần.
+ * Nhớ chỗ cuộn và đưa về đó khi mở lại tab, đổi cách xem, hay khi file vừa đọc lại. Bản hiển thị Markdown và mã nguồn nhớ
+ * theo dòng của file (filePlace.ts, dùng chung với trình soạn); loại khác nhớ theo điểm ảnh của khung cuộn bên trong.
+ * `skip` = sắp nhảy tới một dòng nên không đưa về. Word, Excel… dựng lại từ đầu sau khi đọc xong: bản cũ còn trên màn hình
+ * lúc file vừa đổi, nên giữ chỗ suốt thời gian chờ chứ không chỉ một lần.
  */
-function useKeepScroll(host: React.RefObject<HTMLDivElement | null>, key: string, version: string | null, skip: boolean, rebuilt: boolean): (e: React.UIEvent) => void {
+function useKeepScroll(host: React.RefObject<HTMLDivElement | null>, file: string, kind: string, version: string | null, skip: boolean): (e: React.UIEvent) => void {
   const restoring = useRef(false)
   const skipNow = useRef(skip)
   skipNow.current = skip
+  /** Chỗ app vừa tự đưa tới: sự kiện cuộn của nó không phải người dùng cuộn. */
+  const put = useRef<number | null>(null)
+  const lineKind = kind === 'markdown' || kind === 'text' ? kind : null
   useLayoutEffect(() => {
     const el = host.current
-    const want = scrolls.get(key) ?? 0
-    if (!el || version === null || !want || skipNow.current) return
+    put.current = null
+    const place = lineKind ? places.get(file) : undefined
+    const want = lineKind ? (place?.top ?? 0) : (scrolls.get(`${file}|${kind}`) ?? 0)
+    if (!el || kind === 'edit' || version === null || !want || skipNow.current) return
     restoring.current = true
     let raf = 0
-    const until = performance.now() + RESTORE_MS
+    const start = performance.now()
+    let until = start + RESTORE_MS
     const stop = (): void => {
       restoring.current = false
       cancelAnimationFrame(raf)
       for (const type of ['wheel', 'pointerdown', 'keydown']) el.removeEventListener(type, stop, true)
     }
     const step = (): void => {
-      const box = el.scrollHeight > el.clientHeight ? el : el.querySelector<HTMLElement>('.overflow-auto')
-      if (box && box.scrollHeight - box.clientHeight >= want - 1) {
-        if (Math.abs(box.scrollTop - want) > 1) box.scrollTop = want
-        if (!rebuilt) return stop()
+      const now = performance.now()
+      if (lineKind && place) {
+        const view = lineScroller(el, lineKind)
+        if (view) {
+          view.box.scrollTop = place.kind === lineKind ? place.top : view.y(place.line)
+          put.current = view.box.scrollTop
+          return stop()
+        }
+        // File trên ổ mạng đọc lâu: chờ tới khi có chữ.
+        until = start + WAIT_MS
+      } else {
+        const box = el.scrollHeight > el.clientHeight ? el : el.querySelector<HTMLElement>('.overflow-auto')
+        if (!box) until = Math.min(now + RESTORE_MS, start + WAIT_MS)
+        else if (box.scrollHeight - box.clientHeight >= want - 1 && Math.abs(box.scrollTop - want) > 1) box.scrollTop = want
       }
-      if (performance.now() > until) return stop()
+      if (now > until) return stop()
       raf = requestAnimationFrame(step)
     }
     // Người dùng tự cuộn thì thôi.
     for (const type of ['wheel', 'pointerdown', 'keydown']) el.addEventListener(type, stop, true)
-    raf = requestAnimationFrame(step)
+    step()
     return stop
-  }, [host, key, version, rebuilt])
+  }, [host, file, kind, lineKind, version])
   return (e) => {
     const el = e.target as HTMLElement
-    // Chỉ khung nội dung (không phải cột "cấu trúc" của CodeView); lúc đang dựng lại nội dung thì trình duyệt tự kéo về 0, không phải người dùng.
-    if (!restoring.current && el.classList.contains('overflow-auto') && el.scrollHeight > el.clientHeight) scrolls.set(key, el.scrollTop)
+    // Lúc đang dựng lại nội dung thì trình duyệt tự kéo về 0, không phải người dùng.
+    if (restoring.current || !host.current) return
+    if (lineKind) {
+      const view = lineScroller(host.current, lineKind)
+      if (view?.box !== el || (put.current !== null && Math.abs(el.scrollTop - put.current) <= 1)) return
+      put.current = null
+      places.set(file, { kind: lineKind, top: el.scrollTop, line: view.line() })
+    } else if (el.classList.contains('overflow-auto') && el.scrollHeight > el.clientHeight) scrolls.set(`${file}|${kind}`, el.scrollTop)
   }
 }
 
@@ -366,7 +406,7 @@ function MarkdownFile({ ws, rel, version, text, onOpen }: ViewProps & { text: st
       .catch(() => {})
   }
 
-  return <div ref={body} onClick={onClick} className={`${NOTE_PROSE} mx-auto max-w-[760px] px-8 pt-6 pb-12 select-text`} dangerouslySetInnerHTML={{ __html: html }} />
+  return <div ref={body} data-find data-end={splitLines(text).length + 1} onClick={onClick} className={`${NOTE_PROSE} mx-auto max-w-[760px] px-8 pt-6 pb-12 select-text`} dangerouslySetInnerHTML={{ __html: html }} />
 }
 
 /** Ảnh mà Chromium không đọc được thì về ảnh thu nhỏ của Windows. */
@@ -384,6 +424,17 @@ function Video(p: ViewProps): React.JSX.Element {
 function Media({ ws, rel, version }: ViewProps): React.JSX.Element {
   const [failed, setFailed] = useState(false)
   if (failed) return <OtherView ws={ws} rel={rel} version={version} />
-  const media = { src: fileUrl(ws.id, rel, version), controls: true, onError: () => setFailed(true) }
-  return <div className="grid min-h-full place-items-center p-5"><audio {...media} className="w-full max-w-[520px]" /></div>
+  const id = `${ws.id}|${rel}`
+  return (
+    <div className="grid min-h-full place-items-center p-5">
+      <audio
+        src={fileUrl(ws.id, rel, version)}
+        controls
+        onError={() => setFailed(true)}
+        onLoadedMetadata={(e) => restoreMedia(id, e.currentTarget)}
+        {...mediaSavers(id)}
+        className="w-full max-w-[520px]"
+      />
+    </div>
+  )
 }

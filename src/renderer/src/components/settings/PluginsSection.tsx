@@ -384,6 +384,7 @@ function ConfigForm({ p }: { p: InstalledPlugin }): React.JSX.Element {
   }
   return (
     <form
+      data-draft={dirty ? '' : undefined}
       onSubmit={(e) => {
         e.preventDefault()
         save()

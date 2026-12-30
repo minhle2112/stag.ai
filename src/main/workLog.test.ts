@@ -1,7 +1,7 @@
-import { promises as fs, readFileSync, writeFileSync } from 'node:fs'
+import { promises as fs, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DEFAULT_MEMORY, type MemorySettings, type Task, type Workspace } from '@shared/types'
 import {
   insertInSection,
@@ -392,29 +392,18 @@ describe('NoteWriter', () => {
     await fs.rm(dir, { recursive: true, force: true })
   })
 
-  it('ghi nguyên tử: ghi file tạm cùng thư mục rồi đổi tên, không để lại file tạm; file chưa có thì tạo cả thư mục', async () => {
+  it('ghi thẳng vào note đã có (cùng một file, không đổi tên đè); file chưa có thì tạo cả thư mục', async () => {
     const dir = await fs.mkdtemp(join(tmpdir(), 'stag-notewriter-'))
     const file = join(dir, 'n.md')
     await fs.writeFile(file, 'old\n')
-    const writes: string[] = []
-    const spy = vi.spyOn(fs, 'writeFile').mockImplementation(async (p, data) => {
-      writes.push(String(p))
-      // Lúc đang ghi file tạm, note vẫn là bản cũ nguyên vẹn.
-      expect(readFileSync(file, 'utf8')).toBe('old\n')
-      writeFileSync(String(p), data as string, 'utf8')
-    })
-    try {
-      expect(await new NoteWriter().update(file, () => 'new\n')).toBe(true)
-    } finally {
-      spy.mockRestore()
-    }
-    expect(writes).toHaveLength(1)
-    expect(writes[0]).not.toBe(file)
-    expect(dirname(writes[0])).toBe(dir)
+    const ino = (await fs.stat(file, { bigint: true })).ino
+    expect(await new NoteWriter().update(file, () => 'new\n')).toBe(true)
+    expect((await fs.stat(file, { bigint: true })).ino).toBe(ino)
     expect(await fs.readFile(file, 'utf8')).toBe('new\n')
-    expect(await fs.readdir(dir)).toEqual(['n.md'])
     expect(await new NoteWriter().update(join(dir, 'sub', 'm.md'), () => 'm\n')).toBe(true)
     expect(await fs.readFile(join(dir, 'sub', 'm.md'), 'utf8')).toBe('m\n')
+    expect((await fs.readdir(dir)).sort()).toEqual(['n.md', 'sub'])
+    expect(await fs.readdir(join(dir, 'sub'))).toEqual(['m.md'])
     await fs.rm(dir, { recursive: true, force: true })
   })
 })

@@ -182,7 +182,7 @@ describe('Board: việc (task)', () => {
 
     const onDisk = JSON.parse(await fs.readFile(tasksFile(), 'utf8'))
     expect(onDisk).toEqual({ version: 1, tasks: [t] })
-    // Ghi qua file tạm rồi rename → không còn .tmp
+    // File mới tạo qua file tạm → không còn file tạm
     expect(await fs.readdir(join(root, '.stag'))).toEqual(['tasks.json'])
 
     const done = await board.finishTask(ws, 'a', ' Đã sửa ')
