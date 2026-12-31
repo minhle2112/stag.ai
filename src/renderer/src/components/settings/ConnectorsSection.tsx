@@ -270,6 +270,7 @@ function InheritedGroup({ runtime, level }: { runtime: CliAdapterId; level: Leve
   const [scan, setScan] = useState<InheritedScan | undefined>(scanCache[runtime])
   const [busy, setBusy] = useState(false)
   const [copyMsg, setCopyMsg] = useState('')
+  const [removing, setRemoving] = useState<InheritedServer | null>(null)
   const t = useT()
   const wsId = level.wsId ?? activeWs ?? undefined
   const ws = workspaces.find((w) => w.id === wsId)
@@ -370,6 +371,17 @@ function InheritedGroup({ runtime, level }: { runtime: CliAdapterId; level: Leve
                         {t('common.copy')}
                       </SmallButton>
                     )}
+                    {s.removal && (
+                      <SmallButton
+                        variant="ghost"
+                        size="xs"
+                        icon={s.removal === 'account' ? 'ext' : undefined}
+                        tip={t(s.removal === 'account' ? 'connectors.uninstall.accountTip' : 'connectors.uninstall.tip')}
+                        onClick={() => (s.removal === 'account' ? void window.open(CLAUDE_CONNECTORS_URL) : setRemoving(s))}
+                      >
+                        {t('common.remove')}
+                      </SmallButton>
+                    )}
                     <ConnToggle k={s.key} level={level} label={s.name} />
                   </>
                 }
@@ -378,7 +390,73 @@ function InheritedGroup({ runtime, level }: { runtime: CliAdapterId; level: Leve
           })}
         </Tiles>
       )}
+      {removing && (
+        <UninstallDialog
+          server={removing}
+          wsId={wsId}
+          onClose={() => setRemoving(null)}
+          onDone={() => {
+            // Bỏ dòng ngay, rồi quét lại để khớp với máy (plugin có thể mang nhiều máy chủ).
+            const left = scan && { ...scan, servers: scan.servers.filter((x) => x.key !== removing.key) }
+            scanCache[runtime] = left
+            setScan(left)
+            setRemoving(null)
+            doScan()
+          }}
+        />
+      )}
     </Group>
+  )
+}
+
+/** Trang quản lý connector của tài khoản Claude: chỉ ngắt được ở đó. */
+const CLAUDE_CONNECTORS_URL = 'https://claude.ai/settings/connectors'
+
+/** Hỏi trước khi gỡ hẳn: mất cả ngoài stag.ai nên nói rõ gỡ gì, ở đâu. */
+function UninstallDialog({ server, wsId, onClose, onDone }: { server: InheritedServer; wsId?: string; onClose: () => void; onDone: () => void }): React.JSX.Element {
+  const t = useT()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const cli = CLI_LABEL[server.runtime]
+  const remove = (): void => {
+    setBusy(true)
+    setError('')
+    window.stag.connectors
+      .uninstall(server.runtime, server.name, wsId)
+      .then(onDone)
+      .catch((e) => {
+        setError(errText(e))
+        setBusy(false)
+      })
+  }
+  return (
+    <Modal
+      title={t('connectors.uninstall.title', { name: server.name })}
+      width="w-[460px]"
+      onClose={busy ? undefined : onClose}
+      footer={
+        <>
+          <Button onClick={onClose} disabled={busy}>
+            {t('common.cancel')}
+          </Button>
+          <Button variant="danger" onClick={remove} disabled={busy}>
+            {busy ? t('connectors.uninstall.busy') : t('connectors.uninstall.confirm')}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-2 text-[13px] leading-relaxed text-muted">
+        <p>
+          {server.removal === 'plugin'
+            ? t('connectors.uninstall.plugin', { plugin: server.name.split(':')[1] ?? server.name })
+            : server.source === 'project'
+              ? t('connectors.uninstall.project')
+              : t('connectors.uninstall.config', { runtime: cli })}
+        </p>
+        <p>{t('connectors.uninstall.after')}</p>
+        {error && <ErrorBar error={error} />}
+      </div>
+    </Modal>
   )
 }
 

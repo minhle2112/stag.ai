@@ -12,6 +12,7 @@ import { useKeyTip } from '../store/hotkeys'
 import { useUi } from '../store/ui'
 import { CLI_LABEL, chatKind } from '../kinds'
 import { contextView, statusView, type StatusMark } from '../status'
+import { useUnread } from '../store/unread'
 import { attachTerminal, fitTerminal, focusTerminal } from '../terminals'
 import { AgentMenuPanel } from './AgentMenu'
 import { Icon, type IconName } from './Icon'
@@ -31,7 +32,7 @@ import { ProjectTabs } from './projects/ProjectTabs'
 import { useT } from '../i18n'
 
 /** Màu chữ trạng thái ở tiêu đề ô theo dấu trạng thái. */
-const MARK_TEXT: Record<StatusMark, string> = { ok: 'text-work', wa: 'text-wait', off: 'text-dim', tm: 'text-muted' }
+const MARK_TEXT: Record<StatusMark, string> = { ok: 'text-dim', wa: 'text-wait', un: 'text-dim', er: 'text-danger', off: 'text-dim', tm: 'text-muted' }
 
 export function AgentGrid({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const t = useT()
@@ -242,7 +243,8 @@ const AgentCell = memo(function AgentCell({ ws, agent }: { ws: Workspace; agent:
   const kind = agentKind(agent)
   // Agent của adapter ngoài: hiện tên adapter (vd. Aider) trên ô nhận diện.
   const extLabel = useExternalAdapters((s) => (kind === 'external' ? (s.items.find((x) => x.manifest.id === agent.adapterId)?.manifest.label ?? t('agents.grid.adapterRemoved', { id: agent.adapterId ?? '' })) : null))
-  const view = statusView(running, starting, status, kind)
+  const unread = useUnread((s) => !!s.ids[agent.id])
+  const view = statusView(running, starting, status, kind, { unread, failed: !!error })
   // Claude Code, Codex, Antigravity là ô chat (xem shared/chat.ts); adapter ngoài chạy trong terminal.
   const chat = !!chatKind(kind)
 

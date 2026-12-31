@@ -1,24 +1,18 @@
 import type { AgentKind, AgentStatus } from '@shared/types'
 import { t, type PlainKey } from '@shared/i18n'
 
-/** Lý do chờ người dùng, dạng ngắn ("cần bạn duyệt quyền"). */
-export function statusReason(reason: AgentStatus['reason'] | undefined): string {
-  return t(WAIT_LABEL[reason ?? 'turn'])
-}
-
 /**
- * Dấu trạng thái kiểu Claude desktop (thanh bên): vòng xoay xanh lá = đang chạy,
- * chấm hổ phách = cần bạn, chấm xám = nghỉ / đã dừng, chấm xanh nhạt = terminal thường.
+ * Dấu trạng thái như thanh bên Claude Desktop: `ok` = đang chạy (chấm xám mờ tỏ), `wa` = cần bạn (xin quyền / hỏi, chấm
+ * vàng đứng yên), `un` = trả lời xong mà bạn chưa đọc (chấm xanh dương), `er` = phiên lỗi, `off` = rảnh / đã dừng (vòng
+ * rỗng), `tm` = terminal thường.
  */
-export type StatusMark = 'ok' | 'wa' | 'off' | 'tm'
+export type StatusMark = 'ok' | 'wa' | 'un' | 'er' | 'off' | 'tm'
 
 export interface StatusView {
-  /** Dấu trạng thái ở thanh bên (xem StatusMark). */
+  /** Dấu trạng thái (xem StatusMark). */
   mark: StatusMark
-  /** Lớp Tailwind cho chấm trạng thái. */
-  dot: string
   label: string
-  /** Agent đang chờ người dùng (để đếm và tô màu). */
+  /** Agent cần người dùng ngay (để đếm và tô màu). */
   waiting: boolean
 }
 
@@ -26,28 +20,46 @@ const WAIT_LABEL: Record<NonNullable<AgentStatus['reason']>, PlainKey> = {
   turn: 'status.wait.turn',
   permission: 'status.wait.permission',
   question: 'status.wait.question',
-  idle: 'status.wait.idle',
+  idle: 'status.wait.turn',
   interrupted: 'status.wait.interrupted'
 }
 
-/** Trạng thái hiển thị của một agent, dùng chung cho ô terminal và kanban. */
-export function statusView(running: boolean, starting: boolean, status: AgentStatus | undefined, kind: AgentKind = 'claude'): StatusView {
+/** Agent đang kẹt chờ người dùng: xin quyền hoặc hỏi. Xong lượt / bị ngắt thì chỉ là rảnh. */
+export function needsYou(status: AgentStatus | undefined): boolean {
+  return status?.activity === 'waiting' && (status.reason === 'permission' || status.reason === 'question')
+}
+
+/**
+ * Trạng thái hiển thị của một agent. Thứ tự ưu tiên như Claude Desktop: lỗi / cần bạn → đang chạy → chưa đọc → rảnh.
+ * `unread` = có câu trả lời chưa xem (store/unread.ts), `failed` = phiên không mở được.
+ */
+export function statusView(
+  running: boolean,
+  starting: boolean,
+  status: AgentStatus | undefined,
+  kind: AgentKind = 'claude',
+  { unread = false, failed = false }: { unread?: boolean; failed?: boolean } = {}
+): StatusView {
   // Terminal thường không có hook: chỉ biết đang mở hay đã đóng.
   if (kind === 'terminal') {
-    if (starting) return { mark: 'off', dot: 'bg-muted animate-pulse', label: t('status.terminal.opening'), waiting: false }
-    if (!running) return { mark: 'off', dot: 'bg-muted/50', label: t('status.terminal.closed'), waiting: false }
-    return { mark: 'tm', dot: 'bg-info/70', label: t('status.terminal.open'), waiting: false }
+    if (starting) return { mark: 'off', label: t('status.terminal.opening'), waiting: false }
+    if (!running) return { mark: 'off', label: t('status.terminal.closed'), waiting: false }
+    return { mark: 'tm', label: t('status.terminal.open'), waiting: false }
   }
-  if (starting) return { mark: 'off', dot: 'bg-muted animate-pulse', label: t('status.session.opening'), waiting: false }
-  if (!running) return { mark: 'off', dot: 'bg-muted/50', label: t('status.session.stopped'), waiting: false }
+  const rest = (label: string): StatusView => (unread ? { mark: 'un', label: t('status.unread'), waiting: false } : { mark: 'off', label, waiting: false })
+  if (starting) return { mark: 'ok', label: t('status.session.opening'), waiting: false }
+  // Main đóng phiên để mở lại ngay (đổi MCP).
+  if (!running && status?.activity === 'starting') return { mark: 'ok', label: t('status.session.opening'), waiting: false }
+  if (!running) return failed ? { mark: 'er', label: t('status.session.failed'), waiting: false } : rest(t(status?.asleep ? 'status.session.asleep' : 'status.session.stopped'))
   // Adapter ngoài không có hook: chỉ biết phiên đang chạy.
-  if (kind === 'external' && (!status || status.activity === 'starting')) return { mark: 'ok', dot: 'bg-work/70', label: t('status.session.running'), waiting: false }
-  if (status?.activity === 'starting') return { mark: 'off', dot: 'bg-muted animate-pulse', label: t('status.session.starting'), waiting: false }
-  if (status?.activity === 'waiting')
-    return { mark: 'wa', dot: 'bg-wait', label: t(WAIT_LABEL[status.reason ?? 'turn']), waiting: true }
+  if (kind === 'external' && (!status || status.activity === 'starting')) return { mark: 'ok', label: t('status.session.running'), waiting: false }
+  if (status?.activity === 'starting') return rest(t('status.session.starting'))
+  if (status?.activity === 'waiting') {
+    const label = t(WAIT_LABEL[status.reason ?? 'turn'])
+    return needsYou(status) ? { mark: 'wa', label, waiting: true } : rest(label)
+  }
   return {
     mark: 'ok',
-    dot: 'bg-work animate-pulse',
     label: status?.tool ? t('status.session.runningTool', { tool: toolName(status.tool) }) : t('status.session.working'),
     waiting: false
   }

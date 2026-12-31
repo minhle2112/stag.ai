@@ -13,7 +13,8 @@ import { useUi } from '../store/ui'
 import { useWorkspaces } from '../store/workspaces'
 import { startNewWorkspace } from '../store/workspaceFlow'
 import { useCompactFor } from '../store/settings'
-import { contextView, statusView } from '../status'
+import { contextView, needsYou, statusView, type StatusMark } from '../status'
+import { useUnread } from '../store/unread'
 import { AgentMenuPanel } from './AgentMenu'
 import { Icon } from './Icon'
 import { SidebarPluginLinks } from './PluginSlots'
@@ -218,7 +219,8 @@ function AgentRow({
   const task = useBoard((s) => s.byWs[ws.id]?.tasks.find((t) => t.agentId === agent.id && t.status === 'open'))
   const kind = agentKind(agent)
   const extLabel = useExternalAdapters((s) => (kind === 'external' ? s.items.find((x) => x.manifest.id === agent.adapterId)?.manifest.label : undefined))
-  const view = statusView(running, starting, status, kind)
+  const unread = useUnread((s) => !!s.ids[agent.id])
+  const view = statusView(running, starting, status, kind, { unread, failed: !!state.errors[agent.id] })
   const ctx = running ? contextView(status, compact) : null
 
   const tip =
@@ -293,7 +295,7 @@ function AgentRow({
           <Icon name="more" size="s" />
         </button>
         {/* Chấm trạng thái luôn ở sát mép phải; % và "⋯" hiện bên trái nó khi rê chuột. */}
-        <span className={`sdot ${view.mark}`} />
+        <ReadDot agentId={agent.id} mark={view.mark} canUnread={running && status?.activity === 'waiting'} />
       </div>
 
       {menu && (
@@ -304,6 +306,30 @@ function AgentRow({
       )}
       {renaming && <RenameAgentDialog wsId={ws.id} agentId={agent.id} onClose={() => setRenaming(false)} />}
     </div>
+  )
+}
+
+/** Chấm ở cuối dòng agent. Như Claude Desktop: bấm chấm xanh dương = đã đọc, bấm vòng rỗng = đánh dấu chưa đọc. */
+function ReadDot({ agentId, mark, canUnread }: { agentId: string; mark: StatusMark; canUnread: boolean }): React.JSX.Element {
+  const t = useT()
+  const dot = mark === 'er' ? <Icon name="alert" size={12} className="text-danger" /> : <span className={`sdot ${mark}`} />
+  const box = 'grid h-[18px] w-[18px] shrink-0 place-items-center rounded'
+  if (mark !== 'un' && !(mark === 'off' && canUnread)) return <span className={box}>{dot}</span>
+  const label = mark === 'un' ? t('shell.side.markRead') : t('shell.side.markUnread')
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation()
+        useUnread.getState().mark(agentId, mark !== 'un')
+      }}
+      onDoubleClick={(e) => e.stopPropagation()}
+      aria-label={label}
+      data-tip={label}
+      className={box}
+    >
+      {dot}
+    </button>
   )
 }
 
@@ -339,7 +365,10 @@ function PlaceRow({
   const statuses = useBoard((s) => s.byWs[ws.id]?.statuses)
   const onAgentsTab = useUi((s) => s.tab === 'agents')
   const current = onAgentsTab && state?.place === id
-  const waiting = agents.filter((a) => state?.running[a.id] && statuses?.some((st) => st.agentId === a.id && st.activity === 'waiting')).length
+  const unreadIds = useUnread((s) => s.ids)
+  // Nhóm đang thu gọn: một chấm cho trạng thái đáng chú ý nhất bên trong (như Claude Desktop). Mở ra thì từng dòng đã có chấm.
+  const waiting = open ? 0 : agents.filter((a) => state?.running[a.id] && needsYou(statuses?.find((st) => st.agentId === a.id))).length
+  const unread = !open && agents.some((a) => unreadIds[a.id])
   const show = (): void => {
     useUi.getState().setTab('agents')
     useAgents.getState().setPlace(ws.id, id)
@@ -379,7 +408,11 @@ function PlaceRow({
         <Icon name="plus" size="s" />
       </button>
       <span className="invisible w-4 shrink-0 text-center font-mono text-[11px] font-normal text-dim group-hover:visible">{agents.length}</span>
-      {waiting > 0 && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-wait" data-tip={t('shell.side.waitingTip', { count: waiting })} />}
+      {(waiting > 0 || unread) && (
+        <span className="grid w-[18px] shrink-0 place-items-center">
+          <span className={`sdot ${waiting ? 'wa' : 'un'}`} data-tip={waiting ? t('shell.side.waitingTip', { count: waiting }) : t('shell.side.unreadTip')} />
+        </span>
+      )}
     </div>
   )
 }

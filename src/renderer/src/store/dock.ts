@@ -174,6 +174,9 @@ interface DockStore {
   /** Cột thông tin phiên (nút danh sách trên thanh tiêu đề). */
   info: boolean
   setInfo: (info: boolean) => void
+  /** Thông tin phiên đang nổi đè lên lưới (khung bên đang mở nên không có chỗ cho cột); không lưu. */
+  infoRaised: boolean
+  setInfoRaised: (on: boolean) => void
   size: number
   /** `save` = ghi lại cho lần mở sau (chỉ khi thả chuột, không ghi mỗi khung hình). */
   setSize: (ratio: number, save?: boolean) => void
@@ -202,6 +205,8 @@ export const useDock = create<DockStore>((set) => ({
     localStorage.setItem(INFO_KEY, info ? '1' : '0')
     set({ info })
   },
+  infoRaised: false,
+  setInfoRaised: (infoRaised) => set({ infoRaised }),
   size: readSize(),
   setSize: (size, save = false) => {
     set({ size })

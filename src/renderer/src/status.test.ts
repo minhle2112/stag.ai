@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentStatus } from '@shared/types'
-import { ago, contextView, formatTokens, localDay, statusView } from './status'
+import { ago, contextView, formatTokens, localDay, needsYou, statusView } from './status'
 
 const st = (s: Partial<AgentStatus>): AgentStatus => ({ agentId: 'a', activity: 'working', since: '2026-01-01T00:00:00.000Z', ...s })
 
@@ -58,11 +58,26 @@ describe('statusView', () => {
   })
 
   it('đang chờ: nhãn theo lý do, mặc định là chờ trả lời', () => {
-    expect(statusView(true, false, st({ activity: 'waiting', reason: 'turn' })).label).toBe('chờ bạn trả lời')
+    expect(statusView(true, false, st({ activity: 'waiting', reason: 'turn' })).label).toBe('đang rảnh')
     expect(statusView(true, false, st({ activity: 'waiting', reason: 'permission' })).label).toBe('cần bạn duyệt quyền')
     expect(statusView(true, false, st({ activity: 'waiting', reason: 'question' })).label).toBe('đang hỏi bạn')
-    expect(statusView(true, false, st({ activity: 'waiting', reason: 'idle' })).label).toBe('chờ bạn lâu rồi')
-    expect(statusView(true, false, st({ activity: 'waiting' }))).toMatchObject({ label: 'chờ bạn trả lời', waiting: true })
+    expect(statusView(true, false, st({ activity: 'waiting', reason: 'idle' })).label).toBe('đang rảnh')
+    expect(statusView(true, false, st({ activity: 'waiting' }))).toMatchObject({ label: 'đang rảnh', waiting: false })
+  })
+
+  it('chấm như Claude Desktop: chỉ xin quyền / hỏi mới vàng; xong lượt là chưa đọc (xanh dương) hoặc rảnh (vòng rỗng)', () => {
+    const mark = (s: Partial<AgentStatus>, flags = {}): string => statusView(true, false, st(s), 'claude', flags).mark
+    expect(mark({ activity: 'waiting', reason: 'permission' }, { unread: true })).toBe('wa')
+    expect(mark({ activity: 'waiting', reason: 'question' })).toBe('wa')
+    expect(mark({ activity: 'waiting', reason: 'turn' }, { unread: true })).toBe('un')
+    expect(mark({ activity: 'waiting', reason: 'turn' })).toBe('off')
+    expect(mark({ activity: 'waiting', reason: 'interrupted' })).toBe('off')
+    expect(mark({ activity: 'working' }, { unread: true })).toBe('ok')
+    // Phiên đã đóng: câu trả lời chưa đọc vẫn còn đó; phiên không mở được thì báo lỗi.
+    expect(statusView(false, false, undefined, 'claude', { unread: true }).mark).toBe('un')
+    expect(statusView(false, false, undefined, 'claude', { failed: true })).toMatchObject({ mark: 'er', label: 'phiên bị lỗi' })
+    expect(statusView(false, false, undefined).mark).toBe('off')
+    expect(needsYou(undefined)).toBe(false)
   })
 
   it('đang làm: có tên tool thì hiện, tool MCP rút gọn', () => {
@@ -70,6 +85,12 @@ describe('statusView', () => {
     expect(statusView(true, false, st({ tool: 'Bash' })).label).toBe('đang chạy Bash')
     expect(statusView(true, false, st({ tool: 'mcp__stag__task_done' })).label).toBe('đang chạy stag · task_done')
     expect(statusView(true, false, st({ tool: 'mcp__a__b__c' })).label).toBe('đang chạy a · b__c')
+  })
+})
+
+describe('đang ngủ', () => {
+  it('phiên app tự cho ngủ có nhãn riêng, không phải đã dừng', () => {
+    expect(statusView(false, false, { ...st({}), activity: 'stopped', asleep: true })).toMatchObject({ mark: 'off', label: 'đang ngủ · bấm để nói tiếp' })
   })
 })
 

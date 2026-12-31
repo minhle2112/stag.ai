@@ -27,6 +27,15 @@ describe('SettingsStore: connector', () => {
     expect(s.get().workspaces.w).toEqual({ connectors: { 'claude:x': false } })
   })
 
+  it('máy chủ có sẵn bị gỡ khỏi máy: bỏ công tắc của nó ở mọi cấp, giữ cái khác', async () => {
+    const s = await fresh()
+    await s.setOverrides('workspace', 'w', { connectors: { 'claude:plugin:chat:one': false, 'claude:x': false } })
+    await s.setOverrides('agent', 'g', { connectors: { 'claude:plugin:chat:two': true } })
+    await s.forgetInherited((k) => k.startsWith('claude:plugin:chat:'))
+    expect(s.get().workspaces.w).toEqual({ connectors: { 'claude:x': false } })
+    expect(s.get().agents.g).toBeUndefined()
+  })
+
   it('từ chối trùng tên / cấu hình sai, không ghi gì', async () => {
     const s = await fresh()
     await s.saveConnector({ ...emptyConnector('a'), command: 'npx' })

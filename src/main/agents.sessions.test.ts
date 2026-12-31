@@ -3,9 +3,14 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WebContents } from 'electron'
-import { DEFAULT_SETTINGS, type Agent, type Workspace } from '@shared/types'
+import { DEFAULT_SETTINGS, type Agent, type Settings, type Workspace } from '@shared/types'
 import { AgentService } from './agents'
+import { sleepCap } from './idleSleep'
 import { SkillLibrary } from './skills'
+
+/** RAM giả (32 GB, còn trống nhiều) để số phiên tối đa không tuỳ máy chạy test. */
+vi.mock('node:os', async (orig) => ({ ...(await orig<object>()), totalmem: () => 32 * 1024 ** 3, freemem: () => 16 * 1024 ** 3 }))
+const CAP = sleepCap(32 * 1024 ** 3)
 
 const paths = vi.hoisted(() => ({ userData: '' }))
 vi.mock('electron', () => ({
@@ -43,6 +48,9 @@ const fakeChat = vi.hoisted(
       }
       send(...a: unknown[]): void {
         this.sent.push(a)
+      }
+      async mcpStatus(): Promise<unknown> {
+        return null
       }
       snapshot(): unknown {
         return { items: [], state: this.model.state }
@@ -354,5 +362,217 @@ describe('chatControl: lưu đúng thứ phiên đang dùng', () => {
     await svc.chatControl(a.id, { type: 'model', model: 'gpt-c' })
     expect(saved).toEqual([{ models: { codex: { model: 'gpt-b', effort: 'medium' } } }, { models: { codex: { model: 'gpt-c' } } }])
     inner.running.clear()
+  })
+})
+
+describe('cho agent rảnh ngủ (idleSleep)', () => {
+  type Inner = { sleepIdle(): void; deliverMail(): void; asleep: Map<string, unknown>; board: { status: Map<string, { since: string }> } }
+  const inner = (svc: AgentService): Inner => svc as unknown as Inner
+  /** Mở `n` agent, đều đã rảnh lâu; agent mở trước rảnh lâu hơn. */
+  async function openMany(svc: AgentService, n: number): Promise<{ agents: Agent[]; chats: FakeChat[] }> {
+    const agents: Agent[] = []
+    const chats: FakeChat[] = []
+    for (let i = 0; i < n; i++) {
+      const a = await svc.create({ workspaceId: ws.id, kind: 'claude', name: `A${i}`, role: '', permissionMode: 'default' })
+      await svc.start(owner, { agentId: a.id, resume: false, cols: 80, rows: 24 })
+      await fs.mkdir(join(root, 'claude', 'projects', 'p'), { recursive: true })
+      const id = (await readStore()).agents.find((x) => x.id === a.id)!.lastSessionId
+      await fs.writeFile(join(root, 'claude', 'projects', 'p', `${id}.jsonl`), '')
+      agents.push(a)
+      chats.push(last())
+    }
+    return { agents, chats }
+  }
+  /** Bảng trạng thái thật của Board thay cho stub, mốc rảnh do test đặt. */
+  function withBoard(svc: AgentService): Map<string, Record<string, unknown>> {
+    const st = new Map<string, Record<string, unknown>>()
+    ;(svc as unknown as { board: unknown }).board = stub({
+      openTask: async () => undefined,
+      statusOf: (id: string) => st.get(id),
+      setActivity: (a: Agent, activity: string, extra: object = {}) => st.set(a.id, { activity, reason: 'turn', since: new Date().toISOString(), ...extra })
+    })
+    return st
+  }
+  const rest = (st: Map<string, Record<string, unknown>>, agents: Agent[]): void =>
+    agents.forEach((a, i) => st.set(a.id, { activity: 'waiting', reason: 'turn', since: new Date(Date.now() - (60 - i) * 60_000).toISOString() }))
+
+  it('quá số phiên: đóng phiên rảnh lâu nhất; có tin tới thì nối lại hội thoại rồi gửi', async () => {
+    const svc = service()
+    await svc.load()
+    const st = withBoard(svc)
+    const { agents } = await openMany(svc, CAP + 1)
+    rest(st, agents)
+    inner(svc).sleepIdle()
+    expect(st.get(agents[0].id)).toMatchObject({ activity: 'stopped', asleep: true })
+    // Đã về đúng giới hạn: không đóng thêm.
+    inner(svc).sleepIdle()
+    expect([...inner(svc).asleep.keys()]).toEqual([agents[0].id])
+
+    expect(await svc.askFromPlugin(agents[0].id, 'tiếp nhé', 'x')).toBe('queued')
+    await vi.waitFor(() => expect(inner(svc).asleep.size).toBe(0))
+    expect(last().resumed).toBe(true)
+    st.set(agents[0].id, { activity: 'waiting', reason: 'turn', since: new Date(0).toISOString() })
+    inner(svc).deliverMail()
+    expect(last().sent.map((x) => x[0])).toEqual(['tiếp nhé'])
+  })
+
+  it('gõ đúng lúc tiến trình đang tắt: chờ thoát hẳn, nối lại rồi gửi vào phiên mới', async () => {
+    const svc = service()
+    await svc.load()
+    const st = withBoard(svc)
+    const { agents, chats } = await openMany(svc, CAP + 1)
+    rest(st, agents)
+    const old = chats[0] as FakeChat & { kill: () => void }
+    old.kill = () => {}
+    inner(svc).sleepIdle()
+    const sent = svc.chatSend({ agentId: agents[0].id, text: 'còn đó không' }, owner)
+    await new Promise((r) => setTimeout(r, 120))
+    expect(old.sent).toEqual([])
+    old.opts.onExit({ code: 0, stderr: '' })
+    await sent
+    expect(old.sent).toEqual([])
+    expect(last()).toMatchObject({ resumed: true })
+    expect(last().sent.map((x) => x[0])).toEqual(['còn đó không'])
+  })
+
+  it('người dùng dừng hoặc xoá agent đang ngủ: không còn bị đánh thức', async () => {
+    const svc = service()
+    await svc.load()
+    const st = withBoard(svc)
+    const { agents } = await openMany(svc, CAP + 2)
+    rest(st, agents)
+    inner(svc).sleepIdle()
+    inner(svc).sleepIdle()
+    expect(inner(svc).asleep.size).toBe(2)
+    svc.stop(agents[0].id)
+    await svc.remove(agents[1].id)
+    expect(inner(svc).asleep.size).toBe(0)
+    expect(st.get(agents[0].id)).toMatchObject({ activity: 'stopped' })
+    expect(st.get(agents[0].id)?.asleep).toBeFalsy()
+  })
+})
+
+describe('bật / tắt MCP cho từng agent (Session info)', () => {
+  type Inner = { applyMcp(): void; mcpDirty: Map<string, number>; board: unknown; settings: unknown }
+  async function setup(): Promise<{ svc: AgentService; a: Agent; st: Map<string, Record<string, unknown>>; settings: () => Settings; ready: () => void }> {
+    const svc = service()
+    let value: Settings = structuredClone(DEFAULT_SETTINGS)
+    const st = new Map<string, Record<string, unknown>>()
+    const me = svc as unknown as Inner
+    me.settings = stub({
+      get: () => value,
+      modelFor: () => ({ model: '', effort: '' }),
+      setOverrides: async (_l: string, id: string, patch: object) => (value = { ...value, agents: { ...value.agents, [id]: { ...value.agents[id], ...patch } } })
+    })
+    me.board = stub({
+      openTask: async () => undefined,
+      statusOf: (id: string) => st.get(id),
+      setActivity: (x: Agent, activity: string, extra: object = {}) => st.set(x.id, { activity, reason: 'turn', since: new Date().toISOString(), ...extra })
+    })
+    await svc.load()
+    const a = await svc.create({ workspaceId: ws.id, kind: 'claude', name: 'Dev', role: '', permissionMode: 'default' })
+    await svc.start(owner, { agentId: a.id, resume: false, cols: 80, rows: 24 })
+    // Lần bấm đã đủ lâu để áp dụng.
+    return { svc, a, st, settings: () => value, ready: () => me.mcpDirty.forEach((_, id) => me.mcpDirty.set(id, 0)) }
+  }
+  /** Một nhịp thật của app, có dịch vụ góp ý (đọc hàng chờ mất một lúc). */
+  const apply = async (svc: AgentService): Promise<void> => {
+    const me = svc as unknown as Inner & { inspect: unknown; tick(): void }
+    me.inspect ??= stub({ queuedFor: () => new Promise((r) => setTimeout(() => r([]), 5)) })
+    me.tick()
+    await new Promise((r) => setTimeout(r, 15))
+  }
+
+  it('lưu cho riêng agent; đang bận thì chờ, rảnh thì mở lại phiên với danh sách mới', async () => {
+    const { svc, a, st, settings, ready } = await setup()
+    const first = last()
+    await svc.mcpSet(a.id, 'claude:fm24', false)
+    expect(settings().agents[a.id]?.connectors).toEqual({ 'claude:fm24': false })
+    expect((await svc.mcpList(a.id)).waiting).toBe(true)
+    ready()
+    st.set(a.id, { activity: 'working', since: new Date().toISOString() })
+    await apply(svc)
+    expect(last()).toBe(first)
+    st.set(a.id, { activity: 'waiting', reason: 'turn', since: new Date().toISOString() })
+    // Không nháy sang "đang ngủ" lúc đóng để mở lại.
+    const seen: unknown[] = []
+    const set = st.set.bind(st)
+    st.set = (id, v) => (seen.push(v.activity), set(id, v))
+    await apply(svc)
+    expect(seen).not.toContain('stopped')
+    await vi.waitFor(() => expect(last()).not.toBe(first))
+    await vi.waitFor(async () => expect((await svc.mcpList(a.id)).waiting).toBe(false))
+    expect(svc.isRunning(a.id)).toBe(true)
+    exit()
+  })
+
+  it('tắt rồi bật lại như cũ: không mở lại phiên; khoá lạ bị bỏ qua', async () => {
+    const { svc, a, settings, ready } = await setup()
+    const first = last()
+    await svc.mcpSet(a.id, 'claude:fm24', false)
+    await svc.mcpSet(a.id, 'claude:fm24', true)
+    ready()
+    await apply(svc)
+    expect(last()).toBe(first)
+    expect((await svc.mcpList(a.id)).waiting).toBe(false)
+    await svc.mcpSet(a.id, '../x y', false)
+    expect(settings().agents[a.id]?.connectors).toEqual({ 'claude:fm24': true })
+    exit()
+  })
+
+  it('phiên đang chạy tự khai danh sách; phiên đóng vẫn hiện danh sách đã thấy', async () => {
+    const { svc, a } = await setup()
+    ;(last() as unknown as { mcpStatus: () => Promise<unknown> }).mcpStatus = async () => ({
+      mcpServers: [
+        { name: 'stag', status: 'connected', scope: 'dynamic' },
+        { name: 'fm24', status: 'connected', scope: 'user' },
+        { name: 'claude.ai Gmail', status: 'needs-auth', scope: 'claudeai' }
+      ]
+    })
+    expect((await svc.mcpList(a.id)).servers).toEqual([
+      { key: 'claude:claude.ai Gmail', name: 'claude.ai Gmail', source: 'claude.ai', status: 'needsAuth' },
+      { key: 'claude:fm24', name: 'fm24', source: 'user', status: 'connected' }
+    ])
+    exit()
+    expect((await svc.mcpList(a.id)).servers.map((x) => [x.name, x.status])).toEqual([
+      ['claude.ai Gmail', undefined],
+      ['fm24', undefined]
+    ])
+  })
+
+  it('gỡ máy chủ khỏi máy: quên nó đi, mở lại phiên đang dùng, mỗi nhịp một phiên', async () => {
+    const { svc, a, st, ready } = await setup()
+    const mcp = { mcpServers: [{ name: 'fm24', status: 'connected', scope: 'user' }, { name: 'lark', status: 'connected', scope: 'user' }] }
+    const b = await svc.create({ workspaceId: ws.id, kind: 'claude', name: 'Dev 2', role: '', permissionMode: 'default' })
+    await svc.start(owner, { agentId: b.id, resume: false, cols: 80, rows: 24 })
+    const second = last()
+    ;(second as unknown as { mcpStatus: () => Promise<unknown> }).mcpStatus = async () => mcp
+    expect((await svc.mcpList(b.id)).servers).toHaveLength(2)
+    for (const x of [a, b]) st.set(x.id, { activity: 'waiting', reason: 'turn', since: new Date().toISOString() })
+    await svc.mcpUninstalled('claude', (k) => k === 'claude:fm24')
+    ready()
+    await apply(svc)
+    await vi.waitFor(() => expect(last()).not.toBe(second))
+    const third = last()
+    await new Promise((r) => setTimeout(r, 80))
+    expect(last()).toBe(third)
+    await apply(svc)
+    await vi.waitFor(() => expect(last()).not.toBe(third))
+    const fourth = last()
+    await apply(svc)
+    await new Promise((r) => setTimeout(r, 80))
+    expect(last()).toBe(fourth)
+    expect((await svc.mcpList(b.id)).servers.map((x) => x.name)).toEqual(['lark'])
+    exit()
+  })
+
+  it('gỡ máy chủ của Codex: phiên Claude không bị động tới', async () => {
+    const { svc, ready } = await setup()
+    const first = last()
+    await svc.mcpUninstalled('codex', () => true)
+    ready()
+    await apply(svc)
+    expect(last()).toBe(first)
+    exit()
   })
 })

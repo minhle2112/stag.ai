@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { promises as fs } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -9,8 +10,9 @@ import type { CliAdapterId, Connector, ConnectorTestResult, InheritedScan, Inher
 import { codexHome, tomlString } from './codex'
 import { resolveCommand } from './externalAdapters'
 import { agyServersFromClaude, parseJsonc, realGeminiDir, type AgyPermissions } from './antigravity'
-import { claudeJsonPath } from './context'
-import { readText } from './fsutil'
+import { claudeConfigDir, claudeJsonPath } from './context'
+import { readText, setJsonKey } from './fsutil'
+import { renameRetry } from './jsonFile'
 import { t } from '@shared/i18n'
 
 /**
@@ -391,7 +393,7 @@ export async function scanInherited(runtime: CliAdapterId, exe: string, cwd: str
   if (runtime === 'antigravity') {
     try {
       const text = await readText(agyMcpFile(env))
-      if (text?.trim()) scan.servers = parseAgyMcpConfig(text)
+      if (text?.trim()) scan.servers = parseAgyMcpConfig(text).map((s) => ({ ...s, removal: 'config' as const }))
     } catch (e) {
       scan.error = `~/.gemini/config/mcp_config.json: ${(e as Error).message}`
     }
@@ -402,8 +404,89 @@ export async function scanInherited(runtime: CliAdapterId, exe: string, cwd: str
     scan.error = t('connectors.inherited.scanFailed', { command: `${runtime} mcp list`, error: r.err.trim().split(/\r?\n/)[0] || t('common.unknown') })
     return scan
   }
-  scan.servers = runtime === 'claude' ? parseClaudeMcpList(r.out, await claudeConfigs(cwd, homedir(), env)) : parseCodexMcpList(r.out)
+  const servers = runtime === 'claude' ? parseClaudeMcpList(r.out, await claudeConfigs(cwd, homedir(), env)) : parseCodexMcpList(r.out)
+  scan.servers = await Promise.all(
+    servers.map(async (s) => {
+      const how = await removalOf(runtime, s.name, cwd, env)
+      return how ? { ...s, removal: how.type } : s
+    })
+  )
   return scan
+}
+
+// ---- gỡ khỏi máy ----
+
+export type Removal = { type: 'config'; scope?: 'user' | 'local' | 'project' } | { type: 'plugin'; id: string; scope: string; dir?: string } | { type: 'account' }
+
+/** Plugin Claude Code chứa máy chủ `plugin:<plugin>:<máy chủ>` (null = không thấy, hoặc hai kho cùng có plugin tên này). */
+async function pluginOf(name: string, cwd: string, env: NodeJS.ProcessEnv): Promise<Extract<Removal, { type: 'plugin' }> | null> {
+  const plugin = name.split(':')[1]
+  let all: Loose = {}
+  try {
+    all = obj(obj(JSON.parse((await readText(join(claudeConfigDir(env), 'plugins', 'installed_plugins.json'))) ?? '{}')).plugins)
+  } catch {
+    return null
+  }
+  const found = Object.entries(all).flatMap(([id, places]) =>
+    id.slice(0, id.lastIndexOf('@')) === plugin && Array.isArray(places)
+      ? places.map(obj).flatMap((p) => (typeof p.scope === 'string' && (typeof p.projectPath !== 'string' || samePath(p.projectPath, cwd)) ? [{ id, scope: p.scope, dir: typeof p.projectPath === 'string' ? p.projectPath : undefined }] : []))
+      : []
+  )
+  return found.length === 1 ? { type: 'plugin', ...found[0] } : null
+}
+
+/** Máy chủ này gỡ được bằng cách nào; đọc từ cấu hình thật, không theo lời giao diện. null = không gỡ được từ đây. */
+export async function removalOf(runtime: CliAdapterId, name: string, cwd: string, env: NodeJS.ProcessEnv): Promise<Removal | null> {
+  if (runtime === 'antigravity') {
+    try {
+      return Object.hasOwn(obj(obj(parseJsonc((await readText(agyMcpFile(env))) || '{}')).mcpServers), name) ? { type: 'config' } : null
+    } catch {
+      return null
+    }
+  }
+  // `codex mcp remove` chỉ sửa ~/.codex/config.toml; máy chủ của plugin Codex / của dự án không nằm ở đó.
+  if (runtime === 'codex') return codexServerNames((await readText(join(codexHome(env), 'config.toml'))) ?? '').includes(name) ? { type: 'config' } : null
+  if (name.startsWith('claude.ai ')) return { type: 'account' }
+  if (name.startsWith('plugin:')) return pluginOf(name, cwd, env)
+  const c = await claudeConfigs(cwd, homedir(), env)
+  // Trùng tên ở nhiều phạm vi: gỡ cái Claude Code đang dùng.
+  const scope = (['local', 'project', 'user'] as const).find((x) => Object.hasOwn(c[x], name))
+  return scope ? { type: 'config', scope } : null
+}
+
+/** Gỡ hẳn một máy chủ có sẵn bằng lệnh của chính CLI đó. Xong mà nó vẫn còn trong cấu hình thì báo lỗi. */
+export async function removeInherited(runtime: CliAdapterId, name: string, exe: string, cwd: string, env: NodeJS.ProcessEnv): Promise<Removal> {
+  const how = await removalOf(runtime, name, cwd, env)
+  if (!how || how.type === 'account') throw new Error(t('connectors.uninstall.cannot', { name }))
+  if (runtime === 'antigravity') await removeAgyServer(agyMcpFile(env), name)
+  else {
+    const args =
+      how.type === 'plugin'
+        ? // Giữ thư mục dữ liệu của plugin: cài lại thì dùng tiếp được.
+          ['plugin', 'uninstall', how.id, '--scope', how.scope, '--keep-data']
+        : ['mcp', 'remove', ...(how.scope ? ['--scope', how.scope] : []), '--', name]
+    const r = await run(exe, args, how.type === 'plugin' ? (how.dir ?? cwd) : cwd, env, 60_000)
+    if (!r.ok) throw new Error(t('connectors.inherited.scanFailed', { command: `${runtime} ${args.slice(0, 2).join(' ')}`, error: (r.err.trim() || r.out.trim()).split(/\r?\n/)[0] || t('common.unknown') }))
+  }
+  const left = await removalOf(runtime, name, cwd, env)
+  if (left && JSON.stringify(left) === JSON.stringify(how)) throw new Error(t('connectors.uninstall.still', { name }))
+  return how
+}
+
+async function removeAgyServer(file: string, name: string): Promise<void> {
+  const text = (await readText(file)) ?? ''
+  let root: Loose
+  try {
+    root = obj(JSON.parse(text))
+  } catch {
+    // Có ghi chú / dấu phẩy thừa: ghi lại sẽ mất ghi chú của người dùng.
+    throw new Error(t('connectors.uninstall.comments', { file }))
+  }
+  const servers = { ...obj(root.mcpServers) }
+  delete servers[name]
+  const tmp = `${file}.stag-tmp`
+  await fs.writeFile(tmp, setJsonKey(text, 'mcpServers', servers), 'utf8')
+  await renameRetry(tmp, file)
 }
 
 /** Cấu hình kiểu Claude của một máy chủ có sẵn để chép thành connector (giá trị giống token → bí mật). */

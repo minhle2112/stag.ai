@@ -416,41 +416,39 @@ select:focus-visible,
   -webkit-app-region: no-drag;
 }
 
-/* Dấu trạng thái agent kiểu Claude desktop (thanh bên, danh sách): vòng xoay = đang chạy, chấm hổ phách = cần bạn. */
+/* Dấu trạng thái agent, số đo và màu như thanh bên Claude Desktop: chấm 6px, đang chạy = xám mờ tỏ, vàng = cần bạn,
+   xanh dương = chưa đọc, vòng rỗng = rảnh. Riêng .in là vòng xoay của các bước trong ô chat. */
 .sdot {
   display: inline-block;
   flex: none;
   box-sizing: border-box;
-  width: 10px;
-  height: 10px;
+  width: 6px;
+  height: 6px;
   border-radius: 9999px;
 }
-.sdot.ok,
 .sdot.in {
-  border: 2px solid color-mix(in srgb, var(--color-work) 20%, transparent);
-  border-top-color: var(--color-work);
-  border-right-color: var(--color-work);
-  animation: sdot-spin 0.9s linear infinite;
-}
-.sdot.in {
-  border-color: color-mix(in srgb, var(--color-info) 20%, transparent);
+  width: 10px;
+  height: 10px;
+  border: 2px solid color-mix(in srgb, var(--color-info) 20%, transparent);
   border-top-color: var(--color-info);
   border-right-color: var(--color-info);
+  animation: sdot-spin 0.9s linear infinite;
 }
-.sdot.wa,
-.sdot.off,
-.sdot.tm {
-  width: 8px;
-  height: 8px;
-  margin: 1px;
+.sdot.ok {
+  background: #878787;
+  animation: sdot-blink 1.2s ease-in-out infinite;
 }
 .sdot.wa {
-  background: var(--color-wait);
-  animation: sdot-pulse 1.6s infinite;
+  background: #fbb315;
+}
+.sdot.un {
+  background: #257de0;
+}
+.sdot.er {
+  background: var(--color-danger);
 }
 .sdot.off {
-  background: var(--color-dim);
-  opacity: 0.55;
+  border: 1px solid color-mix(in srgb, var(--color-fg) 20%, transparent);
 }
 .sdot.tm {
   background: var(--color-info);
@@ -488,13 +486,18 @@ select:focus-visible,
     transform: rotate(360deg);
   }
 }
-@keyframes sdot-pulse {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-wait) 70%, transparent);
+@keyframes sdot-blink {
+  0%,
+  5.6%,
+  94.4%,
+  to {
+    opacity: 0.317;
+    animation-timing-function: cubic-bezier(0.393, 0.145, 0.607, 0.855);
   }
-  70%,
-  100% {
-    box-shadow: 0 0 0 6px transparent;
+  44.4%,
+  55.6% {
+    opacity: 0.983;
+    animation-timing-function: cubic-bezier(0.393, 0.145, 0.607, 0.855);
   }
 }
 

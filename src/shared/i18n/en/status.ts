@@ -2,16 +2,18 @@ import type { EnNamespace } from '../types'
 import type vi from '../vi/status'
 
 const en: EnNamespace<typeof vi> = {
-  'wait.turn': 'waiting for your reply',
+  unread: 'unread response',
+  'wait.turn': 'idle',
   'wait.permission': 'needs your permission',
   'wait.question': 'asking you',
-  'wait.idle': 'waiting for you for a while',
   'wait.interrupted': 'you interrupted',
   'terminal.opening': 'opening terminal',
   'terminal.closed': 'terminal closed',
   'terminal.open': 'terminal',
   'session.opening': 'opening session',
   'session.stopped': 'session stopped',
+  'session.asleep': 'asleep · click to continue',
+  'session.failed': 'session error',
   'session.running': 'running',
   'session.starting': 'starting',
   'session.runningTool': 'running {tool}',

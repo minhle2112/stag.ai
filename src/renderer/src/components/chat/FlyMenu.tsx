@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useUi } from '../../store/ui'
 import { Icon } from '../Icon'
 import { isImeKey } from './chatLogic'
 import { FLY_START, flyKey, flyOpen, flyPanels, headingTo, placeFly, type FlyItem, type FlyPanel, type FlyState, type Pt } from './flyLogic'
@@ -7,12 +8,11 @@ import { FLY_START, flyKey, flyOpen, flyPanels, headingTo, placeFly, type FlyIte
 const HOVER_MS = 100
 /** Hướng chuột tính từ vị trí vài lần nhích trước (một lần nhích chỉ 1-2px, hướng quá nhiễu). */
 const TRAIL = 4
-/** Ô chat hẹp hơn chừng này (px của ô): menu con thay chỗ menu cha thay vì bung bên cạnh. */
-const NARROW = 470
 
 /**
- * Menu nhiều tầng trên ô soạn tin, kiểu Claude Desktop: menu con bung bên phải mục đang chỉ. Nằm TRONG ô chat nên không rơi
- * lên pane trình duyệt và phóng cùng cỡ chữ. Hai cách dùng: `keyRef` có = con trỏ vẫn ở ô nhập, ô nhập đưa phím vào (menu `/`);
+ * Menu nhiều tầng trên ô soạn tin, kiểu Claude Desktop: menu con bung bên phải mục đang chỉ. Tầng gốc nằm trong ô chat. Menu
+ * con ở lớp trên cùng của cửa sổ (`popover`) nên ô hẹp mấy cũng bung ra ngoài ô được, mà vẫn là con của ô trong DOM: phóng cùng
+ * cỡ chữ, focus không rời menu. Hai cách dùng: `keyRef` có = con trỏ vẫn ở ô nhập, ô nhập đưa phím vào (menu `/`);
  * không có = menu tự giữ focus (nút "+").
  */
 export function FlyMenu({
@@ -39,7 +39,9 @@ export function FlyMenu({
     const cur = openAt ? root.sections.flatMap((s) => s.items).find((i) => i.checked) : undefined
     return cur ? { open: [], sel: [cur.id] } : FLY_START
   })
-  const [narrow, setNarrow] = useState(false)
+  /** Menu con đã ra ngoài ô chat: có thể nằm trên pane trình duyệt. */
+  const [outside, setOutside] = useState(false)
+  const [, replace] = useState(0)
   const wrap = useRef<HTMLDivElement>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   /** Vài vị trí chuột gần nhất, cũ → mới. */
@@ -93,6 +95,19 @@ export function FlyMenu({
     else go()
   }
 
+  // View trình duyệt là view gốc, luôn đè lên HTML: báo như một hộp thoại để nó nhường chỗ (để lại ảnh trang).
+  useEffect(() => {
+    if (!outside) return
+    const { modalOpened, modalClosed } = useUi.getState()
+    modalOpened()
+    return modalClosed
+  }, [outside])
+  useEffect(() => {
+    const again = (): void => replace((n) => n + 1)
+    window.addEventListener('resize', again)
+    return () => window.removeEventListener('resize', again)
+  }, [])
+
   // Không có danh sách phụ thuộc: ô nhập cao lên / tầng mới thì chỗ cũng đổi. Ghi thẳng style nên không vẽ lại.
   useLayoutEffect(() => {
     const box = wrap.current?.offsetParent
@@ -101,29 +116,29 @@ export function FlyMenu({
     const zoom = wrap.current!.currentCSSZoom || 1
     const c = cell.getBoundingClientRect()
     const b = box.getBoundingClientRect()
-    const W = c.width / zoom
-    const H = c.height / zoom
-    // Gốc toạ độ của khung bao, tính trong ô.
-    const ox = (b.left - c.left) / zoom
+    // Rộng: cả cửa sổ. Đáy: đáy ô chat, để menu con không che thanh trạng thái.
+    const W = window.innerWidth / zoom
+    const H = c.bottom / zoom
     const oy = (b.top - c.top) / zoom
-    if (narrow !== W < NARROW) return setNarrow(W < NARROW)
     const els = [...wrap.current!.querySelectorAll<HTMLElement>('[data-level]')]
     els.forEach((el) => {
       const k = Number(el.dataset.level)
-      if (!k || narrow) {
+      if (!k) {
         // Tầng gốc đứng trên ô nhập.
         el.style.left = '0px'
         el.style.bottom = 'calc(100% + 6px)'
         el.style.maxHeight = `${Math.max(96, Math.min(440, oy - 14))}px`
         return
       }
+      if (!el.matches(':popover-open')) el.showPopover()
       el.style.maxHeight = `${Math.max(96, Math.min(440, H - 12))}px`
       const row = els.find((x) => Number(x.dataset.level) === k - 1)?.querySelector<HTMLElement>(`[data-open="true"]`)
       if (!row) return
       const parent = row.closest<HTMLElement>('[data-level]')!.getBoundingClientRect()
-      const at = placeFly({ right: (parent.right - c.left) / zoom, top: (row.getBoundingClientRect().top - c.top) / zoom, w: el.offsetWidth, h: el.offsetHeight, W, H })
-      el.style.left = `${at.left - ox}px`
-      el.style.top = `${at.top - oy}px`
+      const at = placeFly({ left: parent.left / zoom, right: parent.right / zoom, top: row.getBoundingClientRect().top / zoom, w: el.offsetWidth, h: el.offsetHeight, W, H })
+      el.style.left = `${at.left}px`
+      el.style.top = `${at.top}px`
+      if (!outside && (at.left * zoom < c.left || (at.left + el.offsetWidth) * zoom > c.right || at.top * zoom < c.top)) setOutside(true)
     })
   })
 
@@ -143,30 +158,20 @@ export function FlyMenu({
       className="absolute inset-x-0 top-0 z-30 h-0 text-[13px] outline-none!"
     >
       {panels.map((p, k) => {
-        if (narrow && k !== level) return null
         const parent = k ? panels[k - 1].sections.flatMap((s) => s.items).find((i) => i.id === state.open[k - 1]) : undefined
         return (
           <div
             // Mục khác cùng tầng mở menu khác: phần tử mới, không giữ vị trí cuộn cũ.
             key={`${k}:${p.id}`}
             data-level={k}
+            popover={k ? 'manual' : undefined}
             role={k ? 'menu' : undefined}
             aria-label={parent?.label}
             onMouseEnter={() => clearTimeout(timer.current)}
-            style={{ width: narrow ? '100%' : (p.width ?? 250) }}
-            className={`absolute overflow-x-hidden overflow-y-auto rounded-[14px] border border-line-2 bg-pop p-1.5 shadow-pop ${narrow ? 'max-w-[320px]' : ''}`}
+            style={{ width: p.width ?? 250 }}
+            // `no-drag`: menu con có thể nằm trên thanh tiêu đề cửa sổ.
+            className={`overflow-x-hidden overflow-y-auto rounded-[14px] border border-line-2 bg-pop p-1.5 text-fg shadow-pop ${k ? 'no-drag fixed inset-auto m-0' : 'absolute max-w-full'}`}
           >
-            {narrow && k > 0 && (
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={() => setState({ open: state.open.slice(0, k - 1), sel: state.sel.slice(0, k) })}
-                className="mb-1 flex w-full items-center gap-1.5 rounded-lg px-2 py-1 text-left text-[12px] text-muted hover:bg-panel-3"
-              >
-                <Icon name="cr" size={12} className="rotate-180" />
-                {parent?.label}
-              </button>
-            )}
             {p.sections.map((s, si) => (
               <div key={s.id} role="group" aria-label={s.title} className={si ? 'mt-1.5 border-t border-line pt-1.5' : ''}>
                 {s.title && <div className="px-2 py-1 text-[12px] font-semibold text-muted">{s.title}</div>}

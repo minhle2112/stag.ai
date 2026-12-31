@@ -28,6 +28,11 @@ export default {
   'info.compact': 'Tự nén',
   'info.connectors': 'Connector',
   'info.connectorSettings': 'Cài đặt connector',
+  'info.mcp.pending': 'đang kết nối',
+  'info.mcp.failed': 'lỗi kết nối',
+  'info.mcp.needsAuth': 'cần đăng nhập',
+  'info.mcp.disabled': 'tắt trong Claude Code',
+  'info.mcp.waiting': 'Áp dụng khi agent rảnh. Phiên tự mở lại, hội thoại giữ nguyên.',
   'info.plugins': 'Plugin',
 
   // Chia sẻ

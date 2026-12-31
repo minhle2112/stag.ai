@@ -3,7 +3,7 @@ import { useComputer } from '../../store/computer'
 import { useBrowser } from '../../store/browser'
 import { useDockOpen, useSidebarOpen, useUi } from '../../store/ui'
 import { useActiveWorkspace } from '../../store/workspaces'
-import { useInfoColumn } from '../dock/dockWidth'
+import { useInfo } from '../dock/dockWidth'
 import { ShareButton } from '../dock/ShareMenu'
 import { WorkspaceSwitcher } from '../WorkspaceSwitcher'
 import { IconButton } from './IconButton'
@@ -21,7 +21,7 @@ export const CORNER_RIGHT = 178
 export function TitleBar({ corner }: { corner: boolean }): React.JSX.Element {
   const t = useT()
   const active = useActiveWorkspace()
-  const info = useInfoColumn()
+  const info = useInfo()
   const sidebar = useSidebarOpen()
   return (
     // Chừa chỗ cho các nút ở hai góc cửa sổ khi thanh này chạm tới đó. Đổi lề cùng nhịp với cột và khung bên (useSlide.ts).
@@ -31,7 +31,10 @@ export function TitleBar({ corner }: { corner: boolean }): React.JSX.Element {
       {active && (
         <>
           <ShareButton ws={active} />
-          <IconButton icon="list" tip={t('dock.info')} on={info.on} onClick={info.toggle} />
+          {/* data-info-toggle: bấm nút này khi thẻ đang nổi là đóng nó, không phải "bấm ra ngoài". */}
+          <span data-info-toggle className="inline-flex">
+            <IconButton icon="list" tip={t('dock.info')} on={info.docked || info.raised} onClick={info.toggle} />
+          </span>
         </>
       )}
     </header>

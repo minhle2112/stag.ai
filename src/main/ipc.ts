@@ -8,7 +8,7 @@ import { connectorSecrets, OAUTH_SECRET_PREFIX, parseMcpJson } from '@shared/con
 import { CLI_ADAPTERS } from '@shared/settings'
 import type { ApprovalDecision, CliAdapterId, ConnectRequest, ConnectResult, Connector, ConnectorImport, ConnectorTestResult, SkillImportResult, SkillsList } from '@shared/types'
 import { independentSessionEnv } from './adapters'
-import { importInherited, inheritedConfig, scanInherited, testConnector } from './connectors'
+import { importInherited, inheritedConfig, removalOf, removeInherited, scanInherited, testConnector } from './connectors'
 import type { SecretStore } from './secrets'
 import type { OAuthService } from './oauth'
 import type { ApprovalQueue } from './approvals'
@@ -152,6 +152,8 @@ export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents
   })
   ipcMain.handle(IPC.agentStop, (_e, agentId: string) => agents.stop(agentId))
   ipcMain.handle(IPC.agentNewSession, (_e, agentId: string) => agents.newSession(agentId))
+  ipcMain.handle(IPC.agentMcpList, (_e, agentId: string) => agents.mcpList(agentId))
+  ipcMain.handle(IPC.agentMcpSet, (_e, agentId: string, key: string, on: boolean) => agents.mcpSet(agentId, key, on))
   ipcMain.handle(IPC.agentExport, async (e, agentId: unknown, to: unknown) => {
     const { name, text } = await agents.exportChat(String(agentId))
     if (to !== 'file') {
@@ -363,6 +365,17 @@ export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents
       return { runtime, cwd, servers: [], error: (e as Error).message, scannedAt: new Date().toISOString() }
     }
     return scanInherited(runtime, exe, cwd, cliEnv(runtime))
+  })
+  ipcMain.handle(IPC.connectorUninstall, async (_e, runtime: CliAdapterId, name: string, workspaceId?: string) => {
+    if (!CLI_ADAPTERS.includes(runtime) || typeof name !== 'string' || !name) throw new Error(t('app.error.badCli'))
+    const cwd = cwdOf(workspaceId)
+    const env = cliEnv(runtime)
+    const how = await removeInherited(runtime, name, runtime === 'antigravity' ? '' : (await adapters.exe(runtime)).path, cwd, env)
+    // Cùng tên còn ở phạm vi khác thì công tắc vẫn có nghĩa. Gỡ plugin là gỡ mọi máy chủ của nó.
+    const plugin = how.type === 'plugin' ? `${runtime}:${name.split(':').slice(0, 2).join(':')}:` : null
+    const gone = (key: string): boolean => (plugin ? key.startsWith(plugin) : key === `${runtime}:${name}`)
+    if (plugin || !(await removalOf(runtime, name, cwd, env))) await settings.forgetInherited(gone)
+    await agents.mcpUninstalled(runtime, gone)
   })
   ipcMain.handle(IPC.secretsList, () => secrets.list())
   ipcMain.handle(IPC.secretsSet, (_e, name: string, value: string) => {

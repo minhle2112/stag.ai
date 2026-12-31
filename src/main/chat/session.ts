@@ -119,6 +119,11 @@ export abstract class ChatSessionBase {
     throw new Error(t('chat.controlUnsupported'))
   }
 
+  /** Máy chủ MCP của phiên, đúng như CLI trả lời; null = CLI không cho biết. */
+  async mcpStatus(): Promise<unknown> {
+    return null
+  }
+
   /** Bảng chi tiết context. */
   async contextUsage(): Promise<ChatContextUsage> {
     throw new Error(t('chat.controlUnsupported'))
@@ -447,6 +452,10 @@ export class ChatSession extends ChatSessionBase {
     const folders = [...this.folders, dir]
     await this.request({ subtype: 'apply_flag_settings', settings: { permissions: { additionalDirectories: folders } } })
     this.folders = folders
+  }
+
+  override async mcpStatus(): Promise<unknown> {
+    return this.request({ subtype: 'mcp_status' })
   }
 
   override async contextUsage(): Promise<ChatContextUsage> {

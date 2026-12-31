@@ -121,13 +121,16 @@ export function headingTo(from: Pt, to: Pt, box: { left: number; right: number; 
 }
 
 /**
- * Chỗ đặt menu con cạnh mục mở nó, trong khung `W`×`H` (px của ô chat): bên phải; không đủ chỗ thì lùi vào vừa khung.
- * Mép trên ngang với mục, thò xuống dưới khung thì đẩy lên.
+ * Chỗ đặt menu con cạnh menu cha (`left`..`right`), trong cửa sổ rộng `W`, đáy `H` (cùng đơn vị px): bên phải; bên phải hết
+ * chỗ thì lật sang trái (không cho `left` thì không lật); hai bên đều hết mới lùi vào vừa khung (đè lên menu cha). Mép trên ngang với mục mở nó, thò xuống
+ * dưới đáy thì đẩy lên.
  */
-export function placeFly(o: { right: number; top: number; w: number; h: number; W: number; H: number }): { left: number; top: number } {
+export function placeFly(o: { left?: number; right: number; top: number; w: number; h: number; W: number; H: number }): { left: number; top: number } {
   const EDGE = 6
+  const right = o.right + 2
+  const flip = (o.left ?? 0) - 2 - o.w
   return {
-    left: Math.max(EDGE, Math.min(o.right + 2, o.W - o.w - EDGE)),
+    left: right + o.w + EDGE <= o.W ? right : flip >= EDGE ? flip : Math.max(EDGE, o.W - o.w - EDGE),
     top: Math.max(EDGE, Math.min(o.top - 6, o.H - o.h - EDGE))
   }
 }

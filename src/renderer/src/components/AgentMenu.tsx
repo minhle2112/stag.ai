@@ -143,7 +143,9 @@ export function AgentMenuPanel({
       {before}
       {!shown && item(t('agents.menu.openCell'), () => openAgent(ws.id, agent.id))}
       {(chat || (!running && !starting)) && item(t('agents.menu.newSession'), startNew)}
+      {/* Ô chat không cần dừng tay: để chạy tiếp, app tự cho ngủ khi cần (main/idleSleep.ts). */}
       {running &&
+        !chat &&
         item(t('agents.menu.stopSession'), () =>
           void Promise.resolve(stop(agent.id)).catch((e) => window.alert(String((e as Error).message ?? e)))
         )}

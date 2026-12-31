@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { AgentGrid } from './components/AgentGrid'
 import { BrowserAskDialog } from './components/BrowserPane'
 import { Stage } from './components/dock/Stage'
-import { useInfoColumn } from './components/dock/dockWidth'
-import { InfoPanel } from './components/dock/InfoPanel'
+import { useInfo } from './components/dock/dockWidth'
+import { InfoCard, InfoPanel } from './components/dock/InfoPanel'
 import { chordOf, type HotkeyId } from '@shared/hotkeys'
 import { agentKind } from '@shared/types'
 import { BroadcastDialog } from './components/BroadcastDialog'
@@ -39,6 +39,7 @@ import { startNewWorkspace } from './store/workspaceFlow'
 import { setTerminalFontSize } from './terminals'
 import { startThemeBus } from './store/theme'
 import { startComputerBus } from './store/computer'
+import { startUnread } from './store/unread'
 import { CliWindowPicker } from './components/computer/WindowPicker'
 import { closePane, dockNow, paneType, popIn, toggleExpand, toggleType, useDock, wantFocus, type PaneType } from './store/dock'
 import { onMainAsk } from './paneWindow'
@@ -73,7 +74,7 @@ export function App(): React.JSX.Element {
   const [visited, setVisited] = useState<string[]>([])
   const settingsOpen = useUi((s) => s.settings !== null)
   const sidebarOpen = useSidebarOpen()
-  const info = useInfoColumn().on
+  const info = useInfo()
   const terminalFontSize = useSettings((s) => s.value.app.general.terminalFontSize)
   const settingsValue = useSettings((s) => s.value)
   const pluginItems = usePlugins((s) => s.items)
@@ -89,6 +90,7 @@ export function App(): React.JSX.Element {
   useEffect(() => startThemeBus(), [])
   useEffect(() => startComputerBus(), [])
   useEffect(() => startNavHistory(), [])
+  useEffect(() => startUnread(), [])
 
   // Lùi / tiến: phím tắt (Alt+← / → trong terminal và ô nhập là phím của chúng) và hai nút cạnh của chuột.
   useEffect(() => {
@@ -249,7 +251,7 @@ export function App(): React.JSX.Element {
 
   // Cột thông tin chỉ có ở lưới agent: chuyển màn hình hay workspace thì hiện / ẩn ngay.
   const left = useSlide(sidebarOpen)
-  const infoCol = useSlide(info && !!active, `${tab}|${active?.id}`)
+  const infoCol = useSlide(info.docked && !!active, `${tab}|${active?.id}`)
 
   return (
     <div className="relative flex h-full flex-col">
@@ -260,7 +262,7 @@ export function App(): React.JSX.Element {
             <Sidebar />
           </div>
         )}
-        <Stage ws={active} info={info}>
+        <Stage ws={active}>
           <main className="relative min-w-0 flex-1 bg-bg">
             {loaded && !active && (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center text-muted">
@@ -304,6 +306,7 @@ export function App(): React.JSX.Element {
               <InfoPanel ws={active} />
             </div>
           )}
+          {info.raised && active && <InfoCard key={active.id} ws={active} />}
         </Stage>
       </div>
 

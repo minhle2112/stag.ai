@@ -71,9 +71,10 @@ describe('tầng menu', () => {
     expect(s).toEqual({ open: ['model'], sel: ['model', ''] })
     expect(flyOpen(root, s, 0, 'skill', false)).toEqual({ open: [], sel: ['skill'] })
   })
-  it('đặt bên phải, hết chỗ thì lùi vào trong khung', () => {
-    expect(placeFly({ right: 260, top: 100, w: 200, h: 150, W: 900, H: 600 })).toEqual({ left: 262, top: 94 })
-    expect(placeFly({ right: 260, top: 550, w: 200, h: 150, W: 400, H: 600 })).toEqual({ left: 194, top: 444 })
+  it('đặt bên phải; hết chỗ thì lật sang trái, hai bên đều hết mới lùi vào trong khung', () => {
+    expect(placeFly({ left: 10, right: 260, top: 100, w: 200, h: 150, W: 900, H: 600 })).toEqual({ left: 262, top: 94 })
+    expect(placeFly({ left: 640, right: 890, top: 550, w: 200, h: 150, W: 900, H: 600 })).toEqual({ left: 438, top: 444 })
+    expect(placeFly({ left: 10, right: 260, top: 100, w: 200, h: 150, W: 400, H: 600 })).toEqual({ left: 194, top: 94 })
   })
 })
 

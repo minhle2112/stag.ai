@@ -7,7 +7,7 @@ import { useDockOpen, useSidebarOpen, useUi } from '../../store/ui'
 import { CORNER_LEFT, CORNER_RIGHT, TitleBar } from '../shell/TitleBar'
 import { beginMotion, canMove, SLIDE_EASE, SLIDE_MS } from '../shell/useSlide'
 import { DockPanel, usePanel } from './Dock'
-import { mainMin, ratioAt, widthOf } from './dockWidth'
+import { MAIN_MIN, ratioAt, widthOf } from './dockWidth'
 import { LayoutButton } from './LayoutMenu'
 
 interface Motion {
@@ -28,7 +28,7 @@ const slide = (props: string[], moving: boolean): string | undefined => (moving 
  * Vùng nội dung bên phải cột trái: phần giữa (thanh tiêu đề, lưới agent, cột thông tin) và khung bên. Mỗi phần có chỗ riêng tính
  * bằng CSS và trượt bằng transition, nên đổi cỡ, phóng to không dựng lại nội dung bên trong.
  */
-export function Stage({ ws, info, children }: { ws: Workspace | undefined; info: boolean; children: React.ReactNode }): React.JSX.Element {
+export function Stage({ ws, children }: { ws: Workspace | undefined; children: React.ReactNode }): React.JSX.Element {
   const view = usePanel(ws?.id, SIDE)
   const open = useDockOpen() && !!ws
   const tab = useUi((s) => s.tab)
@@ -41,7 +41,6 @@ export function Stage({ ws, info, children }: { ws: Workspace | undefined; info:
   const zoomedAt = useRef({ zoomed, scene })
   if (zoomedAt.current.zoomed !== zoomed) zoomedAt.current = { zoomed, scene }
   const expanded = zoomed && zoomedAt.current.scene === scene && open && view.keys.length > 0
-  const min = mainMin(info)
   const stage = useRef<HTMLDivElement>(null)
   const dock = useRef<HTMLElement>(null)
   const loadWeb = useBrowser((s) => s.load)
@@ -105,7 +104,7 @@ export function Stage({ ws, info, children }: { ws: Workspace | undefined; info:
   }, [expanded, setExpanded])
 
   const sidebar = useSidebarOpen()
-  const width = widthOf(size, min)
+  const width = widthOf(size, MAIN_MIN)
   const out = m.entering || !open
 
   return (
@@ -130,7 +129,7 @@ export function Stage({ ws, info, children }: { ws: Workspace | undefined; info:
           <DockPanel ws={ws} view={view} leaving={!open} padLeft={!sidebar && expanded ? CORNER_LEFT : 8} padRight={CORNER_RIGHT}>
             <LayoutButton wsId={ws.id} active={view.active} expanded={expanded} />
           </DockPanel>
-          {open && !expanded && <Sash min={min} stage={stage} />}
+          {open && !expanded && <Sash stage={stage} />}
         </aside>
       )}
     </div>
@@ -141,7 +140,7 @@ export function Stage({ ws, info, children }: { ws: Workspace | undefined; info:
  * Mép trái của khung: kéo để đổi độ rộng, nhấp đúp = về mặc định. Phần lớn thanh kéo nằm ngoài khung: phần nằm trên trang web sẽ bị
  * view gốc che. Lúc kéo: ẩn trang web (nó nuốt sự kiện chuột) và phủ một lớp trong suốt toàn cửa sổ.
  */
-function Sash({ min, stage }: { min: number; stage: React.RefObject<HTMLDivElement | null> }): React.JSX.Element {
+function Sash({ stage }: { stage: React.RefObject<HTMLDivElement | null> }): React.JSX.Element {
   const t = useT()
   const setSize = useDock((s) => s.setSize)
   const setResizing = useBrowser((s) => s.setResizing)
@@ -158,7 +157,7 @@ function Sash({ min, stage }: { min: number; stage: React.RefObject<HTMLDivEleme
       let frame = 0
       const apply = (): void => {
         frame = 0
-        setSize(ratioAt(box, x, min))
+        setSize(ratioAt(box, x, MAIN_MIN))
       }
       const move = (ev: PointerEvent): void => {
         if (ev.clientX === x) return
@@ -173,7 +172,7 @@ function Sash({ min, stage }: { min: number; stage: React.RefObject<HTMLDivEleme
         window.removeEventListener('blur', stop)
         cancelAnimationFrame(frame)
         // Chỉ lưu khi thật sự kéo: nhấp đúp (hai lần nhấn không di chuột) không được làm lệch cỡ.
-        if (moved) setSize(ratioAt(box, x, min), true)
+        if (moved) setSize(ratioAt(box, x, MAIN_MIN), true)
         setDragging(false)
         setResizing(false)
       }
@@ -184,7 +183,7 @@ function Sash({ min, stage }: { min: number; stage: React.RefObject<HTMLDivEleme
       setDragging(true)
       setResizing(true)
     },
-    [min, stage, setSize, setResizing]
+    [stage, setSize, setResizing]
   )
 
   return (

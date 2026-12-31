@@ -64,6 +64,8 @@ export const IPC = {
   agentStart: 'agent:start',
   agentStop: 'agent:stop',
   agentNewSession: 'agent:new-session',
+  agentMcpList: 'agent:mcp-list',
+  agentMcpSet: 'agent:mcp-set',
   agentRemove: 'agent:remove',
   agentLayout: 'agent:layout',
   boardSnapshot: 'board:snapshot',
@@ -196,6 +198,7 @@ export const IPC = {
   connectorCopy: 'connector:copy',
   connectorTest: 'connector:test',
   connectorScan: 'connector:scan',
+  connectorUninstall: 'connector:uninstall',
   /** Bí mật: chỉ tên đi qua IPC theo chiều main → renderer; main báo khi danh sách đổi. */
   secretsList: 'secrets:list',
   secretsSet: 'secrets:set',

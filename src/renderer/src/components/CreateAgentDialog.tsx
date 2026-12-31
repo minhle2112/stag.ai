@@ -12,8 +12,6 @@ import { AgentAvatar } from './ui/AgentAvatar'
 import { KindLogo } from './ui/KindLogo'
 import { useT } from '../i18n'
 
-const ROLES = ['Lead', 'Dev', 'QA', 'Docs']
-
 interface Props {
   workspaceId: string
   /** Loại chọn sẵn khi mở hộp thoại: vào thẳng bước 2 (thẻ loại ở màn hình trống, "Terminal mới"). */
@@ -34,12 +32,11 @@ interface Props {
     role: string
     permissionMode: PermissionMode
     model?: string
-    firstTask?: string
   }) => Promise<void>
 }
 
-/** Bước: 0 = chọn loại, 1 = tên, kiểu ô, model, 2 = vai trò + việc đầu tiên, không bắt buộc. */
-type Step = 0 | 1 | 2
+/** Bước: 0 = chọn loại, 1 = tên, model. Vai trò và việc đầu tiên không hỏi ở đây (agent khác tạo hộ thì vẫn đặt được). */
+type Step = 0 | 1
 
 /** Bấm chuột trong chừng này (ms) sau khi mở hộp / đổi bước là cú thứ hai của nhấp đúp: bỏ qua. */
 const SETTLE_MS = 500
@@ -58,15 +55,12 @@ export function CreateAgentDialog({ workspaceId, initialKind, initialAdapterId, 
   const opt = kinds.find((k) => k.key === key) ?? kinds[0]
   const kind = opt.kind
   const [name, setName] = useState(suggestName(first.kind))
-  const [role, setRole] = useState('')
-  const [firstTask, setFirstTask] = useState('')
   const [model, setModel] = useState('')
   const [status, setStatus] = useState<AdapterStatus | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const cli = isCliKind(kind)
-  const last: Step = 2
   // Gợi ý model của adapter (chạy CLI hỏi danh sách; lỗi thì để ô nhập tay). Chỉ hỏi khi tới bước 2.
   const wantModels = cli && step === 1
   useEffect(() => {
@@ -125,11 +119,10 @@ export function CreateAgentDialog({ workspaceId, initialKind, initialAdapterId, 
         kind,
         adapterId: opt.adapterId,
         name: trimmed,
-        role: role.trim(),
+        role: '',
         // Quyền theo mặc định của loại agent (Cài đặt → Adapter).
         permissionMode: isCliKind(kind) ? adapters[kind].defaultPermission : 'default',
-        ...(cli && model.trim() ? { model: model.trim() } : {}),
-        ...(firstTask.trim() ? { firstTask: firstTask.trim() } : {})
+        ...(cli && model.trim() ? { model: model.trim() } : {})
       })
     } catch (e) {
       setError(String((e as Error).message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
@@ -137,17 +130,10 @@ export function CreateAgentDialog({ workspaceId, initialKind, initialAdapterId, 
     }
   }
 
-  function next(): void {
-    if (step === last) void submit()
-    else if (step === 1 && !whoBad) go(2)
-  }
-
   const steps = [
     { label: picked ? opt.label : t('agents.req.kind'), icon: <KindLogo kind={kind} label={opt.label} /> },
-    { label: t('agents.create.stepWho') },
-    { label: t('agents.create.stepTask') }
+    { label: t('agents.create.stepWho') }
   ]
-  const create = busy ? t('agents.create.creating') : t('agents.create.okAgent')
 
   return (
     <Modal
@@ -158,7 +144,7 @@ export function CreateAgentDialog({ workspaceId, initialKind, initialAdapterId, 
         <>
           {step > 0 && (
             <div className="mr-auto">
-              <Button variant="ghost" onClick={click(() => go((step - 1) as Step))} disabled={busy}>
+              <Button variant="ghost" onClick={click(() => go(0))} disabled={busy}>
                 <Icon name="al" size="s" />
                 {t('common.back')}
               </Button>
@@ -170,14 +156,8 @@ export function CreateAgentDialog({ workspaceId, initialKind, initialAdapterId, 
             </Button>
           )}
           {step === 1 && (
-            <Button onClick={click(() => void submit())} disabled={busy || whoBad}>
-              {busy ? t('agents.create.creating') : t('agents.create.now')}
-            </Button>
-          )}
-          {step > 0 && (
-            <Button primary onClick={click(next)} disabled={busy || (step === 1 && whoBad)}>
-              {step === last ? create : t('common.next')}
-              {step !== last && <Icon name="ar" size="s" />}
+            <Button primary onClick={click(() => void submit())} disabled={busy || whoBad}>
+              {busy ? t('agents.create.creating') : t('agents.create.okAgent')}
             </Button>
           )}
         </>
@@ -191,7 +171,7 @@ export function CreateAgentDialog({ workspaceId, initialKind, initialAdapterId, 
         }}
         onSubmit={(e) => {
           e.preventDefault()
-          next()
+          if (step === 1 && !whoBad) void submit()
         }}
       >
         <Stepper steps={steps} current={step} disabled={busy} onGo={(i) => click(() => go(i as Step))()} />
@@ -228,40 +208,6 @@ export function CreateAgentDialog({ workspaceId, initialKind, initialAdapterId, 
                   </datalist>
                 </Field>
               )}
-            </div>
-          )}
-
-          {step === 2 && (
-            <div className="space-y-5">
-              <div>
-                <Field label={t('agents.create.role')}>
-                  <input autoFocus value={role} onChange={(e) => setRole(e.target.value)} placeholder={t('agents.create.rolePlaceholder')} className={`${FIELD} h-9`} />
-                </Field>
-                <div className="mt-2 flex gap-1.5">
-                  {ROLES.map((r) => (
-                    <button
-                      type="button"
-                      key={r}
-                      onClick={() => setRole(role === r ? '' : r)}
-                      aria-pressed={role === r}
-                      className={`h-6 rounded-full border px-2.5 text-[12px] transition-colors ${
-                        role === r ? 'border-accent bg-accent/10 font-medium text-accent-text' : 'border-line-2 text-muted hover:border-line-3 hover:text-fg'
-                      }`}
-                    >
-                      {r}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <Field label={t('agents.create.firstTask')}>
-                <textarea
-                  value={firstTask}
-                  onChange={(e) => setFirstTask(e.target.value)}
-                  rows={3}
-                  placeholder={t('agents.create.firstTaskPlaceholder')}
-                  className={`${FIELD} resize-none py-2`}
-                />
-              </Field>
             </div>
           )}
         </fieldset>

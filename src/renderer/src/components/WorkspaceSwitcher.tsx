@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Workspace } from '@shared/types'
 import { useAgents } from '../store/agents'
+import { needsYou } from '../status'
 import { useBoard } from '../store/board'
 import { useKeyLabel, useKeyTip } from '../store/hotkeys'
 import { useUi } from '../store/ui'
@@ -22,7 +23,7 @@ function useWaitingByWs(): Record<string, number> {
     const out: Record<string, number> = {}
     for (const id of Object.keys(agents)) {
       const st = agents[id]
-      out[id] = (board[id]?.statuses ?? []).filter((x) => x.activity === 'waiting' && st.running[x.agentId]).length
+      out[id] = (board[id]?.statuses ?? []).filter((x) => needsYou(x) && st.running[x.agentId]).length
     }
     return out
   }, [agents, board])
@@ -86,7 +87,7 @@ export function WorkspaceSwitcher(): React.JSX.Element {
         <span className="min-w-0 truncate">{name}</span>
         <span className="relative flex shrink-0 text-dim">
           <Icon name="cd" size="s" />
-          {elsewhere && <span className="absolute -top-0.5 -right-1 h-1.5 w-1.5 rounded-full bg-wait" />}
+          {elsewhere && <span className="sdot wa absolute -top-0.5 -right-1" />}
         </span>
       </button>
       {open && <WorkspaceMenu anchor={ref} waiting={waiting} onClose={() => setOpen(false)} />}
@@ -242,7 +243,7 @@ function WorkspaceMenu({
                   <Tile name={w.name} />
                   <span className="min-w-0 flex-1 truncate">{w.name}</span>
                   <span className={`h-5 shrink-0 items-center gap-2 ${menu ? 'hidden' : 'flex group-hover:hidden'}`}>
-                    {waiting[w.id] > 0 && <span className="h-1.5 w-1.5 rounded-full bg-wait" />}
+                    {waiting[w.id] > 0 && <span className="sdot wa" />}
                     {w.id === activeId && (
                       <span className="flex text-muted">
                         <Icon name="check" size="s" />

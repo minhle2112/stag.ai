@@ -149,16 +149,10 @@ export default {
   'create.creating': 'Đang tạo…',
   'create.okAgent': 'Tạo và mở phiên',
   'create.nameAgent': 'Tên agent',
-  'create.role': 'Vai trò (tuỳ chọn)',
-  'create.rolePlaceholder': 'vd. Dev frontend',
-  'create.firstTask': 'Việc đầu tiên (tuỳ chọn)',
-  'create.firstTaskPlaceholder': 'vd. Thêm phí ship quốc tế theo vùng cho đơn hàng',
   'create.modelPlaceholder': 'theo cấu hình của bạn',
   'create.modelBad': 'Chỉ dùng chữ, số và . _ : - / [ ] @',
   'create.stepOf': 'Bước {n} trên {total}',
   'create.stepWho': 'Tên và model',
-  'create.stepTask': 'Vai trò và việc',
-  'create.now': 'Tạo luôn',
 
   // AgentMenu
   'menu.deleteTerminalAsk': 'Xoá terminal "{name}"? Terminal đang mở sẽ bị đóng.',

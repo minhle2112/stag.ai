@@ -156,16 +156,10 @@ const en: EnNamespace<typeof vi> = {
   'create.creating': 'Creating…',
   'create.okAgent': 'Create and start session',
   'create.nameAgent': 'Agent name',
-  'create.role': 'Role (optional)',
-  'create.rolePlaceholder': 'e.g. Frontend dev',
-  'create.firstTask': 'First task (optional)',
-  'create.firstTaskPlaceholder': 'e.g. Add regional international shipping fees to orders',
   'create.modelPlaceholder': 'from your config',
   'create.modelBad': 'Only letters, digits and . _ : - / [ ] @',
   'create.stepOf': 'Step {n} of {total}',
   'create.stepWho': 'Name and model',
-  'create.stepTask': 'Role and task',
-  'create.now': 'Create now',
 
   // AgentMenu
   'menu.deleteTerminalAsk': 'Delete terminal "{name}"? The open terminal will be closed.',

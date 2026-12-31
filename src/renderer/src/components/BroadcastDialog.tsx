@@ -38,9 +38,10 @@ export function BroadcastDialog(): React.JSX.Element | null {
       (state?.agents ?? [])
         .filter((a) => agentKind(a) !== 'terminal')
         .map((a) => {
-          const running = !!state?.running[a.id]
-          const v = statusView(running, !!state?.starting[a.id], statuses?.find((x) => x.agentId === a.id), agentKind(a))
-          return { agent: a, running, view: v }
+          const status = statuses?.find((x) => x.agentId === a.id)
+          const v = statusView(!!state?.running[a.id], !!state?.starting[a.id], status, agentKind(a))
+          // Agent đang ngủ vẫn nhận tin (main đánh thức nó).
+          return { agent: a, running: !!state?.running[a.id] || !!status?.asleep, view: v }
         }),
     [state, statuses]
   )
@@ -84,7 +85,7 @@ export function BroadcastDialog(): React.JSX.Element | null {
   }
 
   const running = rows.filter((r) => r.running)
-  const idle = running.filter((r) => !r.view.waiting && r.view.mark === 'ok' && r.view.label !== t('status.session.running'))
+  const idle = running.filter((r) => !r.view.waiting && r.view.mark === 'off')
 
   return (
     <Modal

@@ -107,9 +107,9 @@ export class Board {
 
   // ---- hoạt động của agent ----
 
-  setActivity(agent: Agent, activity: AgentActivity, extra: { reason?: WaitReason; tool?: string } = {}): void {
+  setActivity(agent: Agent, activity: AgentActivity, extra: { reason?: WaitReason; tool?: string; asleep?: boolean } = {}): void {
     const cur = this.status.get(agent.id)
-    if (cur && cur.activity === activity && cur.reason === extra.reason && cur.tool === extra.tool) return
+    if (cur && cur.activity === activity && cur.reason === extra.reason && cur.tool === extra.tool && !!cur.asleep === !!extra.asleep) return
     // Vừa chuyển sang chờ người dùng (không tính "chờ lâu" / bị chính người dùng ngắt).
     if (
       activity === 'waiting' &&
@@ -123,6 +123,7 @@ export class Board {
       activity,
       reason: activity === 'waiting' ? extra.reason : undefined,
       tool: activity === 'working' ? extra.tool : undefined,
+      ...(activity === 'stopped' && extra.asleep ? { asleep: true } : {}),
       since: cur?.activity === activity ? cur.since : new Date().toISOString(),
       // Độ dài context thuộc về phiên: phiên đóng thì bỏ (phiên sau đo lại từ đầu).
       context: activity === 'stopped' || activity === 'starting' ? undefined : cur?.context

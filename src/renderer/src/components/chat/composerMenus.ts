@@ -106,7 +106,7 @@ export function permItem(p: PermPick, icon?: FlyItem['icon']): FlyItem {
 export function plusPanel(o: { attachKey?: string; onAttach: () => void; onFolder?: () => void; onSlash?: () => void; perm?: PermPick }): FlyPanel {
   return {
     id: 'plus',
-    width: 240,
+    width: 270,
     sections: [
       {
         id: 'plus',

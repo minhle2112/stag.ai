@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { CHUNG, joinRoot, placeOf, projectNameProblem } from '@shared/projects'
 import { agentKind, type Project, type Workspace } from '@shared/types'
 import { useAgents } from '../../store/agents'
+import { needsYou } from '../../status'
 import { useBoard } from '../../store/board'
 import { useKeyTip } from '../../store/hotkeys'
 import { useUi } from '../../store/ui'
@@ -28,7 +29,7 @@ export function ProjectTabs({ ws }: { ws: Workspace }): React.JSX.Element | null
   const tabs: Array<{ id: string; project: Project | null }> = [{ id: CHUNG, project: null }, ...projects.map((p) => ({ id: p.id, project: p }))]
   const agentsAt = (id: string) => state.agents.filter((a) => agentKind(a) !== 'terminal' && placeOf(ws, a) === id)
   const waitingAt = (id: string): number =>
-    agentsAt(id).filter((a) => state.running[a.id] && statuses?.some((st) => st.agentId === a.id && st.activity === 'waiting')).length
+    agentsAt(id).filter((a) => state.running[a.id] && needsYou(statuses?.find((st) => st.agentId === a.id))).length
   const current = projects.find((p) => p.id === place) ?? null
 
   return (

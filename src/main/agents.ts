@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { promises as fs, rmSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { freemem, homedir, totalmem } from 'node:os'
 import { dirname, join } from 'node:path'
 import { app, BrowserWindow, shell, type WebContents } from 'electron'
 import { IPC } from '@shared/ipc'
@@ -41,6 +41,7 @@ import {
 } from '@shared/agentApi'
 import {
   type Agent,
+  type AgentMcpList,
   type AgentRun,
   type AgentsSnapshot,
   agentKind,
@@ -56,7 +57,7 @@ import {
   type Task,
   type Workspace
 } from '@shared/types'
-import { toApp, toOthers } from './appWindows'
+import { mainWindow, toApp, toOthers } from './appWindows'
 import type { Board, HookPayload } from './board'
 import type { BrowserService } from './browser'
 import type { DevServerService } from './devServer'
@@ -65,7 +66,7 @@ import { codexAppServerUserArgs, codexConfigArgs, codexHome, codexThreadPermissi
 import { AGY_STAG_SERVER, AgyHomes, agyTranscriptFile } from './antigravity'
 import { agyLogParser } from './agyTranscript'
 import { externalArgs, spawnSpec, type ExternalAdapterStore } from './externalAdapters'
-import { agyConnectorPermissions, agyConnectorServers, claudeServers, claudeSettingsExtra, codexConfiguredServers, codexConnectorArgs, connectorEnv, resolveCommands } from './connectors'
+import { agyConnectorPermissions, agyConnectorServers, claudeConfigs, claudeServers, claudeSettingsExtra, codexConfiguredServers, codexConnectorArgs, connectorEnv, resolveCommands, scanInherited } from './connectors'
 import type { SecretStore } from './secrets'
 import type { OAuthService } from './oauth'
 import type { ApprovalQueue } from './approvals'
@@ -75,6 +76,8 @@ import { claudeChromeDefault, claudeConfigDir, contextPercent, findGitBash, INPU
 import { exists, isDir, readText, today, writeIfMissing } from './fsutil'
 import { JsonFile } from './jsonFile'
 import type { StatusHub } from './hub'
+import { isSeenFile, mcpRows, mergeSeen, readLive, sourceOf, type SeenFile } from './agentMcp'
+import { holdAfterTool, idleSince, pickSleeper, sleepCap } from './idleSleep'
 import { AgentMail, MAIL_GAP_MS, mailReady, USER_SENDER } from './agentMail'
 import { loadHistory } from './chat/history'
 import { isClaudeFolderTrusted, trustClaudeFolder } from './trust'
@@ -113,7 +116,7 @@ import { normalizeLayout } from './agentLayout'
 import { emptyGrid } from '@shared/grid'
 import { agentNameProblem, sameAgentName } from '@shared/agentName'
 import { agentFolder, CHUNG, crossProjectAsk, joinRoot, placeOf, projectOf, projectPair, projectSection, teamPreset, uniqueAgentName } from '@shared/projects'
-import { effectiveConnectors, OAUTH_SECRET_PREFIX, toolPolicy } from '@shared/connectors'
+import { effectiveConnectors, normalizeToggles, OAUTH_SECRET_PREFIX, toolPolicy, type EffectiveConnectors } from '@shared/connectors'
 import { effectiveSkills } from '@shared/skills'
 import { sideId, sideParent, type ChatContextUsage, type ChatControl, type ChatItem, type ChatPermissionAnswer, type ChatSendRequest, type ChatSnapshot } from '@shared/chat'
 import { MODEL_RE, resolveAgentApi, resolveMemory, resolveModel, resolveScope, splitArgs } from '@shared/settings'
@@ -159,10 +162,23 @@ interface Running extends AgentRun {
   token?: string
   /** Ô chat: tiến trình stream-json (Claude) / app-server (Codex) / acp (Antigravity) thay cho pty (ptyId chỉ là nhãn `chat:<phiên>`). */
   chat?: ChatSessionBase
+  /** Giữ phiên mở tới lúc này (ms): agent còn hẹn giờ chạy lại (idleSleep.ts). */
+  holdUntil?: number
+  /** Máy chủ MCP phiên này được mở cùng (so với cài đặt hiện giờ để biết có cần mở lại không). */
+  mcp?: { sig: string; denied: string[] }
 }
+
+/** Dấu của bộ máy chủ MCP một phiên dùng: đổi dấu = phải mở lại phiên mới nhận. */
+const mcpSig = (e: EffectiveConnectors): string => JSON.stringify([e.servers.map((c) => c.id).sort(), e.denied.claude.slice().sort(), e.denied.codex.slice().sort(), e.denied.antigravity.slice().sort()])
+/** Chờ người dùng bấm xong các công tắc rồi mới mở lại phiên một lần. */
+const MCP_SETTLE_MS = 1500
+/** Phiên chạy quá chừng này thì đã nạp hết máy chủ MCP (connector claude.ai tới muộn nhất). */
+const MCP_LOADED_MS = 30_000
 
 /** Chờ tiến trình cũ thoát tối đa chừng này khi mở phiên mới (`/new`). */
 const RELEASE_WAIT_MS = 10_000
+/** Xét có phiên nào nên cho ngủ không, cách nhau chừng này. */
+const SLEEP_CHECK_MS = 30_000
 
 /** Phần gửi được qua IPC (Running còn giữ watcher, biến template… chỉ dùng trong main). */
 function publicRun({ agentId, sessionId, ptyId, startedAt, chat }: Running): AgentRun {
@@ -199,6 +215,9 @@ export class AgentService {
   /** Tin nhắn giữa agent (agent_send) chờ gõ vào terminal của agent nhận. */
   private mail = new AgentMail()
   private mailTimer: NodeJS.Timeout | null = null
+  private sleepChecked = 0
+  /** Agent đang ngủ (app đóng tiến trình vì rảnh lâu, xem sleepIdle) → cửa sổ đã mở phiên, để đánh thức khi có tin tới. */
+  private asleep = new Map<string, WebContents>()
   private guard: ScopeGuard
   /** Tool memory_* của agent (đọc / sửa vault qua app). */
   private notes: MemoryService
@@ -263,7 +282,7 @@ export class AgentService {
     const body = text.trim()
     if (!body) throw new Error('text is empty.')
     if (body.length > TASK_MAX) throw new Error(`text is too long (max ${TASK_MAX} characters).`)
-    if (this.running.has(agentId)) {
+    if (this.isOpen(agentId)) {
       this.mail.enqueue(agentId, { fromId: USER_SENDER, fromName: '', text: body, at: Date.now(), user: true })
       this.deliverMail()
       return this.mail.pending(agentId) ? 'queued' : 'sent'
@@ -367,7 +386,7 @@ export class AgentService {
 
   /** Gõ một dòng của app ("[stag.ai] …") vào phiên đang chạy của agent khi nó rảnh. Phiên đóng thì bỏ. */
   tellApp(agentId: string, text: string): void {
-    if (!this.running.has(agentId)) return
+    if (!this.isOpen(agentId)) return
     try {
       this.mail.enqueue(agentId, { fromId: `stag:${agentId}`, fromName: 'stag.ai', text, at: Date.now(), app: true })
     } catch {
@@ -387,7 +406,7 @@ export class AgentService {
   inspectTeam(workspaceId: string): InspectTeamMember[] {
     return this.data.agents
       .filter((a) => a.workspaceId === workspaceId && agentKind(a) !== 'terminal')
-      .map((a) => ({ id: a.id, name: a.name, running: this.running.has(a.id), busy: this.board.statusOf(a.id)?.activity === 'working' }))
+      .map((a) => ({ id: a.id, name: a.name, running: this.isOpen(a.id), busy: this.board.statusOf(a.id)?.activity === 'working' }))
   }
 
   /** Gắn dịch vụ dev server (tool preview_*); tạo sau AgentService vì nó cần AgentService. */
@@ -415,7 +434,7 @@ export class AgentService {
   attachHub(hub: StatusHub): void {
     this.hub = hub
     if (!this.mailTimer) {
-      this.mailTimer = setInterval(() => this.deliverMail(), 1500)
+      this.mailTimer = setInterval(() => this.tick(), 1500)
       this.mailTimer.unref?.()
     }
   }
@@ -554,6 +573,7 @@ export class AgentService {
       .then((run) => {
         const wsId = this.data.agents.find((a) => a.id === id)?.workspaceId
         if (wsId) toOthers(owner, IPC.agentApiEvent, { type: 'started', workspaceId: wsId, run } satisfies AgentApiEvent)
+        this.asleep.delete(id)
         if (this.stopAfterStart.delete(id)) this.stop(id)
         return run
       })
@@ -893,7 +913,10 @@ export class AgentService {
       token: hubToken.token,
       chat
     }
-    if (chat) this.chats.set(agent.id, chat)
+    if (chat) {
+      this.chats.set(agent.id, chat)
+      run.mcp = { sig: mcpSig(all), denied: isCliKind(kind) ? all.denied[kind] : [] }
+    }
     this.running.set(agent.id, run)
     this.startingFiles.delete(agent.id)
     if (!resume) this.dropLongTask(agent.id)
@@ -1138,6 +1161,8 @@ export class AgentService {
     // Gõ vào ô chưa chạy: giao diện mở phiên và gửi tin liền nhau, tin chờ phiên lên (mở lỗi thì tin cũng báo lỗi đó).
     const starting = run ? undefined : this.startingRuns.get(req.agentId)
     if (starting) return starting.then(() => this.chatSend(req, owner))
+    // Vừa cho ngủ (tiến trình có khi chưa thoát hẳn): nối lại rồi mới gửi, không thì tin rơi vào tiến trình đang tắt.
+    if (this.asleep.has(req.agentId)) return this.wakeUp(req.agentId).then(() => this.chatSend(req, owner))
     if (!run?.chat) throw new Error(t('app.agent.chatNotRunning'))
     const text = req.text.trim()
     if (!text && !req.images?.length && !req.docs?.length) return
@@ -1267,6 +1292,7 @@ export class AgentService {
         this.releasing.delete(agentId)
       }
     }
+    this.asleep.delete(agentId)
     this.chats.delete(agentId)
     delete agent.lastSessionId
     await this.save()
@@ -1327,11 +1353,20 @@ export class AgentService {
     // Agent bị xoá khi phiên còn đang mở: bỏ trạng thái phiên mở dở đặt lại sau lúc xoá (không để "starting" ma).
     if (!agent) return this.board.forget(agentId)
     if (agentKind(agent) === 'terminal') return
-    this.board.setActivity(agent, 'stopped')
+    const asleep = this.asleep.has(agentId)
+    // Đóng để mở lại ngay (đổi MCP): hiện "đang mở", không nháy sang "đang ngủ".
+    if (asleep && this.reopening.has(agentId)) this.board.setActivity(agent, 'starting')
+    else this.board.setActivity(agent, 'stopped', { asleep })
     this.pluginHooks.onSession?.('agent.session.stopped', agent)
     // Tin agent khác gửi mà chưa kịp gõ: không gõ vào một phiên sau (người dùng mở lại lúc khác). Việc được giao
     // (agent_handoff) thì giữ làm lời mở của phiên sau (thẻ việc đã chuyển sang agent này rồi).
-    if (this.releasing.has(agentId)) return
+    // Đang ngủ: tin vừa tới lúc phiên đóng vẫn giữ, deliverMail đánh thức agent để gửi.
+    if (this.releasing.has(agentId) || asleep) return
+    this.keepHandoff(agentId)
+  }
+
+  /** Bỏ tin chưa gõ của agent có phiên đã đóng; việc được giao thì thành lời mở của phiên sau. */
+  private keepHandoff(agentId: string): void {
     for (const m of this.mail.drain(agentId))
       if (m.handoff && !this.data.firstTasks?.[agentId])
         void this.setFirstTask(agentId, { from: m.fromName, task: m.text, created: false, handoff: true }).catch((e) => console.error('[agents] save', e))
@@ -1408,6 +1443,7 @@ export class AgentService {
     }
     const counts = agentKind(ctx.agent) !== 'antigravity' || this.agyBoardHook(ctx.agent, ctx.run, payload)
     if (counts) this.board.hook(ctx.agent, payload)
+    if (payload.hook_event_name === 'PostToolUse') ctx.run.holdUntil = holdAfterTool(ctx.run.holdUntil ?? 0, payload.tool_name, payload.tool_input, Date.now())
     // Hết lượt: nhả máy cho người dùng / agent khác, mở lại cửa sổ stag.ai (computer use).
     if (payload.hook_event_name === 'Stop' && counts) this.computer?.turnEnded(agentId)
     try {
@@ -1485,7 +1521,7 @@ export class AgentService {
         this.confirm(agent, 'preview_start', { workspaceId: ws.id, fromAgentId: agent.id, fromName: agent.name, action: 'devserver', dev }).then((a) => (a === 'always' ? 'allow' : a))
       ),
       teammates: () =>
-        this.data.agents.filter((a) => a.workspaceId === ws.id && agentKind(a) !== 'terminal').map((a) => ({ agent: a, running: this.running.has(a.id) })),
+        this.data.agents.filter((a) => a.workspaceId === ws.id && agentKind(a) !== 'terminal').map((a) => ({ agent: a, running: this.isOpen(a.id) })),
       extraTools: this.pluginHooks.tools?.(agent, ws) ?? [],
       team: {
         agents: () => this.teamInfo(ws),
@@ -1550,8 +1586,9 @@ export class AgentService {
           model: m ? m.model : ext ? ext.model : null,
           effort: m?.effort || null,
           permissionMode: this.permissionOf(a),
-          running: this.running.has(a.id),
-          activity: kind === 'terminal' ? null : (this.board.statusOf(a.id)?.activity ?? null),
+          // Đang ngủ vẫn là đang mở với agent khác: nhắn là nó dậy, không cần mở phiên mới.
+          running: this.isOpen(a.id),
+          activity: kind === 'terminal' ? null : this.asleep.has(a.id) ? 'waiting' : (this.board.statusOf(a.id)?.activity ?? null),
           context: this.contextOf(a.id),
           ...(ws.projects?.length ? { project: projectInfo(projectOf(ws, a)) } : {})
         }
@@ -1775,7 +1812,7 @@ export class AgentService {
   }
 
   private targetInfo(a: Agent): AgentTargetInfo {
-    return { id: a.id, name: a.name, kindLabel: this.kindLabel(a), running: this.running.has(a.id) }
+    return { id: a.id, name: a.name, kindLabel: this.kindLabel(a), running: this.isOpen(a.id) }
   }
 
   /** Báo mọi cửa sổ thay đổi do Agent API (cập nhật danh sách / lưới). */
@@ -1924,7 +1961,7 @@ export class AgentService {
     if (target.id === caller.id) throw new Error('That is you.')
     const task = input.task?.trim() ?? ''
     if (task.length > TASK_MAX) throw new Error(`task is too long (max ${TASK_MAX} characters).`)
-    if (this.running.has(target.id)) {
+    if (this.isOpen(target.id)) {
       if (task) throw new Error(`"${target.name}" is already running. Use agent_send to give it the task.`)
       this.apiEvent({ type: 'open', workspaceId: ws.id, agentId: target.id, nearAgentId: caller.id })
       return `"${target.name}" is already running; its cell is shown to the user.`
@@ -1949,7 +1986,7 @@ export class AgentService {
   private async apiStop(caller: Agent, ws: Workspace, input: { name: string }): Promise<string> {
     const target = this.byName(ws, input.name)
     if (target.id === caller.id) throw new Error('You cannot stop your own session. Finish your turn instead.')
-    if (!this.running.has(target.id)) return `"${target.name}" has no running session.`
+    if (!this.isOpen(target.id)) return `"${target.name}" has no running session.`
     const answer = await this.confirm(caller, 'agent_stop', { workspaceId: ws.id, fromAgentId: caller.id, fromName: caller.name, action: 'stop', target: this.targetInfo(target) })
     if (answer !== 'allow') return AgentService.declined(answer, `stopping "${target.name}"`)
     this.stop(target.id)
@@ -1961,7 +1998,7 @@ export class AgentService {
     if (target.id === caller.id) throw new Error('That is you.')
     if (agentKind(target) === 'terminal')
       throw new Error(`"${target.name}" is a plain terminal, not an AI agent; agent_send cannot type into it. Use terminal_send to type a command into it.`)
-    if (!this.running.has(target.id)) throw new Error(`"${target.name}" has no running session. Use agent_open with a task instead.`)
+    if (!this.isOpen(target.id)) throw new Error(`"${target.name}" has no running session. Use agent_open with a task instead.`)
     const text = input.text.trim()
     if (!text) throw new Error('text is empty.')
     if (text.length > MESSAGE_MAX) throw new Error(`text is too long (max ${MESSAGE_MAX} characters).`)
@@ -1971,7 +2008,7 @@ export class AgentService {
     this.deliverMail()
     const left = this.mail.pending(target.id)
     return left
-      ? `Queued for "${target.name}" (it is busy or the user is typing there): it will be typed into its session when it finishes its turn${left > 1 ? ` (${left} messages waiting)` : ''}. Do not resend.`
+      ? `Queued for "${target.name}" (it is busy, resting or the user is typing there): it will be typed into its session as soon as it is free${left > 1 ? ` (${left} messages waiting)` : ''}. Do not resend.`
       : `Delivered: typed into the session of "${target.name}". It will answer in its own cell; it can reply to you with agent_send.`
   }
 
@@ -2049,7 +2086,7 @@ export class AgentService {
         results.push({ agentId: id, name: agent?.name ?? '', status: 'invalid' })
         continue
       }
-      if (!this.running.has(id)) {
+      if (!this.isOpen(id)) {
         results.push({ agentId: id, name: agent.name, status: 'not-running' })
         continue
       }
@@ -2087,6 +2124,7 @@ export class AgentService {
     const summary = input.summary.trim()
     if (!summary) throw new Error('summary is empty.')
     if (summary.length > TASK_MAX) throw new Error(`summary is too long (max ${TASK_MAX} characters).`)
+    if (this.asleep.has(target.id)) await this.wakeUp(target.id)
     let run = this.running.get(target.id)
     let now = Date.now()
     if (run) {
@@ -2162,7 +2200,8 @@ export class AgentService {
     const lines = [info ? describeAgent(info, caller.id).replace(/^- /, '') : target.name]
     if (agentKind(target) === 'terminal') return `${lines[0]}\n(A plain terminal: no AI agent, no tasks, no session log.)`
     const st = this.board.statusOf(target.id)
-    if (this.running.has(target.id) && st) {
+    if (this.asleep.has(target.id)) lines.push('Now: resting (stag.ai closed its process to save memory). A message with agent_send wakes it with its conversation intact.')
+    else if (this.running.has(target.id) && st) {
       const what =
         st.activity === 'working'
           ? `working${st.tool ? ` (tool ${st.tool})` : ''}`
@@ -2282,7 +2321,9 @@ export class AgentService {
   kickComments(agentId: string): void {
     const run = this.running.get(agentId)
     const agent = this.data.agents.find((a) => a.id === agentId)
-    if (run && agent && agentKind(agent) !== 'terminal') void this.deliverComments(agentId, run, agent, Date.now())
+    // Đang ngủ: đánh thức, vòng xét định kỳ sẽ gửi khi phiên sẵn sàng.
+    if (!run || this.asleep.has(agentId)) return void this.wakeUp(agentId)
+    if (agent && agentKind(agent) !== 'terminal') void this.deliverComments(agentId, run, agent, Date.now())
   }
 
   /** Gõ tin nhắn đang chờ vào terminal của agent nhận nào đang rảnh (gọi định kỳ + ngay khi có tin mới). */
@@ -2292,6 +2333,10 @@ export class AgentService {
     for (const id of this.mail.targets()) {
       const run = this.running.get(id)
       const agent = this.data.agents.find((a) => a.id === id)
+      if (this.asleep.has(id)) {
+        void this.wakeUp(id)
+        continue
+      }
       if (!run || !agent) continue
       // Vừa gõ góp ý vào phiên này: chờ khoảng nghỉ như giữa hai tin.
       if (now < (this.commentQuiet.get(id) ?? 0)) continue
@@ -2314,7 +2359,7 @@ export class AgentService {
     if (this.inspect)
       for (const [id, run] of this.running) {
         const agent = this.data.agents.find((a) => a.id === id)
-        if (!agent || agentKind(agent) === 'terminal' || this.mail.pending(id) || typed.has(id)) continue
+        if (!agent || agentKind(agent) === 'terminal' || this.asleep.has(id) || this.mail.pending(id) || typed.has(id)) continue
         void this.deliverComments(id, run, agent, now)
       }
   }
@@ -2339,8 +2384,170 @@ export class AgentService {
     return run.chat ? 0 : this.ptys.lastInputAt(run.ptyId)
   }
 
+  /** Có phiên đang chạy, hoặc đang ngủ (nối lại ngay khi cần). */
+  private isOpen(agentId: string): boolean {
+    return this.running.has(agentId) || this.asleep.has(agentId)
+  }
+
+  /** Một nhịp: đóng / mở lại phiên rảnh trước, vì deliverMail đánh dấu mọi agent là đang nhận góp ý cho tới khi đọc xong hàng chờ. */
+  private tick(): void {
+    this.applyMcp()
+    if (Date.now() - this.sleepChecked >= SLEEP_CHECK_MS) {
+      this.sleepChecked = Date.now()
+      this.sleepIdle()
+    }
+    this.deliverMail()
+  }
+
+  /** Quá nhiều phiên hoặc sắp hết RAM: đóng tiến trình của ô chat rảnh lâu nhất (xem idleSleep.ts). */
+  private sleepIdle(): void {
+    const now = Date.now()
+    const idle: Array<{ id: string; since: number }> = []
+    let open = this.startingRuns.size
+    for (const [id, run] of this.running) {
+      if (!run.chat) continue
+      open++
+      if (!run.chat.alive || this.asleep.has(id) || this.mail.pending(id) || this.commentBusy.has(id)) continue
+      const since = idleSince(this.board.statusOf(id), run.chat.model.state, run.holdUntil ?? 0, now)
+      if (since !== null) idle.push({ id, since })
+    }
+    const id = pickSleeper({ open, cap: sleepCap(totalmem()), freeRatio: freemem() / totalmem(), now, idle })
+    const run = id && this.running.get(id)
+    if (!run) return
+    this.asleep.set(id, run.owner)
+    this.kill(run)
+  }
+
+  // ---- máy chủ MCP của agent (bảng Session info) ----
+
+  /** Agent vừa đổi máy chủ MCP → lúc bấm; phiên mở lại khi agent rảnh. */
+  private mcpDirty = new Map<string, number>()
+  /** Agent đang được đóng để mở lại ngay. */
+  private reopening = new Set<string>()
+  private mcpSeen: SeenFile | null = null
+  private readonly mcpFile = new JsonFile(join(app.getPath('userData'), 'mcp-seen.json'))
+
+  /** Máy chủ MCP có sẵn của CLI mà agent dùng được, không cần quét: phiên Claude đang chạy tự khai, còn lại đọc nhanh. */
+  async mcpList(agentId: string): Promise<AgentMcpList> {
+    const agent = this.data.agents.find((a) => a.id === agentId)
+    const ws = agent && this.workspaces.get(agent.workspaceId)
+    const kind = agent && agentKind(agent)
+    const empty: AgentMcpList = { servers: [], own: {}, waiting: false }
+    if (!agent || !ws || !kind || !isCliKind(kind)) return empty
+    const eff = effectiveConnectors(this.settings.get(), ws.id, agent.id)
+    const ownIds = this.settings.get().app.connectors.items.map((c) => c.id)
+    const waiting = this.mcpDirty.has(agentId) || this.reopening.has(agentId)
+    const cwd = this.cwdOf(agent, ws)
+    if (kind !== 'claude') {
+      const exe = kind === 'codex' ? (await this.adapters.exe('codex')).path : ''
+      const scan = await scanInherited(kind, exe, cwd, { ...independentSessionEnv(process.env), ...this.adapters.env(kind) })
+      const seen = scan.servers.map((s) => ({ name: s.name, source: s.source }))
+      return { servers: mcpRows(kind, seen, eff.denied[kind], [], ownIds), own: {}, waiting }
+    }
+    const store = await this.seenMcp()
+    const place = cwd.toLowerCase()
+    const run = this.running.get(agentId)
+    const raw = run?.chat?.alive && !this.asleep.has(agentId) ? await run.chat.mcpStatus().catch(() => null) : null
+    const live = readLive(raw)
+    let seen = store[place]
+    if (run && raw) {
+      const next = mergeSeen(seen ?? [], live.filter((x) => !ownIds.includes(x.name)), run.mcp?.denied ?? [], Date.now() - Date.parse(run.startedAt) > MCP_LOADED_MS)
+      if (JSON.stringify(next) !== JSON.stringify(seen)) {
+        store[place] = next
+        void this.mcpFile.write(store).catch((e) => console.error('[mcp] save', e))
+      }
+      seen = next
+    }
+    if (!seen) {
+      const c = await claudeConfigs(cwd, homedir(), this.claudeEnv())
+      seen = (['local', 'project', 'user'] as const).flatMap((scope) => Object.keys(c[scope]).map((name) => ({ name, source: sourceOf('claude', name, scope) })))
+    }
+    const own = Object.fromEntries(live.filter((x) => ownIds.includes(x.name)).map((x) => [x.name, x.status]))
+    return { servers: mcpRows('claude', seen, eff.denied.claude, live, ownIds), own, waiting }
+  }
+
+  private async seenMcp(): Promise<SeenFile> {
+    return (this.mcpSeen ??= (await this.mcpFile.read(isSeenFile)).data ?? {})
+  }
+
+  /** Máy chủ vừa bị gỡ khỏi máy: quên nó, và mở lại phiên đang dùng nó khi agent rảnh (tiến trình cũ còn giữ nó). */
+  async mcpUninstalled(runtime: CliAdapterId, gone: (key: string) => boolean): Promise<void> {
+    const drop = (l: SeenFile[string]): SeenFile[string] => l.filter((s) => !gone(`${runtime}:${s.name}`))
+    if (runtime === 'claude') {
+      const store = await this.seenMcp()
+      for (const [place, l] of Object.entries(store)) store[place] = drop(l)
+      await this.mcpFile.write(store)
+    }
+    for (const [id, run] of this.running) {
+      const agent = this.data.agents.find((a) => a.id === id)
+      if (!run.chat || !run.mcp || !agent || agentKind(agent) !== runtime || run.mcp.denied.some((n) => gone(`${runtime}:${n}`))) continue
+      run.mcp.sig = ''
+      this.mcpDirty.set(id, Date.now())
+    }
+  }
+
+  /** Bật / tắt một máy chủ MCP cho riêng agent. Lưu ở cài đặt của agent; phiên đang chạy mở lại khi agent rảnh. */
+  async mcpSet(agentId: string, key: string, on: boolean): Promise<void> {
+    if (!this.has(agentId) || typeof key !== 'string' || typeof on !== 'boolean') return
+    const [k] = Object.keys(normalizeToggles({ [key]: on }))
+    if (!k) return
+    await this.settings.setOverrides('agent', agentId, { connectors: { ...this.settings.get().agents[agentId]?.connectors, [k]: on } })
+    if (this.running.get(agentId)?.chat || this.startingRuns.has(agentId)) this.mcpDirty.set(agentId, Date.now())
+  }
+
+  /** Mở lại phiên của agent vừa đổi máy chủ MCP, khi nó rảnh. Hội thoại nối tiếp như lúc đánh thức. */
+  private applyMcp(): void {
+    const now = Date.now()
+    for (const [id, at] of this.mcpDirty) {
+      if (now - at < MCP_SETTLE_MS || this.startingRuns.has(id)) continue
+      const run = this.running.get(id)
+      const agent = this.data.agents.find((a) => a.id === id)
+      // Phiên đã đóng (lần mở sau tự nhận), hoặc bấm tắt rồi bật lại như cũ.
+      if (!run?.chat || !agent || this.asleep.has(id) || run.mcp?.sig === mcpSig(effectiveConnectors(this.settings.get(), agent.workspaceId, id))) {
+        this.mcpDirty.delete(id)
+        continue
+      }
+      if (!run.chat.alive || this.mail.pending(id) || this.commentBusy.has(id) || idleSince(this.board.statusOf(id), run.chat.model.state, run.holdUntil ?? 0, now) === null) continue
+      this.mcpDirty.delete(id)
+      this.reopening.add(id)
+      this.asleep.set(id, run.owner)
+      this.kill(run)
+      void this.wakeUp(id).finally(() => this.reopening.delete(id))
+      // Mỗi nhịp một phiên: gỡ máy chủ thì nhiều agent cùng phải mở lại, mở cùng lúc là nghẽn máy.
+      return
+    }
+  }
+
+  /** Mở lại phiên của agent đang ngủ, nối tiếp hội thoại. Không ngủ thì không làm gì. */
+  private async wakeUp(agentId: string): Promise<void> {
+    // Tiến trình cũ chưa thoát hẳn: chờ, không thì hai tiến trình cùng ghi một hội thoại.
+    for (const until = Date.now() + RELEASE_WAIT_MS; this.asleep.has(agentId) && this.running.has(agentId); ) {
+      if (Date.now() > until) return
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    const from = this.asleep.get(agentId)
+    // Người dùng vừa tự mở: lần đó lo.
+    if (!from || this.startingRuns.has(agentId)) return
+    // Cửa sổ đã mở phiên có thể đã đóng (tab tách riêng): giao cho cửa sổ chính.
+    const owner = from.isDestroyed() ? (mainWindow()?.webContents ?? from) : from
+    const agent = this.data.agents.find((a) => a.id === agentId)
+    try {
+      const run = await this.start(owner, { agentId, resume: true, cols: 80, rows: 24 })
+      // Phiên do main mở: cửa sổ đang giữ ô cũng phải biết.
+      if (agent) this.apiEvent({ type: 'started', workspaceId: agent.workspaceId, run })
+    } catch (e) {
+      // Không nối lại được: coi như phiên đã đóng, đừng thử mãi. Việc được giao thì giữ cho phiên sau.
+      console.error('[agents] wake', e)
+      this.asleep.delete(agentId)
+      this.keepHandoff(agentId)
+      if (agent) this.board.setActivity(agent, 'stopped')
+    }
+  }
+
   stop(agentId: string): void {
     const run = this.running.get(agentId)
+    const agent = this.asleep.delete(agentId) && !run && this.data.agents.find((a) => a.id === agentId)
+    if (agent) this.board.setActivity(agent, 'stopped')
     if (run) this.kill(run)
     else if (this.startingRuns.has(agentId)) this.stopAfterStart.add(agentId)
   }
@@ -2418,6 +2625,8 @@ export class AgentService {
     this.browser.closeAgentTabs(agentId)
     this.data.agents = this.data.agents.filter((a) => a.id !== agentId)
     this.mail.forget(agentId)
+    this.asleep.delete(agentId)
+    this.mcpDirty.delete(agentId)
     if (this.data.firstTasks) delete this.data.firstTasks[agentId]
     this.chats.delete(agentId)
     this.dropLongTask(agentId)

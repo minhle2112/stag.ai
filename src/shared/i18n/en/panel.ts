@@ -30,6 +30,11 @@ const en: EnNamespace<typeof vi> = {
   'info.compact': 'Auto-compact',
   'info.connectors': 'Connectors',
   'info.connectorSettings': 'Connector settings',
+  'info.mcp.pending': 'connecting',
+  'info.mcp.failed': 'failed',
+  'info.mcp.needsAuth': 'needs sign-in',
+  'info.mcp.disabled': 'off in Claude Code',
+  'info.mcp.waiting': 'Applies when the agent is idle. The session reopens by itself and keeps the conversation.',
   'info.plugins': 'Plugins',
 
   // Share

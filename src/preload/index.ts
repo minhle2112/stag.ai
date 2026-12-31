@@ -41,6 +41,7 @@ import type {
   SkillImportResult,
   SkillScan,
   SkillsList,
+  AgentMcpList,
   InheritedScan,
   SecretsList,
   FileStat,
@@ -191,6 +192,10 @@ const api = {
     stop: (agentId: string): Promise<void> => ipcRenderer.invoke(IPC.agentStop, agentId),
     /** `/new`: đóng phiên đang chạy (nếu có) và quên hội thoại của ô; lần mở kế tiếp là phiên mới trống. */
     newSession: (agentId: string): Promise<void> => ipcRenderer.invoke(IPC.agentNewSession, agentId),
+    /** Máy chủ MCP có sẵn của CLI mà agent dùng được, kèm tình trạng nếu phiên đang chạy. */
+    mcpList: (agentId: string): Promise<AgentMcpList> => ipcRenderer.invoke(IPC.agentMcpList, agentId),
+    /** Bật / tắt một máy chủ MCP cho riêng agent (lưu lại); phiên đang chạy tự mở lại khi agent rảnh. */
+    mcpSet: (agentId: string, key: string, on: boolean): Promise<void> => ipcRenderer.invoke(IPC.agentMcpSet, agentId, key, on),
     /** Hội thoại phiên gần nhất thành Markdown. 'copy' = vào clipboard, 'file' = hỏi chỗ lưu. false = người dùng huỷ. */
     exportChat: (agentId: string, to: 'copy' | 'file'): Promise<boolean> => ipcRenderer.invoke(IPC.agentExport, agentId, to),
     remove: (agentId: string): Promise<void> => ipcRenderer.invoke(IPC.agentRemove, agentId),
@@ -445,6 +450,8 @@ const api = {
     copy: (runtime: CliAdapterId, name: string, workspaceId?: string): Promise<ConnectorImport> => ipcRenderer.invoke(IPC.connectorCopy, runtime, name, workspaceId),
     test: (id: string, workspaceId?: string): Promise<ConnectorTestResult> => ipcRenderer.invoke(IPC.connectorTest, id, workspaceId),
     scan: (runtime: CliAdapterId, workspaceId?: string): Promise<InheritedScan> => ipcRenderer.invoke(IPC.connectorScan, runtime, workspaceId),
+    /** Gỡ hẳn một máy chủ có sẵn khỏi cấu hình của CLI (hoặc gỡ plugin chứa nó). Mất ở mọi nơi dùng cấu hình đó. */
+    uninstall: (runtime: CliAdapterId, name: string, workspaceId?: string): Promise<void> => ipcRenderer.invoke(IPC.connectorUninstall, runtime, name, workspaceId),
     /** Connect từ danh mục: có thể mở trình duyệt đăng nhập; xong thì thử kết nối luôn. */
     connect: (req: ConnectRequest, workspaceId?: string): Promise<ConnectResult> => ipcRenderer.invoke(IPC.connectorConnect, req, workspaceId),
     cancelConnect: (): Promise<void> => ipcRenderer.invoke(IPC.connectorConnectCancel),

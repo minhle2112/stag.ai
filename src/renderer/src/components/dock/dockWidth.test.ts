@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../store/dock', () => ({ useDock: () => null }))
-vi.mock('../../store/ui', () => ({ useDockOpen: () => false, useSidebarOpen: () => false, useUi: () => null }))
+vi.mock('../../store/ui', () => ({ useDockOpen: () => false, useUi: () => null }))
 
-import { mainMin, ratioAt, widthOf } from './dockWidth'
+import { MAIN_MIN, ratioAt, widthOf } from './dockWidth'
 
-const min = mainMin(false)
+const min = MAIN_MIN
 
 /** Tính giá trị CSS (px) với 100% = `full`. */
 const px = (css: string, full: number): number => {

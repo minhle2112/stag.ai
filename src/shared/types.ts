@@ -355,6 +355,8 @@ export interface AgentStatus {
   reason?: WaitReason
   /** Tool đang chạy (khi activity = 'working'). */
   tool?: string
+  /** Phiên do app đóng vì rảnh lâu (activity = 'stopped'): bấm vào, gõ hay có tin tới là nối lại. */
+  asleep?: boolean
   since: string
   context?: ContextUsage
 }
@@ -1019,6 +1021,31 @@ export interface InheritedServer {
   status: string
   /** Chép được thành connector của stag.ai (có cấu hình đọc được). */
   copyable: boolean
+  /**
+   * Gỡ khỏi máy bằng cách nào: `config` = bỏ khỏi file cấu hình của CLI, `plugin` = gỡ plugin chứa nó, `account` = chỉ ngắt được
+   * trong tài khoản claude.ai. Vắng = không gỡ được từ đây (CLI tự kèm).
+   */
+  removal?: 'config' | 'plugin' | 'account'
+}
+
+/** Tình trạng một máy chủ MCP trong phiên đang chạy. `disabled` = người dùng đã tắt nó trong chính Claude Code. */
+export type AgentMcpStatus = 'connected' | 'pending' | 'failed' | 'needsAuth' | 'disabled'
+
+/** Một máy chủ MCP có sẵn của CLI, ở bảng Session info của agent. Bật / tắt lấy từ cài đặt (connectorOn). */
+export interface AgentMcpServer {
+  key: string
+  name: string
+  source: InheritedServer['source']
+  /** Vắng = phiên không chạy hoặc không báo. */
+  status?: AgentMcpStatus
+}
+
+export interface AgentMcpList {
+  servers: AgentMcpServer[]
+  /** Tình trạng connector của stag.ai (theo id). */
+  own: Record<string, AgentMcpStatus>
+  /** Vừa bật / tắt mà phiên chưa mở lại (đang chờ agent rảnh). */
+  waiting: boolean
 }
 
 export interface InheritedScan {

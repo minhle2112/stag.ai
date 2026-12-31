@@ -121,6 +121,21 @@ export class SettingsStore {
     })
   }
 
+  /** Máy chủ có sẵn đã bị gỡ khỏi máy: bỏ mọi công tắc của nó (không thì nó còn hiện là "không thấy"). */
+  async forgetInherited(gone: (key: string) => boolean): Promise<void> {
+    const { app } = this.value
+    let { workspaces, agents } = this.value
+    const keys = new Set([app.connectors.inherited, ...[...Object.values(workspaces), ...Object.values(agents)].map((o) => o.connectors ?? {})].flatMap(Object.keys).filter(gone))
+    if (!keys.size) return
+    const inherited = { ...app.connectors.inherited }
+    for (const from of keys) {
+      delete inherited[from]
+      workspaces = renameToggle(workspaces, 'connectors', { from, to: null })
+      agents = renameToggle(agents, 'connectors', { from, to: null })
+    }
+    await this.commit({ ...this.value, app: { ...app, connectors: { ...app.connectors, inherited } }, workspaces, agents })
+  }
+
   /** Skill trong thư viện đổi tên (`to`) hoặc bị gỡ (`to: null`): bật / tắt ở mọi cấp đi theo. */
   async renameSkill(from: string, to: string | null): Promise<Settings> {
     const r = { from, to }
