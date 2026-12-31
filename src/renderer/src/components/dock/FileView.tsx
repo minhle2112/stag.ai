@@ -47,7 +47,7 @@ carryMap('places', places)
 carryMap('scrolls', scrolls)
 carryMap('jumped', jumped)
 
-/** Nửa kia bị đóng / mở lại nên khung này đổi mã: mang theo chỗ đang đọc của file. */
+/** File sang tab khác (ghép, tách tab chia đôi): mang theo chỗ đang đọc. */
 export function movePlace(wsId: string, from: string, to: string, rel: string): void {
   const [a, b] = [`${wsId}|${from}`, `${wsId}|${to}`]
   const place = places.get(`${a}|${rel}`)

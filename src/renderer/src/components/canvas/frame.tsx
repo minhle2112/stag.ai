@@ -140,8 +140,9 @@ export function Popover({
 
   return createPortal(
     <>
+      {/* `no-drag`: menu đè lên thanh tiêu đề (vùng kéo cửa sổ) thì Windows nuốt cú bấm, trang không nhận được. */}
       <div
-        className="fixed inset-0 z-[80]"
+        className="no-drag fixed inset-0 z-[80]"
         onMouseDown={(e) => {
           e.stopPropagation()
           onClose()

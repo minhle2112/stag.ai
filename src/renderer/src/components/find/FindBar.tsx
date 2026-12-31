@@ -21,7 +21,7 @@ interface Memo extends FindOpts {
 const memos = new Map<string, Memo>()
 const NEW: Memo = { q: '', rep: '', matchCase: false, word: false, regex: false }
 
-/** Khung đổi mã (nửa kia bị đóng): mang theo chữ đang tìm. */
+/** File sang tab khác (ghép, tách tab chia đôi): mang theo chữ đang tìm. */
 export function moveFind(from: string, to: string): void {
   const m = memos.get(from)
   memos.delete(from)

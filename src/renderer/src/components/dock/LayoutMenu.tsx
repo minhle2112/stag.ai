@@ -148,7 +148,7 @@ function Menu({
         const all = [...box.current!.querySelectorAll('button')]
         all[(all.indexOf(document.activeElement as HTMLButtonElement) + step + all.length) % all.length].focus()
       }}
-      className="pop-in fixed z-[81] min-w-[196px] rounded-xl border border-line-2 bg-pop p-1.5 text-[13px] shadow-pop"
+      className="no-drag pop-in fixed z-[81] min-w-[196px] rounded-xl border border-line-2 bg-pop p-1.5 text-[13px] shadow-pop"
       style={pos ?? { left: -9999, top: -9999 }}
     >
       {onPopOut && (

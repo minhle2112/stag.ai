@@ -22,8 +22,11 @@ const START = 4
 const SLIDE = 'transform 170ms cubic-bezier(0.2, 0, 0, 1)'
 const EDGE = 28
 /** Con trỏ rời hàng tab quá chừng này (dọc / ngang) là tab được nhấc ra khỏi hàng. */
-const TEAR_Y = 16
+export const TEAR_Y = 16
 const TEAR_X = 12
+
+/** Phần của sự kiện nhấn chuột mà việc kéo cần (React xoá `currentTarget` sau khi xử lý xong nên phải chép ra nếu bắt đầu muộn). */
+export type DragStart = Pick<React.PointerEvent<HTMLElement>, 'button' | 'target' | 'currentTarget' | 'clientX' | 'clientY' | 'pointerId'>
 
 export interface TabDragOptions {
   onStart: () => void
@@ -39,7 +42,7 @@ export interface TabDragOptions {
  * Kéo đổi thứ tự tab trong dải `row` (con trực tiếp có `data-tab`): tab đi sát chuột, tab khác trượt nhường chỗ. Mọi thứ ghi
  * thẳng vào style nên không vẽ lại React lúc kéo; thứ tự thật chỉ đổi khi thả. Kéo khỏi hàng thì nhấc tab ra (onTear). Esc = bỏ.
  */
-export function startTabDrag(e: React.PointerEvent<HTMLElement>, row: HTMLElement, o: TabDragOptions): void {
+export function startTabDrag(e: DragStart, row: HTMLElement, o: TabDragOptions): void {
   if (e.button !== 0 || (e.target as Element).closest('button')) return
   const el = e.currentTarget
   const startX = e.clientX

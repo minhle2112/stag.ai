@@ -34,7 +34,7 @@ vi.mock('./chat', () => ({ useChat: { getState: () => ({ ensure: () => {}, clear
 vi.mock('../terminals', () => ({ leaveTerminal: () => {}, focusTerminal: () => {} }))
 vi.mock('./workspaces', () => ({ useWorkspaces: { getState: () => ({ activeId: 'w' }) } }))
 
-import { closeHalf, closePane, closePanes, closeWindow, dockNow, dropTab, keepTab, movePane, openFile, openPane, openSide, openType, panelsNow, pickFile, popIn, popOut, readDock, setFile, setFileTree, setSplitRatio, sideOf, splitFiles, toggleType, useDock, wantsFocus } from './dock'
+import { closeHalf, closePane, closePanes, closeWindow, dockNow, dropTab, halfOf, keepTab, movePane, moveToHalf, openFile, openFiles, openPane, openSide, openTabs, openType, panelsNow, pickFile, popIn, popOut, readDock, reopenHalf, selectHalf, separateFiles, setFile, setFileTree, setSplitRatio, sideOf, slotOf, splitFiles, swapHalves, toggleType, useDock, wantsFocus } from './dock'
 
 const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 
@@ -282,10 +282,93 @@ describe('khung bên', () => {
     setSplitRatio('w', 'files:1', 0.95)
     expect(tab().ratio).toBe(0.8)
     closeHalf('w', 'files:1', 0)
-    expect(tab()).toEqual({ rel: 'b.ts' })
+    expect(tab()).toEqual({ rel: 'b.ts', flip: true })
     splitFiles('w', 'files:1')
     closeHalf('w', 'files:1', 1)
-    expect(tab()).toEqual({ rel: 'b.ts' })
+    expect(tab()).toEqual({ rel: 'b.ts', flip: true })
+  })
+
+  describe('hai thẻ dính nhau', () => {
+    const files = () => useDock.getState().byWs.w.files
+    /** File ở từng ngăn: nửa không bị đụng tới phải ở nguyên ngăn, không thì nội dung của nó dựng lại. */
+    const slots = (key = 'files:1') => {
+      const t = files()[key]
+      const out: Array<string | null | undefined> = [undefined, undefined]
+      for (const side of [0, 1] as const) if (!side || t.split) out[slotOf(t, side)] = halfOf(t, side)!.rel
+      return out
+    }
+    const pair = (key = 'files:1') => [files()[key].rel, files()[key].split?.rel, sideOf(files()[key])]
+
+    beforeEach(() => {
+      openFile('w', 'a.ts')
+      openFiles('w')
+      setFile('w', 'files:2', 'b.ts')
+      openPane('w', 'changes')
+      openPane('w', 'files:1')
+    })
+
+    /** Chia đôi files:1, dời files:2 vào nửa trống, rồi chọn lại nửa đầu. */
+    const join = (): void => {
+      splitFiles('w', 'files:1')
+      moveToHalf('w', 'files:1', 1, 'files:2')
+      selectHalf('w', 'files:1', 0)
+    }
+
+    it('nửa trống: liệt kê file đang mở ở tab khác theo thứ tự hàng tab, bấm thì tab đó dời vào', () => {
+      openFiles('w')
+      setFile('w', 'files:3', 'src/c.ts')
+      splitFiles('w', 'files:3')
+      openFiles('w')
+      splitFiles('w', 'files:1')
+      // Không có: file của chính nó, tab chia đôi khác, tab chưa có file, tab không phải file.
+      expect(openTabs('w', 'files:1')).toEqual([{ key: 'files:2', rel: 'b.ts' }])
+      moveToHalf('w', 'files:1', 1, 'files:2')
+      expect([pair(), slots(), files()['files:2'], dockNow('w').keys]).toEqual([['a.ts', 'b.ts', 1], ['a.ts', 'b.ts'], undefined, ['files:1', 'changes', 'files:3', 'files:4']])
+      expect(openTabs('w', 'files:1')).toEqual([])
+    })
+
+    it('dời vào nửa đầu: dòng cần nhảy tới của file cũ không còn', () => {
+      openFile('w', 'a.ts', 9)
+      splitFiles('w', 'files:1')
+      moveToHalf('w', 'files:1', 0, 'files:2')
+      expect(files()['files:1']).toEqual({ rel: 'b.ts', split: { rel: null }, side: 0, preview: undefined })
+    })
+
+    it('đổi chỗ: file, nửa đang chọn và độ rộng đi theo, ngăn không đổi; đổi hai lần về như cũ', () => {
+      join()
+      setSplitRatio('w', 'files:1', 0.3)
+      const before = files()['files:1']
+      swapHalves('w', 'files:1')
+      expect([pair(), files()['files:1'].ratio, slots()]).toEqual([['b.ts', 'a.ts', 1], 0.7, ['a.ts', 'b.ts']])
+      swapHalves('w', 'files:1')
+      expect({ ...files()['files:1'], ratio: 0.3 }).toEqual(before)
+    })
+
+    it('tách ra: nửa đang chọn giữ tab, nửa kia thành tab cạnh nó đúng bên', () => {
+      join()
+      expect(separateFiles('w', 'files:1')).toBe('files:2')
+      expect([files()['files:1'], files()['files:2'], dockNow('w')]).toEqual([{ rel: 'a.ts' }, { rel: 'b.ts' }, { keys: ['files:1', 'files:2', 'changes'], active: 'files:1' }])
+      join()
+      swapHalves('w', 'files:1')
+      separateFiles('w', 'files:1')
+      expect(dockNow('w').keys).toEqual(['files:2', 'files:1', 'changes'])
+    })
+
+    it('tách khi một nửa còn trống: chỉ còn một tab, kể cả khi đang chọn nửa trống', () => {
+      splitFiles('w', 'files:1')
+      expect(separateFiles('w', 'files:1')).toBeNull()
+      expect([files()['files:1'], dockNow('w').keys]).toEqual([{ rel: 'a.ts' }, ['files:1', 'files:2', 'changes']])
+    })
+
+    it('đóng: phím đóng tab chỉ đóng nửa đang chọn và mở lại được; "đóng tất cả" đóng cả cặp', async () => {
+      join()
+      await closePane('w', 'files:1')
+      expect([pair(), slots()]).toEqual([['b.ts', undefined, 0], [undefined, 'b.ts']])
+      reopenHalf()
+      expect([pair(), slots(), useDock.getState().closed]).toEqual([['a.ts', 'b.ts', 0], ['a.ts', 'b.ts'], null])
+      await closePanes('w', ['files:1'])
+      expect(dockNow('w').keys).toEqual(['changes'])
+    })
   })
 
   it('cây file của tab mở trống: giữ nguyên khi chọn file, bỏ thì theo lựa chọn chung', () => {

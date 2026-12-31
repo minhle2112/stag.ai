@@ -38,17 +38,27 @@ if (bus)
     if (!ask) {
       waiting.get(id)?.(answer)
       waiting.delete(id)
-    } else if (handler) bus.postMessage({ id, answer: await Promise.resolve(handler(ask)).catch(() => undefined) } satisfies Wire)
+      return
+    }
+    if (!handler) return
+    let done: unknown
+    try {
+      done = await handler(ask)
+    } catch (err) {
+      console.error('[pane]', ask.type, err)
+    }
+    bus.postMessage({ id, answer: done } satisfies Wire)
   }
 
-/** Nhờ cửa sổ chính; undefined = nó không trả lời hoặc làm không được. */
+/** Nhờ cửa sổ chính; undefined = nó không trả lời hoặc làm không được. `ask` chỉ được mang dữ liệu thuần: hàm, Range, phần tử trang không gửi qua cửa sổ khác được. */
 export function askMain(ask: MainAsk): Promise<unknown> {
   const id = crypto.randomUUID()
   if (ask.type !== 'deliver') window.stag.pane.focus('', null)
   return new Promise((done) => {
+    // Gửi trước: gói không gửi được thì báo lỗi ngay, không để lại lời chờ.
+    bus?.postMessage({ id, ask } satisfies Wire)
     waiting.set(id, done)
     setTimeout(() => waiting.delete(id) && done(undefined), WAIT_MS)
-    bus?.postMessage({ id, ask } satisfies Wire)
   })
 }
 

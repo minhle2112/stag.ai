@@ -7,9 +7,9 @@ directories:
   output: release
   buildResources: build
 
-# Chỉ mã đã build (out/) + package.json. electron-builder tự thêm node_modules của `dependencies`.
+# Chỉ mã đã build + package.json. Kể tên từng thư mục: out/ còn chứa các bản thử và dữ liệu của chúng. electron-builder tự thêm node_modules của `dependencies`.
 files:
-  - out/**
+  - out/{main,preload,renderer}/**
   - package.json
   # react, xterm, zustand đã được vite gộp vào out/renderer → không cần bản trong node_modules.
   # main chỉ require node-pty, @modelcontextprotocol/sdk, zod, sherpa-onnx-node (+ phụ thuộc của chúng).

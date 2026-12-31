@@ -27,14 +27,17 @@ export interface Fit {
   cap: number
 }
 
+/** Độ rộng một thẻ khi mức trần là `cap`. */
+export const partWidth = (w: number, cap: number): number => Math.max(Math.min(w, TAB_MIN), Math.min(w, cap))
+
 /**
  * Xếp tab vào một hàng, không cuộn: đủ chỗ thì đúng độ rộng tên; thiếu thì mọi tab dài co về cùng một mức; tới mức nhỏ nhất vẫn
- * thiếu thì các tab ngoài cùng vào menu. Tab đang xem luôn hiện.
+ * thiếu thì các tab ngoài cùng vào menu. Tab đang xem luôn hiện. Tab chia đôi là hai thẻ dính nhau: mỗi thẻ co như một tab.
  */
-export function fitTabs(natural: readonly number[], o: FitOptions): Fit {
+export function fitTabs(natural: ReadonlyArray<number | readonly number[]>, o: FitOptions): Fit {
   const n = natural.length
-  const min = (i: number): number => Math.min(natural[i], TAB_MIN)
-  const at = (i: number, cap: number): number => Math.max(min(i), Math.min(natural[i], cap))
+  const parts = natural.map((w) => (typeof w === 'number' ? [w] : w))
+  const at = (i: number, cap: number): number => parts[i].reduce((s, w) => s + partWidth(w, cap), 0)
   const sum = (a: number, b: number, cap: number): number => {
     let s = 0
     for (let i = a; i < b; i++) s += at(i, cap) + (i > a ? o.gap : 0)
@@ -58,7 +61,7 @@ export function fitTabs(natural: readonly number[], o: FitOptions): Fit {
     while (!o.stay && a > 0 && sum(a - 1, b, 0) <= room) a--
   }
   // Mức trần lớn nhất vẫn vừa.
-  let cap = Math.min(o.cap ?? Infinity, Math.max(0, ...natural.slice(a, b)))
+  let cap = Math.min(o.cap ?? Infinity, Math.max(0, ...parts.slice(a, b).flat()))
   if (sum(a, b, cap) > room) {
     let lo = 0
     while (cap - lo > 1) {

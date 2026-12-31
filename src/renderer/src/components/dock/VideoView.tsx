@@ -242,7 +242,7 @@ function Ask({
     rememberAsked(ws.id, agent.id)
     const picked = { text: t(box ? 'dock.video.quoteBox' : 'dock.video.quote', { time }), rel, at: time, picture: shotImage(shot.frame, box) }
     void deliver(ws, agent, picked, text, now)
-      .catch((): Delivered => 'failed')
+      .catch((err): Delivered => (console.error('[ask]', err), 'failed'))
       .then((how) => {
         busy.current = false
         onSent(text, how, agent.name)

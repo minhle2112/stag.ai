@@ -7,7 +7,7 @@ import { useT } from '../../i18n'
 import { useAgents } from '../../store/agents'
 import { useBrowser } from '../../store/browser'
 import { useChat } from '../../store/chat'
-import { halfOf, openType, panelsOf, paneType, sideOf, useDock, type PanelView } from '../../store/dock'
+import { halfOf, openType, panelsOf, paneType, sideOf, useDock, type PanelView, type Side } from '../../store/dock'
 import { useKeyLabel } from '../../store/hotkeys'
 import { BrowserPane } from '../BrowserPane'
 import { ComputerPane } from '../computer/ComputerPane'
@@ -17,7 +17,7 @@ import { ChangesPane } from './ChangesPane'
 import { FilesPane } from './FilesPane'
 import { PANE_TYPES } from './paneTypes'
 import { SidePane } from './SidePane'
-import { TabStrip, usePaneTypes, type TabView } from './TabStrip'
+import { TabStrip, usePaneTypes, type TabFace, type TabView } from './TabStrip'
 import { TerminalPane } from './TerminalPane'
 
 function webLabel(tab: BrowserTab, blank: string): string {
@@ -72,9 +72,13 @@ export function useTabView(ws: Workspace | undefined): (key: string) => TabView 
     }
     if (type === 'files') {
       const tab = files?.[key]
-      const rels = [tab?.rel, tab?.split?.rel].filter((r) => !!r) as string[]
-      const rel = halfOf(tab, sideOf(tab))?.rel ?? rels[0]
-      return rel ? { ...base, icon: tab?.split ? 'sr' : 'file', label: rel.split('/').pop()!, tip: rels.join('\n'), preview: tab?.preview } : base
+      const face = (side: Side): TabFace => {
+        const rel = halfOf(tab, side)?.rel
+        return rel ? { icon: 'file', label: rel.split('/').pop()!, tip: rel } : { icon: spec.icon, label: tab?.split ? t('dock.pickFile') : base.label }
+      }
+      if (!tab?.split) return { ...base, ...face(0), file: !!tab?.rel, preview: tab?.preview }
+      const halves = [face(0), face(1)] as const
+      return { ...base, icon: 'sr', label: halves.map((h) => h.label).join(' | '), halves, side: sideOf(tab), flip: !!tab.flip }
     }
     if (type === 'term') {
       const a = agents?.find((x) => `term:${x.id}` === key)

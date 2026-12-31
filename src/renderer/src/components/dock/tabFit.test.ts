@@ -38,6 +38,13 @@ describe('fitTabs', () => {
     expect(fitTabs([120, 120, 120, 120], o).from).toBeLessThan(2)
   })
 
+  it('tab chia đôi: hai thẻ dính nhau, mỗi thẻ co như một tab', () => {
+    expect(fitTabs([[90, 150], 60], { ...base, room: 400 }).widths).toEqual([240, 60])
+    const { widths, cap } = fitTabs([[200, 80], 200], { ...base, room: 402 })
+    expect(widths).toEqual([cap + 80, cap])
+    expect(fitTabs([[180, 180], 180], { ...base, room: 300 }).widths).toEqual([expect.any(Number), null])
+  })
+
   it('khung hẹp: chỉ còn tab đang xem, đủ tên; các tab khác vào menu', () => {
     expect(fitTabs([165, 165, 165], { ...base, active: 1, room: 250 }).widths).toEqual([null, 165, null])
   })

@@ -131,10 +131,12 @@ function Bar({
   }, [done, onClose])
 
   const goRef = useRef<(now: boolean) => void>(() => {})
+  /** Đã bấm gửi: thanh ở lại để báo kết quả dù vùng chọn vừa được bỏ, và bấm thêm lần nữa thì không gửi hai lần. */
+  const sending = useRef(false)
   const open = asking && !done
   useEffect(() => {
     const onSel = (): void => {
-      if (!open && !done && !found.alive()) onClose()
+      if (!open && !done && !sending.current && !found.alive()) onClose()
     }
     const onDown = (e: MouseEvent): void => {
       const at = e.target as Element
@@ -177,11 +179,12 @@ function Bar({
   }, [open, done, found, host, box, place, onClose])
 
   const go = (now: boolean): void => {
-    if (!agent) return
+    if (!agent || sending.current) return
+    sending.current = true
     const name = agent.name
     if (asking) rememberAsked(ws.id, agent.id)
     void deliver(ws, agent, found, text, now)
-      .catch((): Delivered => 'failed')
+      .catch((err): Delivered => (console.error('[ask]', err), 'failed'))
       .then((how) => {
         if (how === 'added' || how === 'sent') window.getSelection()?.removeAllRanges()
         setDone({ how, name })

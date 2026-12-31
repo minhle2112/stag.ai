@@ -36,6 +36,8 @@ export interface FileTab extends FileHalf {
   side?: Side
   /** Phần của nửa đầu (0…1), mặc định chia đều. */
   ratio?: number
+  /** Nửa đầu nằm ở ngăn 1 thay vì ngăn 0 (xem slotOf). */
+  flip?: boolean
   /** Cây file của riêng tab này: tab mở trống thì cây hiện sẵn và giữ nguyên sau khi chọn file. Vắng = theo lựa chọn chung. */
   tree?: boolean
   /** Tab xem tạm (chữ nghiêng): file bấm tiếp trong cây thay vào đúng tab này. */
@@ -46,6 +48,11 @@ export type Side = 0 | 1
 export const SPLIT_RATIO = { min: 0.2, max: 0.8 }
 export const sideOf = (t: FileTab | undefined): Side => (t?.split && t.side ? 1 : 0)
 export const halfOf = (t: FileTab | undefined, side: Side): FileHalf | undefined => (side ? t?.split : t)
+/**
+ * Ngăn chứa một nửa. Đổi chỗ, đóng hay ghép thêm nửa kia thì nửa còn lại đổi bên nhưng không đổi ngăn: nội dung của nó không phải
+ * dựng lại (chữ gõ dở, chỗ đang đọc, video đang phát còn nguyên).
+ */
+export const slotOf = (t: FileTab | undefined, side: Side): Side => ((t?.flip ? 1 - side : side) as Side)
 
 /** Khung nằm trong cửa sổ chính; khung khác là cửa sổ riêng. */
 export const SIDE = 'side'
@@ -173,6 +180,17 @@ interface DockStore {
   /** Khung bên đang phóng to; không lưu. */
   expanded: boolean
   setExpanded: (on: boolean) => void
+  /** Nửa vừa đóng, để mở lại khi lỡ tay; không lưu. */
+  closed: ClosedHalf | null
+}
+
+export interface ClosedHalf {
+  wsId: string
+  key: string
+  side: Side
+  half: FileHalf & { rel: string }
+  ratio?: number
+  at: number
 }
 
 const INFO_KEY = 'stag.info'
@@ -195,7 +213,8 @@ export const useDock = create<DockStore>((set) => ({
     }
   },
   expanded: false,
-  setExpanded: (expanded) => set({ expanded })
+  setExpanded: (expanded) => set({ expanded }),
+  closed: null
 }))
 
 function patch(wsId: string, fn: (d: DockWs) => Partial<DockWs>): void {
@@ -330,7 +349,7 @@ export function setFile(wsId: string, key: string, rel: string | null, line?: nu
   patchTab(wsId, key, (t) => {
     const half: FileHalf = { rel, ...(line ? { goto: { line, at: Date.now() } } : {}) }
     const at = side ?? sideOf(t)
-    if (!t.split) return { ...half, ...(t.tree ? { tree: true } : {}), ...(t.preview && rel ? { preview: true } : {}) }
+    if (!t.split) return { ...half, ...(t.tree ? { tree: true } : {}), ...(t.preview && rel ? { preview: true } : {}), ...(t.flip ? { flip: true } : {}) }
     const { goto: _old, ...rest } = t
     return at ? { ...t, split: half, side: 1 } : { ...rest, ...half, side: 0 }
   })
@@ -381,18 +400,87 @@ export function splitFiles(wsId: string, key: string): void {
   patchTab(wsId, key, (t) => (t.split ? t : { ...t, preview: undefined, split: { rel: null }, side: 1 }))
 }
 
+const bare = (h: FileHalf): FileHalf => ({ rel: h.rel, ...(h.goto ? { goto: h.goto } : {}) })
+
+/** Tab chỉ còn nửa `side`, vẫn ở ngăn cũ. */
+const only = (t: FileTab, side: Side): FileTab => ({ ...bare(halfOf(t, side)!), ...(slotOf(t, side) ? { flip: true } : {}) })
+
+/** Thêm nửa `half` vào bên `side` và chọn nửa `pick`; nửa đang có sang bên kia, vẫn ở ngăn cũ. */
+const withHalf = (t: FileTab, side: Side, half: FileHalf, pick: Side, ratio?: number): FileTab => {
+  const [mine, slot] = [bare(t), slotOf(t, 0)]
+  const flip = side ? slot === 1 : slot === 0
+  return { ...(side ? mine : bare(half)), split: side ? bare(half) : mine, side: pick, ...(ratio ? { ratio } : {}), ...(flip ? { flip: true } : {}) }
+}
+
 /** Đóng một nửa, nửa còn lại chiếm cả tab. */
 export function closeHalf(wsId: string, key: string, side: Side): void {
-  patchTab(wsId, key, (t) => (t.split ? (side ? { rel: t.rel, ...(t.goto ? { goto: t.goto } : {}) } : t.split) : t))
+  const t = useDock.getState().byWs[wsId]?.files[key]
+  if (!t?.split) return
+  const half = halfOf(t, side)
+  useDock.setState({ closed: half?.rel ? { wsId, key, side, half: { ...bare(half), rel: half.rel }, ratio: t.ratio, at: Date.now() } : null })
+  patchTab(wsId, key, (x) => only(x, side ? 0 : 1))
 }
 
 /** Mở lại nửa vừa đóng, đúng bên cũ; nửa còn lại giữ file đang xem. */
-export function reopenHalf(wsId: string, key: string, side: Side, half: FileHalf, ratio?: number): void {
+export function reopenHalf(): void {
+  const c = useDock.getState().closed
+  useDock.setState({ closed: null })
+  if (c) patchTab(c.wsId, c.key, (t) => (t.split ? t : withHalf(t, c.side, c.half, c.side, c.ratio)))
+}
+
+/** Đổi chỗ hai nửa; mỗi file giữ độ rộng của nó. */
+export function swapHalves(wsId: string, key: string): void {
   patchTab(wsId, key, (t) => {
-    if (t.split) return t
-    const other: FileHalf = { rel: t.rel, ...(t.goto ? { goto: t.goto } : {}) }
-    return { ...(side ? other : half), split: side ? half : other, side, ...(ratio ? { ratio } : {}) }
+    if (!t.split) return t
+    const { goto: _old, flip, ...rest } = t
+    return { ...rest, ...bare(t.split), split: bare(t), side: sideOf(t) ? 0 : 1, ...(t.ratio ? { ratio: 1 - t.ratio } : {}), ...(flip ? {} : { flip: true }) }
   })
+}
+
+/** Các tab một file khác ở cửa sổ này, theo thứ tự trên hàng tab (trừ file đang nằm sẵn trong tab `key`). */
+export function openTabs(wsId: string, key: string): Array<{ key: string; rel: string }> {
+  const files = useDock.getState().byWs[wsId]?.files ?? {}
+  const mine = [files[key]?.rel, files[key]?.split?.rel].map((x) => x?.toLowerCase())
+  return dockNow(wsId).keys.flatMap((k) => {
+    const rel = k === key || paneType(k) !== 'files' || files[k]?.split ? null : files[k]?.rel
+    return rel && !mine.includes(rel.toLowerCase()) ? [{ key: k, rel }] : []
+  })
+}
+
+/** Dời tab file `other` vào nửa `side` của tab chia đôi `key`, thay chỗ thứ đang ở đó. */
+export function moveToHalf(wsId: string, key: string, side: Side, other: string): void {
+  const files = useDock.getState().byWs[wsId]?.files ?? {}
+  const half = files[other]
+  if (key === other || !files[key]?.split || !half || half.split) return
+  patch(wsId, (d) => {
+    const { [other]: _gone, ...rest } = d.files
+    const { goto: _old, ...t } = d.files[key]
+    return {
+      files: { ...rest, [key]: side ? { ...d.files[key], split: bare(half), side: 1 } : { ...t, ...bare(half), side: 0 } },
+      panels: editPanels(wsId, (ps) => ps.map((p) => ({ ...p, order: p.order.filter((k) => k !== other) })))
+    }
+  })
+}
+
+/**
+ * Tách hai nửa thành hai tab cạnh nhau. Nửa đang chọn giữ tab này, nửa kia sang tab mới (trả về mã). Nửa trống, hoặc hai nửa cùng
+ * một file, thì chỉ còn một tab.
+ */
+export function separateFiles(wsId: string, key: string): string | null {
+  const t = useDock.getState().byWs[wsId]?.files[key]
+  if (!t?.split) return null
+  const stay = !halfOf(t, sideOf(t))?.rel ? (sideOf(t) ? 0 : 1) : sideOf(t)
+  const other = halfOf(t, stay ? 0 : 1)!
+  if (!other.rel || other.rel.toLowerCase() === halfOf(t, stay)?.rel?.toLowerCase()) {
+    patchTab(wsId, key, (x) => only(x, stay))
+    return null
+  }
+  const fresh = newFilesKey(allKeys(wsId))
+  patch(wsId, (d) => ({
+    files: { ...d.files, [key]: only(t, stay), [fresh]: bare(other) },
+    panels: editPanels(wsId, (ps) => ps.map((p) => ({ ...p, order: p.order.flatMap((k) => (k !== key ? [k] : stay ? [fresh, key] : [key, fresh])) })))
+  }))
+  return fresh
 }
 
 export function selectHalf(wsId: string, key: string, side: Side): void {
@@ -530,7 +618,7 @@ export async function closeWindow(wsId: string, id: string): Promise<boolean> {
   const w = useAgents.getState().byWs[wsId]
   const names = keys.filter((k) => k.startsWith('term:') && w?.running[k.slice(5)]).map((k) => w?.agents.find((a) => a.id === k.slice(5))?.name ?? '')
   if (names.length && !window.confirm(t('dock.closeWindowAsk', { names: names.join(', ') }))) return false
-  for (const k of keys) if (!(await closePane(wsId, k, true))) return false
+  for (const k of keys) if (!(await removePane(wsId, k, true))) return false
   return true
 }
 
@@ -564,7 +652,7 @@ export function popIn(wsId: string, id: string, show = false, key?: string): voi
 }
 
 /** Đóng một tab: web đóng trang, terminal tắt và bỏ hẳn (shell đang chạy thì hỏi trước). Đang xem tab đó thì chuyển sang tab cạnh nó. Trả về false nếu người dùng không cho đóng. */
-export async function closePane(wsId: string, key: string, asked = false): Promise<boolean> {
+async function removePane(wsId: string, key: string, asked = false): Promise<boolean> {
   const at = panelsNow(wsId).find((v) => v.keys.includes(key))
   if (!at) return true
   const i = at.keys.indexOf(key)
@@ -595,7 +683,15 @@ export async function closePane(wsId: string, key: string, asked = false): Promi
   return true
 }
 
+/** Đóng tab như người dùng thấy: tab chia đôi hiện thành hai thẻ, nên chỉ đóng nửa đang chọn. */
+export async function closePane(wsId: string, key: string): Promise<boolean> {
+  const t = useDock.getState().byWs[wsId]?.files[key]
+  if (!t?.split) return removePane(wsId, key)
+  closeHalf(wsId, key, sideOf(t))
+  return true
+}
+
 /** Đóng nhiều tab lần lượt; người dùng từ chối một tab thì dừng ở đó. */
 export async function closePanes(wsId: string, keys: readonly string[]): Promise<void> {
-  for (const k of keys) if (!(await closePane(wsId, k))) return
+  for (const k of keys) if (!(await removePane(wsId, k))) return
 }

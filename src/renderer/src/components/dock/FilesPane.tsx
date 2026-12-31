@@ -1,13 +1,13 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Workspace } from '@shared/types'
 import { useT } from '../../i18n'
-import { closeHalf, halfOf, keepTab, pickFile, reopenHalf, selectHalf, type FileHalf, setFile, setFileTree, setSplitRatio, sideOf, splitFiles, SPLIT_RATIO, useDock, type Side } from '../../store/dock'
+import { halfOf, keepTab, openTabs, pickFile, reopenHalf, selectHalf, setFile, setFileTree, setSplitRatio, sideOf, slotOf, SPLIT_RATIO, swapHalves, useDock, type Side } from '../../store/dock'
 import { hotkeyOf, useKeyTip } from '../../store/hotkeys'
 import { useUi } from '../../store/ui'
 import { dragWith, Popover } from '../canvas/frame'
 import { SelectionAsk } from '../ask/SelectionAsk'
 import { carryMap } from '../../store/carry'
-import { FindBar, moveFind, type FindAsk } from '../find/FindBar'
+import { FindBar, type FindAsk } from '../find/FindBar'
 import { useFindKey } from '../find/findKey'
 import { previewKind } from '../preview/stacks'
 import { Icon, type IconName } from '../Icon'
@@ -15,8 +15,12 @@ import { IconButton } from '../shell/IconButton'
 import { useSlide } from '../shell/useSlide'
 import { SaveBadge, type EditorStatus } from '../vault/SourceEditor'
 import { collapseAll, FileTree, useHasOpen } from './FileTree'
-import { canEdit, FileView, focusScroller, hasSource, movePlace } from './FileView'
+import { canEdit, FileView, focusScroller, hasSource } from './FileView'
+import { HalfPicker } from './HalfPicker'
 import { Outline, type OutlineInfo } from './Outline'
+import { fillHalf, finds, modes, slotId, type Mode } from './splitView'
+import { startSwapDrag } from './swapDrag'
+import { useSwapMotion } from './swapMotion'
 
 const TREE_KEY = 'stag.files.tree'
 const OUTLINE_KEY = 'stag.files.outline'
@@ -39,19 +43,11 @@ function save(key: string, value: string): void {
   }
 }
 
-type Mode = 'view' | 'edit'
-
-/** Người dùng chọn xem / sửa, theo tab (khung bên tháo tab ra khi chuyển tab). */
-const modes = new Map<string, { of: string; mode: Mode }>()
 /** Nút cây file bấm lúc đang chia đôi, theo tab; chưa bấm thì cây chỉ hiện khi còn nửa trống. */
 const splitTrees = new Map<string, boolean>()
-/** Thanh tìm đang mở, theo nửa tab. */
-const finds = new Map<string, FindAsk>()
-carryMap('modes', modes)
 carryMap('splitTrees', splitTrees)
 /** Lời báo "Đã đóng… · Mở lại" hiện chừng này. */
 const REOPEN_MS = 7000
-
 
 /** Một tab Files của khung bên: nội dung file bên trái (chia đôi được để xem hai file), cây file bên phải. */
 export function FilesPane({ ws, tabKey, base }: { ws: Workspace; tabKey: string; base: string }): React.JSX.Element {
@@ -85,7 +81,9 @@ function Pane({ ws, tabKey, base }: { ws: Workspace; tabKey: string; base: strin
   // Khung hẹp: mặc định hiện cây khi chưa có file; bấm nút thì theo nút, tới khi đổi file.
   const [over, setOver] = useState<{ rel: string | null; show: boolean } | null>(null)
   const autoTree = split && !splitTrees.has(tabId)
-  const tree = narrow ? (over && over.rel === rel ? over.show : !rel) : !split ? (tab?.tree ?? (!rel || wideTree)) : (splitTrees.get(tabId) ?? (!tab?.rel || !tab.split?.rel))
+  // Nửa trống có danh sách file đang mở: cây không phủ lên nó.
+  const listed = useDock(() => split && !rel && openTabs(ws.id, tabKey).length > 0)
+  const tree = narrow ? (over && over.rel === rel ? over.show : !rel && !listed) : !split ? (tab?.tree ?? (!rel || wideTree)) : (splitTrees.get(tabId) ?? (!tab?.rel || !tab.split?.rel))
   const toggleTree = (): void => {
     if (narrow) return setOver({ rel, show: !tree })
     if (split) {
@@ -140,17 +138,19 @@ function Pane({ ws, tabKey, base }: { ws: Workspace; tabKey: string; base: strin
     // Mở tới một dòng (tìm nội dung, hội thoại): Markdown cuộn được tới đó ngay ở bản hiển thị, HTML / CSV / SVG thì vào Sửa.
     const byLine = !!file && hasSource(file) && previewKind(file) !== 'markdown'
     const of = `${file}|${h?.goto?.at ?? ''}`
-    const saved = modes.get(halfId(tabId, i))
+    const slot = slotOf(tab, i)
+    const id = slotId(tabId, slot)
+    const saved = modes.get(id)
     const mode: Mode = saved?.of === of ? saved.mode : byLine && h?.goto ? 'edit' : 'view'
-    return { side: i, rel: file, goto: h?.goto, of, mode, editable: !!file && canEdit(file), status: statuses[i] }
+    return { side: i, slot, id, rel: file, goto: h?.goto, of, mode, editable: !!file && canEdit(file), status: statuses[slot] }
   }
   const halves = split ? [halfAt(0), halfAt(1)] : [halfAt(0)]
   const setMode = (h: HalfState, m: Mode): void => {
-    modes.set(halfId(tabId, h.side), { of: h.of, mode: m })
+    modes.set(h.id, { of: h.of, mode: m })
     setSeek(null)
     // Cùng một file ở hai nửa: chỉ một nửa được sửa, không thì hai bên tranh nhau lưu.
     const other = halves[h.side ? 0 : 1]
-    if (m === 'edit' && other?.mode === 'edit' && other.rel === h.rel) modes.set(halfId(tabId, other.side), { of: other.of, mode: 'view' })
+    if (m === 'edit' && other?.mode === 'edit' && other.rel === h.rel) modes.set(other.id, { of: other.of, mode: 'view' })
     redraw((n) => n + 1)
   }
   // Bắt đầu sửa thì tab xem tạm thành tab giữ.
@@ -162,71 +162,44 @@ function Pane({ ws, tabKey, base }: { ws: Workspace; tabKey: string; base: strin
   // Cột cấu trúc: nội dung đủ rộng thì theo lựa chọn chung (nhớ lại), hẹp thì mở phủ lên cho tới khi chọn xong.
   const [outlines, setOutlines] = useState<[OutlineInfo | null, OutlineInfo | null]>([null, null])
   const [wideOutline, setWideOutline] = useState(() => localStorage.getItem(OUTLINE_KEY) === '1')
-  const [overOutline, setOverOutline] = useState<{ side: Side; rel: string } | null>(null)
-  const [seek, setSeek] = useState<{ side: Side; rel: string; line: number; at: number } | null>(null)
+  const [overOutline, setOverOutline] = useState<{ slot: Side; rel: string } | null>(null)
+  const [seek, setSeek] = useState<{ slot: Side; rel: string; line: number; at: number } | null>(null)
   const outlineAt = (h: HalfState): { info: OutlineInfo; over: boolean; shown: boolean } | null => {
-    const info = outlines[h.side]
+    const info = outlines[h.slot]
     if (!h.rel || info?.rel !== h.rel || !info.symbols.length) return null
     const area = paneWidth - (tree && !narrow ? treeWidth : 0)
     const over = area * (split && !stacked ? (h.side ? 1 - ratio : ratio) : 1) < OUTLINE_MIN
-    return { info, over, shown: over ? overOutline?.side === h.side && overOutline.rel === h.rel : wideOutline }
+    return { info, over, shown: over ? overOutline?.slot === h.slot && overOutline.rel === h.rel : wideOutline }
   }
   const showOutline = (h: HalfState, over: boolean, show: boolean): void => {
-    if (over) return setOverOutline(show && h.rel ? { side: h.side, rel: h.rel } : null)
+    if (over) return setOverOutline(show && h.rel ? { slot: h.slot, rel: h.rel } : null)
     save(OUTLINE_KEY, show ? '1' : '0')
     setWideOutline(show)
   }
-  const setOutline = (side: Side, rel: string, symbols: OutlineInfo['symbols'], lines: number): void =>
+  const setOutline = (slot: Side, rel: string, symbols: OutlineInfo['symbols'], lines: number): void =>
     setOutlines((x) => {
       const next: typeof x = [x[0], x[1]]
-      next[side] = { rel, symbols, lines }
+      next[slot] = { rel, symbols, lines }
       return next
     })
   // Nửa vừa đóng, để mở lại khi lỡ tay.
-  const [closed, setClosed] = useState<{ side: Side; half: FileHalf & { rel: string }; mode?: { of: string; mode: Mode }; ratio?: number } | null>(null)
+  const closed = useDock((s) => (s.closed?.wsId === ws.id && s.closed.key === tabKey ? s.closed : null))
   useEffect(() => {
     if (!closed) return
-    const timer = setTimeout(() => setClosed(null), REOPEN_MS)
+    const timer = setTimeout(() => useDock.setState((s) => (s.closed === closed ? { closed: null } : s)), closed.at + REOPEN_MS - Date.now())
     return () => clearTimeout(timer)
   }, [closed])
-  /** Nửa còn lại đổi chỗ (nửa đầu ↔ nửa sau): mang theo cách xem, chỗ đang đọc và thanh tìm của nó. */
-  const carry = (from: Side, to: Side, r: string | null | undefined): void => {
-    const [a, b] = [halfId(tabId, from), halfId(tabId, to)]
-    const move = <T,>(map: Map<string, T>): void => {
-      const v = map.get(a)
-      map.delete(a)
-      if (v) map.set(b, v)
-      else map.delete(b)
-    }
-    move(modes)
-    move(finds)
-    moveFind(a, b)
-    if (r) movePlace(ws.id, viewKey(tabKey, from), viewKey(tabKey, to), r)
-  }
-  const close = (i: Side): void => {
-    const half = halfOf(tab, i)
-    setClosed(half?.rel ? { side: i, half: { ...half, rel: half.rel }, mode: modes.get(halfId(tabId, i)), ratio: tab?.ratio } : null)
-    if (i) {
-      modes.delete(halfId(tabId, 1))
-      finds.delete(halfId(tabId, 1))
-    } else carry(1, 0, tab?.split?.rel)
+  // Còn một file: ngăn trống không giữ gì cho lần chia sau.
+  const spare = slotId(tabId, slotOf(tab, 1))
+  useEffect(() => {
+    if (split) return
+    finds.delete(spare)
     splitTrees.delete(tabId)
-    closeHalf(ws.id, tabKey, i)
-  }
-  const reopen = (): void => {
-    if (!closed || split) return
-    if (!closed.side) carry(0, 1, tab?.rel)
-    if (closed.mode) modes.set(halfId(tabId, closed.side), closed.mode)
-    // Cây file không tự hiện: cả hai nửa đều có file.
-    splitTrees.delete(tabId)
-    // `goto` cũ đã nhảy rồi: về chỗ đang đọc, không nhảy lại.
-    reopenHalf(ws.id, tabKey, closed.side, closed.half, closed.ratio)
-    setClosed(null)
-  }
+  }, [split, spare, tabId])
 
-  const setFind = (i: Side, ask: FindAsk | null): void => {
-    if (ask) finds.set(halfId(tabId, i), ask)
-    else finds.delete(halfId(tabId, i))
+  const setFind = (id: string, ask: FindAsk | null): void => {
+    if (ask) finds.set(id, ask)
+    else finds.delete(id)
     redraw((n) => n + 1)
   }
   /** Bản đang xem tìm được chữ (HTML, bảng tính… thì phải sang Sửa). */
@@ -234,11 +207,12 @@ function Pane({ ws, tabKey, base }: { ws: Workspace; tabKey: string; base: strin
   useFindKey(root, (replace) => {
     const h = halves[split ? side : 0]
     if (!searchable(h) && !h.editable) return false
-    setFind(h.side, { n: Date.now(), replace: replace && h.mode === 'edit' })
+    setFind(h.id, { n: Date.now(), replace: replace && h.mode === 'edit' })
     return true
   })
 
   const area = useRef<HTMLDivElement>(null)
+  useSwapMotion(area, !!tab?.flip, split, stacked)
   const ratio = tab?.ratio ?? 0.5
   const dragSplit = (e: React.MouseEvent): void => {
     const box = area.current
@@ -263,12 +237,21 @@ function Pane({ ws, tabKey, base }: { ws: Workspace; tabKey: string; base: strin
     focusScroller(document.activeElement)
   }, [tree])
 
+  /** Bấm vào nửa nào là chọn nửa đó, trừ nút của cả tab (chúng chỉ đứng nhờ trên thanh của một nửa). */
+  const choose = (e: React.SyntheticEvent, i: Side): void => {
+    if (!(e.target as Element).closest('[data-pane-tools]')) selectHalf(ws.id, tabKey, i)
+  }
+
   const pick = (r: string, line?: number): void => {
     refocus.current = narrow && !!treeBox.current?.contains(document.activeElement)
     setOver(null)
     // Tab mở trống: cây đang hiện để chọn file thì cứ để đó, chọn tiếp file khác được.
     if (!rel && !split && !narrow) setFileTree(ws.id, tabKey, true)
-    if (r !== rel || line) pickFile(ws.id, tabKey, r, line)
+    if (r === rel && !line) return
+    // Đang chia đôi mà file có tab riêng: dời tab đó vào, không mở nó ở hai nơi.
+    const open = split && r !== rel ? openTabs(ws.id, tabKey).find((x) => x.rel.toLowerCase() === r.toLowerCase()) : undefined
+    if (open) fillHalf(ws.id, tabKey, open.key)
+    if (!open || line) pickFile(ws.id, tabKey, r, line)
   }
 
   /** Cụm nút của một file: trạng thái lưu, xem / sửa, cột cấu trúc. */
@@ -296,18 +279,17 @@ function Pane({ ws, tabKey, base }: { ws: Workspace; tabKey: string; base: strin
     if (!o?.shown) return null
     const close = (): void => showOutline(h, o.over, false)
     const pick = (line: number): void => {
-      setSeek({ side: h.side, rel: h.rel!, line, at: Date.now() })
+      setSeek({ slot: h.slot, rel: h.rel!, line, at: Date.now() })
       if (o.over) close()
     }
     return <Outline info={o.info} over={o.over} onClose={close} onPick={pick} />
   }
-  /** Nút của cả tab: chia đôi, cây file. */
+  /** Nút của cả tab: cây file. */
   const paneTools = (
-    <>
-      {(rel || split) && <IconButton big icon="sr" tip={split ? t('files.unsplit') : t('files.split')} on={split} onClick={() => (split ? close(side ? 0 : 1) : (splitTrees.delete(tabId), splitFiles(ws.id, tabKey)))} />}
+    <span data-pane-tools className="contents">
       {tree && <IconButton big icon="foldall" disabled={!hasOpen} tip={t('files.collapse')} onClick={() => collapseAll(ws.id, base)} />}
       <IconButton big icon="list" tip={keyTip(tree ? t('files.hideTree') : t('files.showTree'), 'fileTree')} on={tree} onClick={toggleTree} />
-    </>
+    </span>
   )
 
   return (
@@ -321,11 +303,14 @@ function Pane({ ws, tabKey, base }: { ws: Workspace; tabKey: string; base: strin
         </div>
       )}
       <div className="relative flex min-h-0 flex-1">
-        <div ref={area} inert={narrow && tree} className={`flex min-w-0 flex-1 ${stacked ? 'flex-col' : ''}`}>
-          {halves.map((h) => (
-            <Fragment key={h.side}>
+        <div ref={area} inert={narrow && tree} className={`flex min-w-0 flex-1 overflow-clip ${stacked ? 'flex-col' : ''}`}>
+          {/* Xếp theo ngăn, đứng trước hay sau là do CSS `order`: đổi chỗ hai nửa không dựng lại hay dời nội dung. */}
+          {[...halves].sort((a, b) => a.slot - b.slot).map((h) => (
+            <Fragment key={h.slot}>
               {h.side === 1 && (
                 <div
+                  data-swap="bar"
+                  style={{ order: 1 }}
                   role="separator"
                   aria-orientation={stacked ? 'horizontal' : 'vertical'}
                   aria-label={t('files.resize')}
@@ -348,27 +333,32 @@ function Pane({ ws, tabKey, base }: { ws: Workspace; tabKey: string; base: strin
                 </div>
               )}
               <section
+                data-swap={h.side}
+                data-on={h.side === side ? '' : undefined}
                 aria-label={h.rel ?? t('files.empty')}
-                onPointerDownCapture={() => selectHalf(ws.id, tabKey, h.side)}
-                onFocusCapture={() => selectHalf(ws.id, tabKey, h.side)}
-                style={split ? { flex: `${h.side ? 1 - ratio : ratio} 1 0px` } : undefined}
-                className={`relative flex flex-col ${split ? (stacked ? 'min-h-[110px] min-w-0' : 'min-h-0 min-w-[190px]') : 'min-h-0 min-w-0 flex-1'}`}
+                onPointerDownCapture={(e) => choose(e, h.side)}
+                onFocusCapture={(e) => choose(e, h.side)}
+                style={split ? { flex: `${h.side ? 1 - ratio : ratio} 1 0px`, order: h.side * 2 } : undefined}
+                className={`relative flex flex-col bg-bg ${split ? (stacked ? 'min-h-[110px] min-w-0' : 'min-h-0 min-w-[190px]') : 'min-h-0 min-w-0 flex-1'}`}
               >
                 {split && (
-                  <div className={`flex h-9 shrink-0 items-center gap-0.5 border-b border-line pr-2 pl-3 ${h.side === side ? 'shadow-[inset_0_2px_0_var(--color-accent)]' : ''}`}>
-                    <HalfName rel={h.rel} onClose={() => close(h.side)} />
+                  <div
+                    onPointerDown={(e) => area.current && startSwapDrag(e, area.current, h.side, { vertical: stacked, onStart: () => {}, onSwap: () => swapHalves(ws.id, tabKey) })}
+                    className={`flex h-9 shrink-0 cursor-grab items-center gap-0.5 border-b border-line pr-2 pl-3 ${h.side === side ? 'shadow-[inset_0_2px_0_var(--color-accent)]' : ''}`}
+                  >
+                    <span data-tip={t('dock.swapDrag')} className="h-full flex-1" />
                     {fileTools(h)}
                     {h.side === (stacked ? 0 : 1) && paneTools}
                     {h.rel && <MoreMenu ws={ws} rel={h.rel} />}
                   </div>
                 )}
-                {h.rel && finds.has(halfId(tabId, h.side)) && (
+                {h.rel && finds.has(h.id) && (
                   <FindBar
-                    key={halfId(tabId, h.side)}
-                    id={halfId(tabId, h.side)}
+                    key={h.id}
+                    id={h.id}
                     name={h.rel.split('/').pop()!}
-                    ask={finds.get(halfId(tabId, h.side))!}
-                    onClose={() => setFind(h.side, null)}
+                    ask={finds.get(h.id)!}
+                    onClose={() => setFind(h.id, null)}
                     blocked={
                       searchable(h) ? undefined : (
                         <>
@@ -397,19 +387,21 @@ function Pane({ ws, tabKey, base }: { ws: Workspace; tabKey: string; base: strin
                       <FileView
                         key={h.rel}
                         ws={ws}
-                        tabKey={viewKey(tabKey, h.side)}
+                        tabKey={slotId(tabKey, h.slot)}
                         rel={h.rel}
                         editing={h.editable && h.mode === 'edit'}
                         goto={h.goto}
-                        seek={seek?.side === h.side && seek.rel === h.rel ? seek : undefined}
-                        onOutline={(symbols, lines) => setOutline(h.side, h.rel!, symbols, lines)}
+                        seek={seek?.slot === h.slot && seek.rel === h.rel ? seek : undefined}
+                        onOutline={(symbols, lines) => setOutline(h.slot, h.rel!, symbols, lines)}
                         onOpen={(r) => setFile(ws.id, tabKey, r, undefined, h.side)}
-                        onStatus={setStatus[h.side]}
+                        onStatus={setStatus[h.slot]}
                       />
+                    ) : split ? (
+                      <HalfPicker ws={ws} tabKey={tabKey} onTree={tree ? null : toggleTree} onDone={() => requestAnimationFrame(() => content.current?.focus({ preventScroll: true }))} />
                     ) : (
                       <div className="flex h-full flex-col items-center justify-center gap-2.5 p-6 text-center text-[13px] text-dim">
                         <Icon name="folder" size={22} />
-                        {split ? t('files.pickHalf') : t('files.empty')}
+                        {t('files.empty')}
                       </div>
                     )}
                   </div>
@@ -422,7 +414,7 @@ function Pane({ ws, tabKey, base }: { ws: Workspace; tabKey: string; base: strin
         {closed && !split && (
           <div role="status" className="absolute bottom-4 left-1/2 z-20 flex max-w-[90%] -translate-x-1/2 items-center gap-2 rounded-full border border-line-2 bg-pop py-1.5 pr-2 pl-3.5 text-[12.5px] text-fg shadow-pop">
             <span className="min-w-0 truncate">{t('files.closedHalf', { name: closed.half.rel.split('/').pop()! })}</span>
-            <button type="button" onClick={reopen} className="shrink-0 rounded-full px-2 py-0.5 font-medium text-accent-text hover:bg-panel-3">
+            <button type="button" onClick={reopenHalf} className="shrink-0 rounded-full px-2 py-0.5 font-medium text-accent-text hover:bg-panel-3">
               {t('files.reopen')}
             </button>
           </div>
@@ -459,12 +451,11 @@ function Pane({ ws, tabKey, base }: { ws: Workspace; tabKey: string; base: strin
   )
 }
 
-const halfId = (tabId: string, side: Side): string => (side ? `${tabId}|2` : tabId)
-/** Mã của từng nửa trong FileView (chỗ đang đọc nhớ theo mã này). */
-const viewKey = (tabKey: string, side: Side): string => (side ? `${tabKey}/2` : tabKey)
-
 interface HalfState {
   side: Side
+  /** Ngăn chứa nửa này và mã của ngăn (xem slotOf). */
+  slot: Side
+  id: string
   rel: string | null
   goto: { line: number; at: number } | undefined
   /** File + lần nhảy dòng: đổi thì cách xem đã chọn không còn hiệu lực. */
@@ -472,22 +463,6 @@ interface HalfState {
   mode: Mode
   editable: boolean
   status: EditorStatus | null
-}
-
-/**
- * Tên file ở đầu mỗi nửa: chỗ hẹp nên chỉ tên, đường dẫn hiện khi rê chuột. Nút đóng nửa đứng ngay sau tên, xa góc phải: ở góc
- * đó, ngay bên dưới, là nút đóng thanh tìm.
- */
-function HalfName({ rel, onClose }: { rel: string | null; onClose: () => void }): React.JSX.Element {
-  const t = useT()
-  return (
-    <div className="flex min-w-0 flex-1 items-center gap-1 pr-2">
-      <span data-tip={rel ?? undefined} className="min-w-0 truncate text-[13px] text-fg">
-        {rel?.split('/').pop()}
-      </span>
-      <IconButton icon="x" size="s" tip={t('files.closeHalf')} onClick={onClose} />
-    </div>
-  )
 }
 
 /** Xem · mã nguồn · sửa: một cụm nút, cái đang chọn nổi lên. */

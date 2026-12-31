@@ -3,7 +3,7 @@ import { computerToolsOn } from '@shared/settings'
 import { useT } from '../../i18n'
 import { useBrowser } from '../../store/browser'
 import { PANE } from '../../paneWindow'
-import { closePane, closePanes, dropTab, goBack, keepTab, movePane, openPane, openType, popOut } from '../../store/dock'
+import { closeHalf, closePane, closePanes, dropTab, goBack, keepTab, movePane, openPane, openType, popOut, selectHalf, swapHalves, type Side } from '../../store/dock'
 import { useKeyLabel } from '../../store/hotkeys'
 import { useSettings } from '../../store/settings'
 import { useUi } from '../../store/ui'
@@ -13,14 +13,28 @@ import { RenameAgentDialog } from '../RenameAgentDialog'
 import { IconButton } from '../shell/IconButton'
 import { SLIDE_EASE, SLIDE_MS } from '../shell/useSlide'
 import { PANE_TYPES } from './paneTypes'
-import { startTabDrag } from './tabDrag'
-import { fitTabs } from './tabFit'
+import { separate, splitTab } from './splitView'
+import { startSwapDrag } from './swapDrag'
+import { useSwapMotion } from './swapMotion'
+import { startTabDrag, TEAR_Y, type DragStart } from './tabDrag'
+import { fitTabs, partWidth } from './tabFit'
 
-export interface TabView {
-  key: string
+/** Phần nhìn thấy của một thẻ. */
+export interface TabFace {
   icon: IconName
   label: string
   tip?: string
+}
+
+export interface TabView extends TabFace {
+  key: string
+  /** Tab một file, đã có file. */
+  file?: boolean
+  /** Tab file chia đôi: hai thẻ dính nhau, `side` = nửa đang chọn. */
+  halves?: readonly [TabFace, TabFace]
+  side?: Side
+  /** Đổi mỗi lần hai nửa đổi chỗ (xem slotOf). */
+  flip?: boolean
   busy?: boolean
   /** Agent đang điều khiển trang này. */
   driven?: boolean
@@ -32,6 +46,11 @@ export interface TabView {
 const GAP = 2
 const CHROME = 62
 const TAB_MAX = 220
+/** Tab chia đôi hẹp hơn mức này thì hai thẻ chỉ còn tên. */
+const PAIR_TIGHT = 200
+/** Kéo một thẻ của tab chia đôi: ra ngoài cặp quá chừng này (về phía thẻ kia / phía ngược lại) thì cả cặp đi. */
+const PAIR_PAST = 40
+const PAIR_BACK = 8
 /** Nút "+" và nút phóng to, gồm khoảng cách. Khoảng trống luôn chừa lại để nắm kéo cửa sổ. */
 const ADD_W = 28
 const SPACE = 24
@@ -39,7 +58,7 @@ const SPACE = 24
 const measured = new Map<string, number>()
 let pen: CanvasRenderingContext2D | null = null
 /** Độ rộng tab khi hiện đủ tên. */
-function naturalWidth(tab: TabView): number {
+function naturalWidth(tab: TabFace & { preview?: boolean }): number {
   const id = `${tab.preview ? 'i' : ''}|${tab.label}`
   let w = measured.get(id)
   if (w === undefined) {
@@ -105,7 +124,7 @@ export function TabStrip({
 
   /** Vừa đóng tab bằng chuột: tab kế tiếp giữ đúng độ rộng của tab đã đóng tới khi chuột rời hàng, nút × vẫn nằm dưới chuột. */
   const [hold, setHold] = useState<{ cap: number; closed: string; next?: string; width: number } | null>(null)
-  const [menu, setMenu] = useState<{ key: string; at: { x: number; y: number } } | null>(null)
+  const [menu, setMenu] = useState<{ key: string; side?: Side; at: { x: number; y: number } } | null>(null)
   const [more, setMore] = useState(false)
   const moreBtn = useRef<HTMLSpanElement>(null)
   /** Terminal đang đổi tên. */
@@ -116,7 +135,7 @@ export function TabStrip({
   const from = useRef(0)
   const room = Math.max(0, width - padLeft - padRight - ADD_W - (children ? ADD_W : 0) - SPACE)
   const fit = fitTabs(
-    tabs.map((x) => (hold && hold.next === x.key && !keys.includes(hold.closed) ? hold.width : naturalWidth(x))),
+    tabs.map((x) => (hold && hold.next === x.key && !keys.includes(hold.closed) ? hold.width : x.halves ? x.halves.map(naturalWidth) : naturalWidth(x))),
     { room, gap: GAP, active: at, from: from.current, cap: hold?.cap, stay: !!hold }
   )
   const shown = tabs.flatMap((view, i) => (fit.widths[i] === null ? [] : [{ view, width: fit.widths[i], i }]))
@@ -136,7 +155,7 @@ export function TabStrip({
 
   const box = (): DOMRect => row.current!.closest('[data-dock]')!.getBoundingClientRect()
   const setResizing = useBrowser((s) => s.setResizing)
-  const drag = (e: React.PointerEvent<HTMLElement>, key: string): void => {
+  const drag = (e: DragStart, key: string): void => {
     if (!list.current) return
     startTabDrag(e, list.current, {
       onStart: () => {
@@ -151,6 +170,24 @@ export function TabStrip({
     })
   }
 
+  /** Kéo một thẻ của tab chia đôi: qua thẻ kia thì đổi chỗ hai nửa, ra khỏi cặp thì kéo cả cặp. */
+  const dragHalf = (e: React.PointerEvent<HTMLElement>, key: string, side: Side): void => {
+    const pair = e.currentTarget
+    const from: DragStart = { button: e.button, target: e.target, currentTarget: pair, clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId }
+    startSwapDrag(e, pair, side, {
+      onStart: () => select(key, side),
+      onSwap: () => swapHalves(wsId, key),
+      onLeave: (ev, inward, past, started) => {
+        const [ahead, behind] = side ? [pair.previousElementSibling, pair.nextElementSibling] : [pair.nextElementSibling, pair.previousElementSibling]
+        const r = row.current!.getBoundingClientRect()
+        const torn = ev.clientY < r.top - TEAR_Y || ev.clientY > r.bottom + TEAR_Y
+        if (!torn && !(ahead && past > PAIR_PAST) && !(behind && inward < -(started ? PAIR_BACK : 0))) return false
+        drag(started ? { ...from, clientX: ev.clientX, clientY: ev.clientY } : from, key)
+        return true
+      }
+    })
+  }
+
   const close = (key: string, w: number): void => {
     // Đặt trước khi tab biến mất: vẽ lại một lần không có mức giữ là các tab đã dồn chỗ.
     setHold({ cap: fit.cap, closed: key, next: keys[keys.indexOf(key) + 1], width: w })
@@ -159,15 +196,23 @@ export function TabStrip({
 
   const rename = (key: string): void => (key.startsWith('term:') ? setRenaming(key.slice(5)) : keepTab(wsId, key))
 
+  const select = (key: string, side?: Side): void => {
+    if (side !== undefined) selectHalf(wsId, key, side)
+    openPane(wsId, key)
+  }
+
   /** ←/→ chuyển tab khi con trỏ đang ở dải tab; thêm Ctrl thì dời tab. */
   const onKeys = (e: React.KeyboardEvent): void => {
     const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
     if (!step || at < 0) return
     e.preventDefault()
     if (e.ctrlKey) return movePane(wsId, active!, at + step)
-    const next = keys[(at + step + keys.length) % keys.length]
-    openPane(wsId, next)
-    requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(next)}"]`)?.focus())
+    // Hai thẻ của tab chia đôi là hai chặng.
+    const stops = tabs.flatMap((x): Array<{ key: string; side?: Side }> => (x.halves ? [{ key: x.key, side: 0 }, { key: x.key, side: 1 }] : [{ key: x.key }]))
+    const now = stops.findIndex((x) => x.key === active && (x.side ?? 0) === (tabs[at].side ?? 0))
+    const next = stops[(now + step + stops.length) % stops.length]
+    select(next.key, next.side)
+    requestAnimationFrame(() => list.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus())
   }
 
   const menuAt = menu ? keys.indexOf(menu.key) : -1
@@ -180,22 +225,40 @@ export function TabStrip({
     >
       <div ref={list} role="tablist" onKeyDown={onKeys} data-still={still ? '' : undefined} className="relative flex shrink-0 items-center" style={{ gap: GAP }}>
         {width > 0 &&
-          shown.map(({ view, width: w }) => (
-            <TabButton
-              key={view.key}
-              view={view}
-              width={w!}
-              active={view.key === active}
-              onSelect={() => openPane(wsId, view.key)}
-              onDrag={(e) => drag(e, view.key)}
-              onClose={() => close(view.key, w!)}
-              onDouble={() => rename(view.key)}
-              onMenu={(e) => {
-                e.preventDefault()
-                setMenu({ key: view.key, at: { x: e.clientX, y: e.clientY } })
-              }}
-            />
-          ))}
+          shown.map(({ view, width: w }) =>
+            view.halves ? (
+              <PairTab
+                key={view.key}
+                view={view}
+                halves={view.halves}
+                width={w!}
+                cap={fit.cap}
+                active={view.key === active}
+                onSelect={(side) => select(view.key, side)}
+                onDrag={(e, side) => dragHalf(e, view.key, side)}
+                onClose={(side) => closeHalf(wsId, view.key, side)}
+                onMenu={(e, side) => {
+                  e.preventDefault()
+                  setMenu({ key: view.key, side, at: { x: e.clientX, y: e.clientY } })
+                }}
+              />
+            ) : (
+              <TabButton
+                key={view.key}
+                view={view}
+                width={w!}
+                active={view.key === active}
+                onSelect={() => openPane(wsId, view.key)}
+                onDrag={(e) => drag(e, view.key)}
+                onClose={() => close(view.key, w!)}
+                onDouble={() => rename(view.key)}
+                onMenu={(e) => {
+                  e.preventDefault()
+                  setMenu({ key: view.key, at: { x: e.clientX, y: e.clientY } })
+                }}
+              />
+            )
+          )}
       </div>
       {hidden.length > 0 && (
         <span ref={moreBtn} className="ml-1 inline-flex">
@@ -230,13 +293,16 @@ export function TabStrip({
             {(
               [
                 [tabs[menuAt].preview, t('dock.keep'), () => keepTab(wsId, menu.key)],
+                [tabs[menuAt].file, t('dock.split'), () => splitTab(wsId, menu.key)],
+                [!!tabs[menuAt].halves, t('dock.swap'), () => swapHalves(wsId, menu.key)],
+                [!!tabs[menuAt].halves, t('dock.separate'), () => separate(wsId, menu.key)],
                 [
                   true,
                   t(PANE ? 'dock.popIn' : 'dock.popOut'),
                   () => (PANE ? goBack(menu.key) : popOut(wsId, menu.key, box()))
                 ],
                 [menu.key.startsWith('term:'), t('agents.menu.rename'), () => setRenaming(menu.key.slice(5))],
-                [true, t('browser.tab.close'), () => void closePane(wsId, menu.key)],
+                [true, t('browser.tab.close'), () => (tabs[menuAt].halves ? closeHalf(wsId, menu.key, menu.side ?? 0) : void closePane(wsId, menu.key))],
                 [keys.length > 1, t('dock.closeOthers'), () => void closePanes(wsId, keys.filter((k) => k !== menu.key))],
                 [menuAt < keys.length - 1, t('dock.closeRight'), () => void closePanes(wsId, keys.slice(menuAt + 1))],
                 [keys.length > 1, t('dock.closeAll'), () => void closePanes(wsId, keys)]
@@ -307,21 +373,94 @@ function TabButton({
         <Icon name={view.icon} size="s" />
       )}
       <span className={`min-w-0 flex-1 truncate ${view.preview ? 'italic' : ''}`}>{view.label}</span>
-      <button
-        type="button"
-        tabIndex={-1}
-        onClick={(e) => {
-          e.stopPropagation()
-          onClose()
-        }}
-        onDoubleClick={(e) => e.stopPropagation()}
-        // Tab không xem: nút đóng chỉ hiện khi rê chuột và nằm đè lên cuối tên, để tên có thêm chỗ.
-        aria-label={t('browser.tab.close')}
-        className={`grid h-5 w-5 shrink-0 place-items-center rounded text-dim hover:bg-line hover:text-fg ${active ? '' : 'absolute right-1 bg-panel-3 opacity-0 group-hover/tab:opacity-100'}`}
-      >
-        <Icon name="x" size="s" />
-      </button>
+      <CloseTab always={active} onClose={onClose} label={t('browser.tab.close')} />
     </div>
+  )
+}
+
+/** Tab file chia đôi: hai thẻ chung một khung, kéo đi cùng nhau; mỗi thẻ chọn và đóng nửa của nó. */
+function PairTab({
+  view,
+  halves,
+  width,
+  cap,
+  active,
+  onSelect,
+  onDrag,
+  onClose,
+  onMenu
+}: {
+  view: TabView
+  halves: readonly [TabFace, TabFace]
+  width: number
+  /** Mức trần của mỗi thẻ (xem fitTabs). */
+  cap: number
+  active: boolean
+  onSelect: (side: Side) => void
+  onDrag: (e: React.PointerEvent<HTMLElement>, side: Side) => void
+  onClose: (side: Side) => void
+  onMenu: (e: React.MouseEvent, side: Side) => void
+}): React.JSX.Element {
+  const t = useT()
+  // Khung hẹp: tên file chỉ còn ở đây, nên nhường chỗ của icon và nút × cho nó.
+  const tight = width < PAIR_TIGHT
+  const box = useRef<HTMLDivElement>(null)
+  useSwapMotion(box, !!view.flip, true)
+  return (
+    <div
+      ref={box}
+      role="presentation"
+      data-tab={view.key}
+      onPointerDown={(e) => onDrag(e, Number((e.target as Element).closest<HTMLElement>('[data-swap]')?.dataset.swap ?? 0) as Side)}
+      style={{ '--tab-w': `${width}px` } as React.CSSProperties}
+      className={`dock-tab no-drag relative flex h-7 shrink-0 items-center overflow-hidden rounded-lg border text-[13px] whitespace-nowrap ${active ? 'border-line-2 bg-panel' : 'border-line'}`}
+    >
+      {/* Như nội dung bên dưới: xếp theo ngăn, đứng trước hay sau là do CSS `order`. */}
+      {([0, 1] as const).map((slot) => {
+        const side = (view.flip ? 1 - slot : slot) as Side
+        const on = active && view.side === side
+        return (
+          <div
+            key={slot}
+            data-swap={side}
+            data-on={view.side === side ? '' : undefined}
+            role="tab"
+            tabIndex={on ? 0 : -1}
+            aria-selected={on}
+            data-tip={halves[side].tip ?? halves[side].label}
+            onClick={() => onSelect(side)}
+            onContextMenu={(e) => onMenu(e, side)}
+            onMouseDown={(e) => e.button === 1 && e.preventDefault()}
+            onAuxClick={(e) => e.button === 1 && onClose(side)}
+            style={{ flex: `${partWidth(naturalWidth(halves[side]), cap)} 1 0px`, order: side }}
+            className={`group/tab relative flex h-full min-w-0 cursor-pointer items-center gap-1.5 pr-1 pl-2 ${side ? 'border-l border-line-2' : ''} ${on ? 'bg-panel text-fg' : 'bg-bg text-muted hover:bg-panel-3 hover:text-fg'}`}
+          >
+            {!tight && <Icon name={halves[side].icon} size="s" />}
+            <span className="min-w-0 flex-1 truncate">{halves[side].label}</span>
+            <CloseTab always={active && !tight} onClose={() => onClose(side)} label={t('browser.tab.close')} />
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Nút × của thẻ. Tab không xem: chỉ hiện khi rê chuột và nằm đè lên cuối tên, để tên có thêm chỗ. */
+function CloseTab({ always, label, onClose }: { always: boolean; label: string; onClose: () => void }): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      onClick={(e) => {
+        e.stopPropagation()
+        onClose()
+      }}
+      onDoubleClick={(e) => e.stopPropagation()}
+      aria-label={label}
+      className={`grid h-5 w-5 shrink-0 place-items-center rounded text-dim hover:bg-line hover:text-fg ${always ? '' : 'absolute right-1 bg-panel-3 opacity-0 group-hover/tab:opacity-100'}`}
+    >
+      <Icon name="x" size="s" />
+    </button>
   )
 }
 

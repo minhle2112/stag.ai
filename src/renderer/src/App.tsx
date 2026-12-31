@@ -42,7 +42,7 @@ import { startComputerBus } from './store/computer'
 import { CliWindowPicker } from './components/computer/WindowPicker'
 import { closePane, dockNow, paneType, popIn, toggleExpand, toggleType, useDock, wantFocus, type PaneType } from './store/dock'
 import { onMainAsk } from './paneWindow'
-import { deliver, type Picked } from './components/ask/deliver'
+import { deliver, shareFocused, type Picked } from './components/ask/deliver'
 import { useSidebarOpen, useUi, type MainTab, type SettingsFocus, type SettingsSection } from './store/ui'
 import { useActiveWorkspace, useWorkspaces } from './store/workspaces'
 import { useT } from './i18n'
@@ -129,21 +129,24 @@ export function App(): React.JSX.Element {
 
   // Việc các cửa sổ riêng nhờ làm, và cửa sổ riêng vừa đóng (kể cả khi nó hỏng giữa chừng): tab của nó về khung bên.
   useEffect(() => {
-    onMainAsk((ask) => {
+    onMainAsk(async (ask) => {
       const ui = useUi.getState()
+      if (ask.type === 'deliver') {
+        // Cửa sổ chính vừa nạp lại thì chỉ mới có agent của workspace đang xem.
+        if (!useAgents.getState().byWs[ask.wsId]) await useAgents.getState().load(ask.wsId)
+        const ws = useWorkspaces.getState().items.find((w) => w.id === ask.wsId)
+        const agent = useAgents.getState().byWs[ask.wsId]?.agents.find((a) => a.id === ask.agentId)
+        return ws && agent ? deliver(ws, agent, ...(ask.args as [Picked, string, boolean])) : 'failed'
+      }
       if (ask.type === 'settings') return ui.openSettings(ask.section as SettingsSection, ask.focus as SettingsFocus)
       ui.closeSettings()
       if (ask.type === 'agent') return openAgent(ask.wsId, ask.agentId)
-      if (ask.type === 'dock') {
-        useWorkspaces.getState().setActive(ask.wsId)
-        ui.setDockOpen(true)
-        return wantFocus(ask.key)
-      }
-      const ws = useWorkspaces.getState().items.find((w) => w.id === ask.wsId)
-      const agent = useAgents.getState().byWs[ask.wsId]?.agents.find((a) => a.id === ask.agentId)
-      return ws && agent ? deliver(ws, agent, ...(ask.args as [Picked, string, boolean])) : 'failed'
+      useWorkspaces.getState().setActive(ask.wsId)
+      ui.setDockOpen(true)
+      return wantFocus(ask.key)
     })
-    return window.stag.pane.onClosed((wsId, id) => popIn(wsId, id))
+    const off = [shareFocused(), window.stag.pane.onClosed((wsId, id) => popIn(wsId, id))]
+    return () => off.forEach((f) => f())
   }, [])
 
   // Phím tắt bấm lúc con trỏ ở trong trang của Browser (view riêng, không tới cửa sổ này): main chuyển sang.
