@@ -121,6 +121,13 @@ export class SettingsStore {
     })
   }
 
+  /** Tên máy chủ có sẵn của một CLI đang có công tắc ở bất kỳ cấp nào. */
+  inheritedNames(runtime: CliAdapterId): string[] {
+    const { app, workspaces, agents } = this.value
+    const maps = [app.connectors.inherited, ...[...Object.values(workspaces), ...Object.values(agents)].map((o) => o.connectors ?? {})]
+    return [...new Set(maps.flatMap(Object.keys))].filter((k) => k.startsWith(`${runtime}:`)).map((k) => k.slice(runtime.length + 1))
+  }
+
   /** Máy chủ có sẵn đã bị gỡ khỏi máy: bỏ mọi công tắc của nó (không thì nó còn hiện là "không thấy"). */
   async forgetInherited(gone: (key: string) => boolean): Promise<void> {
     const { app } = this.value

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { Workspace } from '@shared/types'
 import { useT } from '../../i18n'
 import { useBrowser } from '../../store/browser'
-import { SIDE, SIZE_DEFAULT, useDock } from '../../store/dock'
+import { SIDE, SIZE_DEFAULT, sizeOf, useDock } from '../../store/dock'
 import { useDockOpen, useSidebarOpen, useUi } from '../../store/ui'
 import { CORNER_LEFT, CORNER_RIGHT, TitleBar } from '../shell/TitleBar'
 import { beginMotion, canMove, SLIDE_EASE, SLIDE_MS } from '../shell/useSlide'
@@ -32,7 +32,7 @@ export function Stage({ ws, children }: { ws: Workspace | undefined; children: R
   const view = usePanel(ws?.id, SIDE)
   const open = useDockOpen() && !!ws
   const tab = useUi((s) => s.tab)
-  const size = useDock((s) => s.size)
+  const size = useDock((s) => sizeOf(s, ws?.id))
   const setExpanded = useDock((s) => s.setExpanded)
   const zoomed = useDock((s) => s.expanded)
   const wsId = ws?.id
@@ -129,7 +129,7 @@ export function Stage({ ws, children }: { ws: Workspace | undefined; children: R
           <DockPanel ws={ws} view={view} leaving={!open} padLeft={!sidebar && expanded ? CORNER_LEFT : 8} padRight={CORNER_RIGHT}>
             <LayoutButton wsId={ws.id} active={view.active} expanded={expanded} />
           </DockPanel>
-          {open && !expanded && <Sash stage={stage} />}
+          {open && !expanded && <Sash stage={stage} wsId={ws.id} />}
         </aside>
       )}
     </div>
@@ -137,10 +137,10 @@ export function Stage({ ws, children }: { ws: Workspace | undefined; children: R
 }
 
 /**
- * Mép trái của khung: kéo để đổi độ rộng, nhấp đúp = về mặc định. Phần lớn thanh kéo nằm ngoài khung: phần nằm trên trang web sẽ bị
+ * Mép trái của khung: kéo để đổi độ rộng (mỗi workspace nhớ riêng), nhấp đúp = về mặc định. Phần lớn thanh kéo nằm ngoài khung: phần nằm trên trang web sẽ bị
  * view gốc che. Lúc kéo: ẩn trang web (nó nuốt sự kiện chuột) và phủ một lớp trong suốt toàn cửa sổ.
  */
-function Sash({ stage }: { stage: React.RefObject<HTMLDivElement | null> }): React.JSX.Element {
+function Sash({ stage, wsId }: { stage: React.RefObject<HTMLDivElement | null>; wsId: string }): React.JSX.Element {
   const t = useT()
   const setSize = useDock((s) => s.setSize)
   const setResizing = useBrowser((s) => s.setResizing)
@@ -157,7 +157,7 @@ function Sash({ stage }: { stage: React.RefObject<HTMLDivElement | null> }): Rea
       let frame = 0
       const apply = (): void => {
         frame = 0
-        setSize(ratioAt(box, x, MAIN_MIN))
+        setSize(wsId, ratioAt(box, x, MAIN_MIN))
       }
       const move = (ev: PointerEvent): void => {
         if (ev.clientX === x) return
@@ -172,7 +172,7 @@ function Sash({ stage }: { stage: React.RefObject<HTMLDivElement | null> }): Rea
         window.removeEventListener('blur', stop)
         cancelAnimationFrame(frame)
         // Chỉ lưu khi thật sự kéo: nhấp đúp (hai lần nhấn không di chuột) không được làm lệch cỡ.
-        if (moved) setSize(ratioAt(box, x, MAIN_MIN), true)
+        if (moved) setSize(wsId, ratioAt(box, x, MAIN_MIN), true)
         setDragging(false)
         setResizing(false)
       }
@@ -183,11 +183,11 @@ function Sash({ stage }: { stage: React.RefObject<HTMLDivElement | null> }): Rea
       setDragging(true)
       setResizing(true)
     },
-    [stage, setSize, setResizing]
+    [stage, wsId, setSize, setResizing]
   )
 
   return (
-    <div role="separator" aria-orientation="vertical" title={t('browser.pane.resizeTip')} onPointerDown={start} onDoubleClick={() => setSize(SIZE_DEFAULT, true)} className="group no-drag absolute inset-y-0 -left-[6px] z-20 w-[8px] cursor-col-resize">
+    <div role="separator" aria-orientation="vertical" title={t('browser.pane.resizeTip')} onPointerDown={start} onDoubleClick={() => setSize(wsId, SIZE_DEFAULT, true)} className="group no-drag absolute inset-y-0 -left-[6px] z-20 w-[8px] cursor-col-resize">
       <div className={`mx-auto h-full w-[2px] transition-colors ${dragging ? 'bg-accent' : 'bg-transparent group-hover:bg-accent/60'}`} />
       {dragging && <div className="fixed inset-0 z-[60] cursor-col-resize" />}
     </div>

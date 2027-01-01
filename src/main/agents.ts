@@ -66,7 +66,7 @@ import { codexAppServerUserArgs, codexConfigArgs, codexHome, codexThreadPermissi
 import { AGY_STAG_SERVER, AgyHomes, agyTranscriptFile } from './antigravity'
 import { agyLogParser } from './agyTranscript'
 import { externalArgs, spawnSpec, type ExternalAdapterStore } from './externalAdapters'
-import { agyConnectorPermissions, agyConnectorServers, claudeConfigs, claudeServers, claudeSettingsExtra, codexConfiguredServers, codexConnectorArgs, connectorEnv, resolveCommands, scanInherited } from './connectors'
+import { agyConnectorPermissions, agyConnectorServers, claudeConfigs, claudeServers, claudeSettingsExtra, codexConfiguredServers, codexConnectorArgs, connectorEnv, goneInherited, resolveCommands, scanInherited } from './connectors'
 import type { SecretStore } from './secrets'
 import type { OAuthService } from './oauth'
 import type { ApprovalQueue } from './approvals'
@@ -2463,21 +2463,40 @@ export class AgentService {
       seen = (['local', 'project', 'user'] as const).flatMap((scope) => Object.keys(c[scope]).map((name) => ({ name, source: sourceOf('claude', name, scope) })))
     }
     const own = Object.fromEntries(live.filter((x) => ownIds.includes(x.name)).map((x) => [x.name, x.status]))
-    return { servers: mcpRows('claude', seen, eff.denied.claude, live, ownIds), own, waiting }
+    // Phiên không báo và cấu hình cũng không còn: đã gỡ khỏi máy, đừng hiện như đang tắt.
+    const rows = mcpRows('claude', seen, eff.denied.claude, live, ownIds)
+    const gone = await goneInherited('claude', rows.filter((r) => !r.status).map((r) => r.name), null, [cwd, ...this.folders()], this.claudeEnv())
+    return { servers: rows.filter((r) => r.status || !gone.includes(r.name)), own, waiting }
   }
 
   private async seenMcp(): Promise<SeenFile> {
     return (this.mcpSeen ??= (await this.mcpFile.read(isSeenFile)).data ?? {})
   }
 
+  /** Tên máy chủ đã thấy ở mọi thư mục (chỉ Claude cần nhớ). */
+  async mcpSeenNames(runtime: CliAdapterId): Promise<string[]> {
+    return runtime === 'claude' ? Object.values(await this.seenMcp()).flatMap((l) => l.map((s) => s.name)) : []
+  }
+
+  /** Mọi thư mục agent mở phiên. */
+  folders(): string[] {
+    return [...new Set(this.data.agents.flatMap((a) => {
+      const ws = this.workspaces.get(a.workspaceId)
+      return ws ? [ws.path, this.cwdOf(a, ws)] : []
+    }))]
+  }
+
+  /** Quên máy chủ không còn trên máy. */
+  async forgetMcp(runtime: CliAdapterId, gone: (key: string) => boolean): Promise<void> {
+    if (runtime !== 'claude') return
+    const store = await this.seenMcp()
+    for (const [place, l] of Object.entries(store)) store[place] = l.filter((s) => !gone(`${runtime}:${s.name}`))
+    await this.mcpFile.write(store)
+  }
+
   /** Máy chủ vừa bị gỡ khỏi máy: quên nó, và mở lại phiên đang dùng nó khi agent rảnh (tiến trình cũ còn giữ nó). */
   async mcpUninstalled(runtime: CliAdapterId, gone: (key: string) => boolean): Promise<void> {
-    const drop = (l: SeenFile[string]): SeenFile[string] => l.filter((s) => !gone(`${runtime}:${s.name}`))
-    if (runtime === 'claude') {
-      const store = await this.seenMcp()
-      for (const [place, l] of Object.entries(store)) store[place] = drop(l)
-      await this.mcpFile.write(store)
-    }
+    await this.forgetMcp(runtime, gone)
     for (const [id, run] of this.running) {
       const agent = this.data.agents.find((a) => a.id === id)
       if (!run.chat || !run.mcp || !agent || agentKind(agent) !== runtime || run.mcp.denied.some((n) => gone(`${runtime}:${n}`))) continue

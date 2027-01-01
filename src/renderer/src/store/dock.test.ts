@@ -34,7 +34,7 @@ vi.mock('./chat', () => ({ useChat: { getState: () => ({ ensure: () => {}, clear
 vi.mock('../terminals', () => ({ leaveTerminal: () => {}, focusTerminal: () => {} }))
 vi.mock('./workspaces', () => ({ useWorkspaces: { getState: () => ({ activeId: 'w' }) } }))
 
-import { closeHalf, closePane, closePanes, closeWindow, dockNow, dropTab, halfOf, keepTab, movePane, moveToHalf, openFile, openFiles, openPane, openSide, openTabs, openType, panelsNow, pickFile, popIn, popOut, readDock, reopenHalf, selectHalf, separateFiles, setFile, setFileTree, setSplitRatio, sideOf, slotOf, splitFiles, swapHalves, toggleType, useDock, wantsFocus } from './dock'
+import { closeHalf, closePane, closePanes, closeWindow, dockNow, dropTab, halfOf, keepTab, movePane, moveToHalf, openFile, openFiles, openPane, openSide, openTabs, openType, panelsNow, pickFile, popIn, popOut, readDock, readSizes, reopenHalf, selectHalf, separateFiles, setFile, setFileTree, setSplitRatio, sideOf, SIZE_DEFAULT, sizeOf, slotOf, splitFiles, swapHalves, toggleType, useDock, wantsFocus } from './dock'
 
 const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 
@@ -460,5 +460,22 @@ describe('khung bên', () => {
   it('mở Browser khi chưa có trang nào thì tạo trang mới', async () => {
     await openType('w', 'web')
     expect(dockNow('w')).toEqual({ keys: ['web:new'], active: 'web:new' })
+  })
+})
+
+describe('độ rộng khung bên', () => {
+  it('mỗi workspace nhớ riêng, workspace chưa kéo theo cỡ chung; chỉ lưu khi thả chuột', () => {
+    const { setSize } = useDock.getState()
+    const size = (id: string): number => sizeOf(useDock.getState(), id)
+    setSize('a', 0.6, true)
+    setSize('b', 0.3)
+    expect([size('a'), size('b'), size('c')]).toEqual([0.6, 0.3, SIZE_DEFAULT])
+    expect(readSizes(localStorage.getItem('stag.dockSizes'))).toEqual({ a: 0.6 })
+  })
+
+  it('bản lưu hỏng thì bỏ qua', () => {
+    expect(readSizes('{ hong')).toEqual({})
+    expect(readSizes(null)).toEqual({})
+    expect(readSizes('{"a":0.5,"b":7,"c":"x"}')).toEqual({ a: 0.5 })
   })
 })

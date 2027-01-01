@@ -162,12 +162,26 @@ export function activeKey(active: string | null, keys: readonly string[], webAct
 
 /** Phần của vùng nội dung khung bên chiếm (0…1). */
 export const SIZE_DEFAULT = 0.42
-const SIZE_KEY = 'stag.browserWidth'
+const SIZES_KEY = 'stag.dockSizes'
+const isSize = (v: unknown): v is number => typeof v === 'number' && v > 0 && v < 1
 
-function readSize(): number {
-  const v = Number(localStorage.getItem(SIZE_KEY))
-  return v > 0 && v < 1 ? v : SIZE_DEFAULT
+/** Độ rộng riêng của từng workspace. */
+export function readSizes(raw: string | null): Record<string, number> {
+  try {
+    return Object.fromEntries(Object.entries((JSON.parse(raw ?? 'null') ?? {}) as Record<string, unknown>).filter((e): e is [string, number] => isSize(e[1])))
+  } catch {
+    return {}
+  }
 }
+
+/** Workspace chưa kéo lần nào: lấy cỡ dùng chung của các bản trước. */
+function sharedSize(): number {
+  const v = Number(localStorage.getItem('stag.browserWidth'))
+  return isSize(v) ? v : SIZE_DEFAULT
+}
+const SIZE_START = sharedSize()
+
+export const sizeOf = (s: Pick<DockStore, 'sizes'>, wsId: string | undefined): number => (wsId !== undefined ? s.sizes[wsId] : undefined) ?? SIZE_START
 
 interface DockStore {
   byWs: Record<string, DockWs>
@@ -177,9 +191,10 @@ interface DockStore {
   /** Thông tin phiên đang nổi đè lên lưới (khung bên đang mở nên không có chỗ cho cột); không lưu. */
   infoRaised: boolean
   setInfoRaised: (on: boolean) => void
-  size: number
+  /** Độ rộng khung bên theo workspace (đọc bằng `sizeOf`). */
+  sizes: Record<string, number>
   /** `save` = ghi lại cho lần mở sau (chỉ khi thả chuột, không ghi mỗi khung hình). */
-  setSize: (ratio: number, save?: boolean) => void
+  setSize: (wsId: string, ratio: number, save?: boolean) => void
   /** Khung bên đang phóng to; không lưu. */
   expanded: boolean
   setExpanded: (on: boolean) => void
@@ -198,7 +213,7 @@ export interface ClosedHalf {
 
 const INFO_KEY = 'stag.info'
 
-export const useDock = create<DockStore>((set) => ({
+export const useDock = create<DockStore>((set, get) => ({
   byWs: boot(),
   info: localStorage.getItem(INFO_KEY) === '1',
   setInfo: (info) => {
@@ -207,12 +222,13 @@ export const useDock = create<DockStore>((set) => ({
   },
   infoRaised: false,
   setInfoRaised: (infoRaised) => set({ infoRaised }),
-  size: readSize(),
-  setSize: (size, save = false) => {
-    set({ size })
+  sizes: readSizes(localStorage.getItem(SIZES_KEY)),
+  setSize: (wsId, size, save = false) => {
+    const sizes = { ...get().sizes, [wsId]: size }
+    set({ sizes })
     if (!save) return
     try {
-      localStorage.setItem(SIZE_KEY, String(size))
+      localStorage.setItem(SIZES_KEY, JSON.stringify(sizes))
     } catch {
       // Không lưu được thì lần sau về mặc định, không sao.
     }

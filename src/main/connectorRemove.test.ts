@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { removalOf, removeInherited } from './connectors'
+import { goneInherited, removalOf, removeInherited } from './connectors'
 
 let dir: string
 let cwd: string
@@ -51,6 +51,37 @@ describe('gỡ máy chủ MCP khỏi máy: gỡ bằng cách nào', () => {
     put('claude/.claude.json', { mcpServers: { a: {} } })
     await expect(removeInherited('claude', 'a', join(dir, 'khong-co.exe'), cwd, env)).rejects.toThrow('claude mcp remove')
     expect(await removalOf('claude', 'a', cwd, env)).not.toBeNull()
+  })
+})
+
+describe('máy chủ đã gỡ ngoài app: chỉ kết luận khi chắc chắn', () => {
+  const gone = (names: string[], listed: string[] | null): Promise<string[]> => goneInherited('claude', names, listed, [cwd], env)
+
+  it('Claude: không còn ở phạm vi nào → đã gỡ; còn ở thư mục khác / tự kèm → giữ', async () => {
+    put('claude/.claude.json', { mcpServers: { u: {} }, projects: { 'C:/khac': { mcpServers: { l: {} } } } })
+    put('shop/.mcp.json', { mcpServers: { p: {} } })
+    put('claude/plugins/installed_plugins.json', { plugins: { 'chat@one': [{ scope: 'project', projectPath: 'C:/khac' }] } })
+    const names = ['blender', 'u', 'l', 'p', 'claude-in-chrome', 'plugin:chat:srv', 'plugin:old:srv', 'claude.ai Canva', 'claude.ai Gmail']
+    expect(await gone(names, ['claude.ai Gmail'])).toEqual(['blender', 'plugin:old:srv', 'claude.ai Canva'])
+    // Không thấy connector claude.ai nào (mất mạng), hoặc chưa quét: không kết luận về chúng.
+    expect(await gone(names, ['u'])).toEqual(['blender', 'plugin:old:srv'])
+    expect(await gone(names, null)).toEqual(['blender', 'plugin:old:srv'])
+  })
+
+  it('file cấu hình thiếu / hỏng, thư mục không mở được → không bỏ gì', async () => {
+    expect(await gone(['blender'], [])).toEqual([])
+    put('claude/.claude.json', '{ hong')
+    expect(await gone(['blender'], [])).toEqual([])
+    put('claude/.claude.json', {})
+    expect(await gone(['blender'], [])).toEqual(['blender'])
+    expect(await goneInherited('claude', ['blender'], [], [cwd, join(dir, 'o-mang')], env)).toEqual([])
+    put('shop/.mcp.json', '{ hong')
+    expect(await gone(['blender'], [])).toEqual([])
+  })
+
+  it('Codex: còn trong config.toml của dự án → giữ', async () => {
+    put('shop/.codex/config.toml', '[mcp_servers.proj]\ncommand = "x"\n')
+    expect(await goneInherited('codex', ['proj', 'cu', 'plug'], ['plug'], [cwd], env)).toEqual(['cu'])
   })
 })
 

@@ -8,7 +8,7 @@ import { connectorSecrets, OAUTH_SECRET_PREFIX, parseMcpJson } from '@shared/con
 import { CLI_ADAPTERS } from '@shared/settings'
 import type { ApprovalDecision, CliAdapterId, ConnectRequest, ConnectResult, Connector, ConnectorImport, ConnectorTestResult, SkillImportResult, SkillsList } from '@shared/types'
 import { independentSessionEnv } from './adapters'
-import { importInherited, inheritedConfig, removalOf, removeInherited, scanInherited, testConnector } from './connectors'
+import { goneInherited, importInherited, inheritedConfig, removalOf, removeInherited, scanInherited, testConnector } from './connectors'
 import type { SecretStore } from './secrets'
 import type { OAuthService } from './oauth'
 import type { ApprovalQueue } from './approvals'
@@ -364,7 +364,17 @@ export function registerIpc(ptys: PtyManager, workspaces: WorkspaceStore, agents
     } catch (e) {
       return { runtime, cwd, servers: [], error: (e as Error).message, scannedAt: new Date().toISOString() }
     }
-    return scanInherited(runtime, exe, cwd, cliEnv(runtime))
+    const scan = await scanInherited(runtime, exe, cwd, cliEnv(runtime))
+    if (!scan.error) {
+      // Gỡ ngoài app (lệnh của CLI, trang claude.ai): công tắc cũ còn lại làm nó hiện mãi như chưa gỡ.
+      const names = [...new Set([...settings.inheritedNames(runtime), ...(await agents.mcpSeenNames(runtime))])]
+      const gone = new Set((await goneInherited(runtime, names, scan.servers.map((s) => s.name), [cwd, ...agents.folders()], cliEnv(runtime))).map((n) => `${runtime}:${n}`))
+      if (gone.size) {
+        await settings.forgetInherited((k) => gone.has(k))
+        await agents.forgetMcp(runtime, (k) => gone.has(k))
+      }
+    }
+    return scan
   })
   ipcMain.handle(IPC.connectorUninstall, async (_e, runtime: CliAdapterId, name: string, workspaceId?: string) => {
     if (!CLI_ADAPTERS.includes(runtime) || typeof name !== 'string' || !name) throw new Error(t('app.error.badCli'))

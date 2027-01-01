@@ -414,6 +414,45 @@ export async function scanInherited(runtime: CliAdapterId, exe: string, cwd: str
   return scan
 }
 
+/** Máy chủ Claude Code tự kèm: chạy trong phiên nhưng không nằm trong cấu hình hay `claude mcp list`. */
+const CLAUDE_BUILT_IN = new Set(['claude-in-chrome', 'computer-use', 'ide'])
+
+/**
+ * Trong `names`, máy chủ nào chắc chắn không còn trên máy, để bỏ công tắc cũ của nó. Quét không thấy là chưa đủ: lần quét
+ * chỉ tính cho một thư mục, máy chủ có thể thuộc thư mục khác. `listed` = tên quét được (null = chưa quét: không kết luận gì về connector
+ * claude.ai); `cwds` = mọi thư mục agent mở phiên. File cấu hình hỏng, hoặc có
+ * thư mục không mở được (ổ mạng đang ngắt) → không kết luận.
+ */
+export async function goneInherited(runtime: CliAdapterId, names: string[], listed: string[] | null, cwds: string[], env: NodeJS.ProcessEnv): Promise<string[]> {
+  const missing = names.filter((n) => !listed?.includes(n))
+  if (!missing.length) return []
+  // Antigravity chỉ có một file cấu hình, lần quét đã đọc trọn.
+  if (runtime === 'antigravity') return listed ? missing : []
+  try {
+    await Promise.all(cwds.map((d) => fs.access(d)))
+    if (runtime === 'codex') {
+      if (!listed) return []
+      const files = [join(codexHome(env), 'config.toml'), ...cwds.map((d) => join(d, '.codex', 'config.toml'))]
+      const kept = new Set((await Promise.all(files.map(readText))).flatMap((text) => codexServerNames(text ?? '')))
+      return missing.filter((n) => !kept.has(n))
+    }
+    const text = await readText(claudeJsonPath(env, homedir()))
+    if (!text?.trim()) return []
+    const j = obj(JSON.parse(text))
+    const kept = new Set([...CLAUDE_BUILT_IN, ...Object.keys(obj(j.mcpServers))])
+    for (const p of Object.values(obj(j.projects))) for (const n of Object.keys(obj(obj(p).mcpServers))) kept.add(n)
+    for (const own of await Promise.all(cwds.map((d) => readText(join(d, '.mcp.json'))))) for (const n of Object.keys(obj(obj(JSON.parse(own?.trim() || '{}')).mcpServers))) kept.add(n)
+    const plugins = missing.some((n) => n.startsWith('plugin:'))
+      ? Object.keys(obj(obj(JSON.parse((await readText(join(claudeConfigDir(env), 'plugins', 'installed_plugins.json')))?.trim() || '{}')).plugins)).map((id) => id.slice(0, id.lastIndexOf('@')))
+      : []
+    // Mất mạng / chưa đăng nhập thì mọi connector claude.ai cùng vắng: phải thấy ít nhất một cái mới tin danh sách.
+    const account = !!listed?.some((n) => n.startsWith('claude.ai '))
+    return missing.filter((n) => !kept.has(n) && (n.startsWith('claude.ai ') ? account : n.startsWith('plugin:') ? !plugins.includes(n.split(':')[1]) : true))
+  } catch {
+    return []
+  }
+}
+
 // ---- gỡ khỏi máy ----
 
 export type Removal = { type: 'config'; scope?: 'user' | 'local' | 'project' } | { type: 'plugin'; id: string; scope: string; dir?: string } | { type: 'account' }
